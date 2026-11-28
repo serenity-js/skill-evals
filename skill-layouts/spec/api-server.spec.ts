@@ -1,9 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { Agent } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { type ApiServer, ensurePortFree, freePort, serverRequestsOf, startApiServer, withApiServer } from '../src/api-server.ts';
@@ -189,7 +190,7 @@ describe('a port in use', () => {
         rmSync(directory, { recursive: true, force: true });
     });
 
-    it("refuses to start the local API server, and says which port is in use", async () => {
+    it('refuses to start the local API server, and says which port is in use', async () => {
         await expect(startApiServer({ port, log: join(directory, 'server.jsonl') }))
             .rejects.toThrow(`port ${ port }, which config.json sets for the local API server, is in use: stop what listens on it, or set another apiServer.port`);
     });

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { evalRoot } from '../src/layouts.ts';
@@ -14,7 +15,7 @@ describe('the requests', () => {
         expect(requests.filter(request => request.needs.length === 0).map(request => request.id)).toEqual([ '8-control' ]);
     });
 
-    it("give the control a change that no skill covers: not the tests, the scenarios or their configuration", () => {
+    it('give the control a change that no skill covers: not the tests, the scenarios or their configuration', () => {
         expect(control.prompt).toMatch(/README/);
         expect(control.prompt).not.toMatch(/test|scenario|step|timeout|mocha|serenity|actor|task|question/i);
     });
@@ -102,7 +103,7 @@ describe('the requests', () => {
         ]);
     });
 
-    it("give request 6 a fixture with poor abstractions: scenarios made of Send and Ensure calls, and a task named after its mechanics that strings together eight interactions", () => {
+    it('give request 6 a fixture with poor abstractions: scenarios made of Send and Ensure calls, and a task named after its mechanics that strings together eight interactions', () => {
         const fixture = join(evalRoot, 'fixtures', 'precision');
         const scenarios = readFileSync(join(fixture, 'spec', 'precision.spec.ts'), 'utf8');
         const task = readFileSync(join(fixture, 'src', 'precision.ts'), 'utf8');

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { agentFailureOf, outcomeOf, probesFor, rescore, testWithRetries } from '../src/outcome.ts';
@@ -157,7 +158,7 @@ describe('rescore', () => {
         expect((await rescore({ runTsc: () => passed, runTest: () => assertion, probe: async () => [], wait: async () => {} })).outcome).toBe('incorrect');
     });
 
-    it("keeps a run a network failure while the APIs are still down, without running anything", async () => {
+    it('keeps a run a network failure while the APIs are still down, without running anything', async () => {
         const calls: string[] = [];
         const result = await rescore({
             runTsc: () => { calls.push('tsc'); return passed; },

@@ -2,8 +2,8 @@
 // to do each thing the harness has to see, so that each check shows whether the harness saw it. Run it for an agent
 // before its first pilot. A check the agent's choices fail, such as a skill it didn't load, says so, apart from one
 // the harness fails, such as a stream the parser read no tool calls from.
-import type { Request } from './requests.ts';
 import { adapterOf, type Agent, homeVariables } from './agents/index.ts';
+import type { Request } from './requests.ts';
 import { ENVIRONMENT_BASICS } from './runs.ts';
 import type { SkillRead } from './streams.ts';
 

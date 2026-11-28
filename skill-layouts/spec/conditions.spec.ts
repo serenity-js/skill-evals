@@ -1,10 +1,11 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { changedConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles, type SharedConditions } from '../src/conditions.ts';
 import { writeFixtures } from '../src/cli.ts';
+import { changedConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles, type SharedConditions } from '../src/conditions.ts';
 import { evalRoot } from '../src/layouts.ts';
 
 const shared: SharedConditions = {
@@ -229,7 +230,7 @@ describe('the lockfiles of an evaluation', () => {
             .toThrow(/lockfiles\.b: sha256:[\da-f]+, now sha256:[\da-f]+/);
     });
 
-    it("resumes while the saved lockfiles are as they were", () => {
+    it('resumes while the saved lockfiles are as they were', () => {
         checkConditions(file, withoutLockfiles, { kiro });
         recordLockfiles(file, lockfileHashes(results, [ 'none', 'b' ]));
 

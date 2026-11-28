@@ -2,18 +2,18 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { adapterOf, type AgentHomes, credentialProblems, otherProblems, prepareAgentHomes } from './agents/index.ts';
 import { type ApiServer, type ApiServerUrls, localServerDown, serverRequestsOf, withApiServer } from './api-server.ts';
 import { complete, type Finished, run, runBuffer, spawnWithTimeout } from './child-processes.ts';
-import { checkConventions, type Check, type ProjectFiles, type SourceFile } from './conventions.ts';
-import { adapterOf, type AgentHomes, credentialProblems, otherProblems, prepareAgentHomes } from './agents/index.ts';
+import { type Check, checkConventions, type ProjectFiles, type SourceFile } from './conventions.ts';
+import { harnessSkillDirectories } from './harness-skills.ts';
 import { evalRoot, type Layout, LAYOUTS } from './layouts.ts';
-import { scoreLoading, type LoadingScore } from './loading.ts';
+import { type LoadingScore, scoreLoading } from './loading.ts';
 import { agentFailureOf, type CommandResult, type Outcome, outcomeOf, probesFor, rescore, testWithRetries, unreachable } from './outcome.ts';
 import { addedLinesOf, withLocalApi } from './project.ts';
 import { readConfig } from './records.ts';
-import { Results, type RunFiles, runFiles, writeJson } from './results.ts';
 import { promptFor, type Request, type Requests } from './requests.ts';
-import { harnessSkillDirectories } from './harness-skills.ts';
+import { Results, type RunFiles, runFiles, writeJson } from './results.ts';
 import { type Agent, AGENTS, type Blinding, type PlannedRun, reviewPacket, type RunKey } from './review.ts';
 import { checksSandboxFor, SANDBOX_EXEC, sandboxPathsOf } from './sandbox.ts';
 import type { AutoMode, SkillRead, Tokens } from './streams.ts';
@@ -27,7 +27,6 @@ export type Mode =
     | { mode: 'held-back', layout: Layout };
 
 export const REPEATS = 3;
-
 
 /** The agents to run: the one --agent names, or every agent of the mode's plan. */
 export function agentsToRun(keys: RunKey[], only: Agent | undefined): Agent[] {

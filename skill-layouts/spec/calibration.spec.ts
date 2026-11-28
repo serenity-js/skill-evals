@@ -2,16 +2,19 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { run, runBuffer } from '../src/child-processes.ts';
 import type { Finished } from '../src/child-processes.ts';
+import { run, runBuffer } from '../src/child-processes.ts';
 import { calibrationOf } from '../src/cli.ts';
+import { hashOf } from '../src/conditions.ts';
 import { CHECKLIST, type ChecklistItem, exercises } from '../src/conventions.ts';
+import { harnessBlinding } from '../src/harness-skills.ts';
 import { Ballot } from '../src/judging/ballot.ts';
 import { CalibrationFiles } from '../src/judging/calibration.ts';
-import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { Comparison } from '../src/judging/comparison.ts';
+import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { JudgePrompt, type Spawn } from '../src/judging/judge.ts';
 import { renderCalibration } from '../src/judging/markdown.ts';
 import { CalibrationProtocol } from '../src/judging/protocol.ts';
@@ -19,13 +22,11 @@ import { RecordedRound, RecordedRounds } from '../src/judging/recorded-round.ts'
 import { CalibrationReport } from '../src/judging/report.ts';
 import { GuideSection, ReviewGuide } from '../src/judging/review-guide.ts';
 import { RuleVerdict } from '../src/judging/rule-verdict.ts';
-import { Share } from '../src/judging/share.ts';
 import { JudgeIdentity } from '../src/judging/session-store.ts';
+import { Share } from '../src/judging/share.ts';
 import { FixtureHistory, ProjectBuilder } from '../src/judging/starting-project.ts';
 import { Verdict, type VerdictName } from '../src/judging/verdict.ts';
-import { hashOf } from '../src/conditions.ts';
 import { readScores } from '../src/records.ts';
-import { harnessBlinding } from '../src/harness-skills.ts';
 import { referenceFilesOf, withoutMarkers } from '../src/references.ts';
 import { loadRequests } from '../src/requests.ts';
 import { REVIEW_GUIDE } from '../src/review.ts';
@@ -110,7 +111,7 @@ describe('calibrating the judge', () => {
             expect(readmeOf('grouping')).not.toMatch(/standalone questions are fine/i);
         });
 
-        it("tells authoring from refactoring once, and gives it to each rule that depends on it, with made-up examples only", () => {
+        it('tells authoring from refactoring once, and gives it to each rule that depends on it, with made-up examples only', () => {
             const guide = ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST);
             const readmeOf = (id: string) => guide.rules.find(rule => rule.id === id)!.readme;
             const sections = (heading: string) => guide.sections.filter(section => section.heading === heading);
@@ -308,7 +309,7 @@ describe('calibrating the judge', () => {
             expect(read('after/spec/precision.spec.ts')).toBe('// the first version\n// the run\'s line\n');
         });
 
-        it("leaves the project as it was for a run that changed nothing, and has only the template for a request without a fixture", () => {
+        it('leaves the project as it was for a run that changed nothing, and has only the template for a request without a fixture', () => {
             const project = projects.build(join(root, 'project'), { template, commit, versions: versionsOf(undefined), diff: '' });
 
             expect(project.version).toBe('no fixture');
@@ -614,7 +615,7 @@ describe('calibrating the judge', () => {
         });
 
         // a shell expands ~ only at the start of a word, so a second round named with ~ would be looked for under the current directory
-        it("shows a command in the README whose every round is named with $HOME or an absolute path, which a shell passes on as they are", () => {
+        it('shows a command in the README whose every round is named with $HOME or an absolute path, which a shell passes on as they are', () => {
             const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8');
             const commands = [ ...readme.matchAll(/```bash\n([\s\S]*?)```/g) ].map(block => block[1].replaceAll('\\\n', ' '));
             const rounds = commands.flatMap(command => [ ...command.matchAll(/--rounds\s+("[^"]*"|\S+)/g) ].map(match => match[1].replaceAll('"', '')));

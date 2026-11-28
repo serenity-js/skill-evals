@@ -8,8 +8,8 @@ import { join, relative, sep } from 'node:path';
 import type { ApiServerUrls } from './api-server.ts';
 import { evalRoot } from './layouts.ts';
 import { fillInUrls, type Request } from './requests.ts';
-import { emptyJobDirectories, pointAtLocalApi, resultOf, type RunCommand } from './runs.ts';
 import { Results } from './results.ts';
+import { emptyJobDirectories, pointAtLocalApi, resultOf, type RunCommand } from './runs.ts';
 import { Work } from './work.ts';
 
 export const REFERENCE_SOLUTIONS = join(evalRoot, 'fixtures', 'reference-solutions');

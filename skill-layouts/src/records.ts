@@ -4,9 +4,9 @@
 // every field that's wrong, not just the first, so that a specs directory's files can be fixed in one go.
 import { existsSync, readFileSync } from 'node:fs';
 
-import { LAYOUTS } from './layouts.ts';
-import { AGENTS, type Agent, type PlannedRun, type ReviewScores } from './review.ts';
 import type { Conditions } from './conditions.ts';
+import { LAYOUTS } from './layouts.ts';
+import { type Agent, AGENTS, type PlannedRun, type ReviewScores } from './review.ts';
 import type { Config, RunRecord } from './runs.ts';
 
 /** Checks a value, at a path in a file, and throws, naming both, when it isn't what the harness expects. */

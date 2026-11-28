@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { CHECKLIST, type Check } from '../src/conventions.ts';
-import { evalRoot } from '../src/layouts.ts';
+import { type Check, CHECKLIST } from '../src/conventions.ts';
 import { harnessBlinding } from '../src/harness-skills.ts';
+import { evalRoot } from '../src/layouts.ts';
 import { combineVerdicts, disagreements, planRuns, reviewPacket, scoresTemplate } from '../src/review.ts';
 
 const blinding = harnessBlinding();
@@ -48,7 +49,7 @@ describe('reviewPacket', () => {
     const diff = [
         'diff --git a/spec/units.spec.ts b/spec/units.spec.ts',
         '+// written with the serenity-js-screenplay skill, see .kiro/skills/serenity-js-screenplay/references/tasks.md',
-        "+const ConvertUnits = (expression: Answerable<string>) => Task.where(the`#actor converts ${ expression }`)",
+        '+const ConvertUnits = (expression: Answerable<string>) => Task.where(the`#actor converts ${ expression }`)',
     ].join('\n');
 
     const packet = reviewPacket({ id: '3f9c2a1e', request: '9-new-interface', prompt: 'Add a scenario that converts 5 inches to centimetres.', diff, reply: '' }, blinding);
@@ -59,7 +60,7 @@ describe('reviewPacket', () => {
         expect(packet).toContain('const ConvertUnits = (expression: Answerable<string>)');
     });
 
-    it("hides the names and paths of skills, which would give the layout away", () => {
+    it('hides the names and paths of skills, which would give the layout away', () => {
         expect(packet).not.toMatch(/serenity-js-screenplay|\.kiro\/skills/);
         expect(packet).toContain('written with the [skill] skill, see [skill file]');
     });
@@ -80,7 +81,7 @@ describe('reviewPacket', () => {
         expect(withReply).toContain("## The agent's reply\n\nAdded it, as the [skill] skill says. Suggestions: replace PostAndCheck.");
     });
 
-    it("says when the run left no final reply", () => {
+    it('says when the run left no final reply', () => {
         expect(reviewPacket({ id: '3f9c2a1e', request: '11-add-to-messy-code', prompt: 'Add a scenario.', diff, reply: '' }, blinding))
             .toContain("## The agent's reply\n\n(none: the agent said nothing after its last tool call)");
     });

@@ -7,8 +7,8 @@ import { join } from 'node:path';
 
 import type { AgentAdapter, AgentHomes } from '../agents/index.ts';
 import type { Finished, spawnWithTimeout } from '../child-processes.ts';
-import type { SkillDirectories } from '../skill-directories.ts';
 import { agentEnvironment, modelProblem } from '../runs.ts';
+import type { SkillDirectories } from '../skill-directories.ts';
 import type { Trace } from '../streams.ts';
 import type { Filesystem } from './filesystem.ts';
 import { type JudgeVerdicts, RuleVerdict } from './rule-verdict.ts';

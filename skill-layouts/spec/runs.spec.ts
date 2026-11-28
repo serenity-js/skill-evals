@@ -1,24 +1,25 @@
+import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { Writable } from 'node:stream';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { Writable } from 'node:stream';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { versionOf } from '../src/agents/index.ts';
+import { spawnWithTimeout } from '../src/child-processes.ts';
 import { parseArguments } from '../src/cli.ts';
 import { LAYOUTS } from '../src/layouts.ts';
-import { RUNS_PER_LAYOUT_FOR_A_DECISION } from '../src/summary.ts';
-import { spawnWithTimeout } from '../src/child-processes.ts';
 import { agentCommand, agentEnvironment, agentsToRun, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, runsFor, testEnvironment } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
+import { RUNS_PER_LAYOUT_FOR_A_DECISION } from '../src/summary.ts';
 
 describe('loadConfig', () => {
     it('sets one port for the local API server, for the whole evaluation, so every run gets the same prompts and URLs', () => {
         expect(loadConfig().apiServer).toEqual({ port: 4170 });
     });
 
-    it("pins Copilot to \"auto\", since the licence only includes Copilot Fusion, which has no model ID of its own", () => {
+    it('pins Copilot to "auto", since the licence only includes Copilot Fusion, which has no model ID of its own', () => {
         expect(loadConfig().models.copilot).toBe('auto');
     });
 });
@@ -66,7 +67,7 @@ describe('runsFor', () => {
         expect(runs.filter(run => run.layout === 'b' && run.agent === 'kiro')).toHaveLength(33);
     });
 
-    it("plans the regression check by default: layouts None and B, once each, with requests 5, 6, 9 and 11, in both agents", () => {
+    it('plans the regression check by default: layouts None and B, once each, with requests 5, 6, 9 and 11, in both agents', () => {
         expect(runsFor({ mode: 'pilot' }, requests).map(run => `${ run.agent } ${ run.layout } ${ run.request } ${ run.repeat }`)).toEqual([
             'kiro none 5-request 1', 'kiro none 6-request 1', 'kiro none 9-request 1', 'kiro none 11-request 1',
             'kiro b 5-request 1', 'kiro b 6-request 1', 'kiro b 9-request 1', 'kiro b 11-request 1',
@@ -139,7 +140,7 @@ describe('parseArguments', () => {
         });
     });
 
-    it("takes --calibrate with the rounds it judges, without the serenity-js clone, since it runs no evaluation", () => {
+    it('takes --calibrate with the rounds it judges, without the serenity-js clone, since it runs no evaluation', () => {
         expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot,/rounds/regression/pilot', '--template', '/t', ...out ], '/cwd')).toMatchObject({
             calibrateOnly: true,
             rounds: [ '/cwd/focus/pilot', '/rounds/regression/pilot' ],
@@ -650,9 +651,9 @@ describe('sandboxed', () => {
                 "server.listen(0, '127.0.0.1', async () => {",
                 '    const { port } = server.address();',
                 '    const reached = url => fetch(url).then(response => response.text(), () => undefined);',
-                "    const local = [ await reached(`http://127.0.0.1:${ port }/`), await reached(`http://localhost:${ port }/`) ];",
+                '    const local = [ await reached(`http://127.0.0.1:${ port }/`), await reached(`http://localhost:${ port }/`) ];',
                 "    const remote = await reached('https://example.com/');",
-                "    console.log(JSON.stringify({ local, remote: remote !== undefined }));",
+                '    console.log(JSON.stringify({ local, remote: remote !== undefined }));',
                 '    server.close();',
                 '});',
             ].join('\n');

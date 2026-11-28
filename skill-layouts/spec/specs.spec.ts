@@ -1,10 +1,11 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { parseArguments, validateSpecs } from '../src/cli.ts';
 import { run } from '../src/child-processes.ts';
+import { parseArguments, validateSpecs } from '../src/cli.ts';
 import { Verdict } from '../src/judging/verdict.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ALLOWED_HOSTS, credentialProblems, personalSkillsProblems, prepareAgentHomes } from '../src/homes.ts';
@@ -121,7 +122,7 @@ describe('personalSkillsProblems', () => {
     });
     afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-    it("refuses to run Copilot while ~/.agents/skills exists, since Copilot reads personal skills from it, outside COPILOT_HOME", () => {
+    it('refuses to run Copilot while ~/.agents/skills exists, since Copilot reads personal skills from it, outside COPILOT_HOME', () => {
         mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
 
         expect(personalSkillsProblems([ 'copilot' ], home)).toEqual([

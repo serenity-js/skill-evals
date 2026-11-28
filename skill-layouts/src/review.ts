@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
-import { CHECKLIST, type Check, type ChecklistItem, exercises, type Verdict } from './conventions.ts';
+import { type Check, CHECKLIST, type ChecklistItem, exercises, type Verdict } from './conventions.ts';
 import { evalRoot, type Layout } from './layouts.ts';
 import { escaped, type SkillDirectories } from './skill-directories.ts';
 
@@ -16,7 +16,7 @@ export const REVIEW_GUIDE = join(evalRoot, 'review-guide.md');
 
 import { type Agent } from './agents/index.ts';
 
-export { AGENTS, type Agent } from './agents/index.ts';
+export { type Agent, AGENTS } from './agents/index.ts';
 
 export interface RunKey {
     agent: Agent;

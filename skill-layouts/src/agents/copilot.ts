@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseCopilotStream } from '../streams.ts';
-import { ALLOWED_HOSTS, type AgentAdapter } from './agent.ts';
+import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 /**
  * What Copilot's sandbox lets shell commands reach. Once its allowlist has an entry, every other host is blocked, so

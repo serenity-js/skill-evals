@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { checkReferences, parseArguments } from '../src/cli.ts';
@@ -58,7 +59,7 @@ describe('making a reference wrong', () => {
     });
 
     it('refuses a reference with more than one marker, or none', () => {
-        expect(() => madeWrong(files("equals(1)    // wrong: 1 => 2\nequals(3)    // wrong: 3 => 4")))
+        expect(() => madeWrong(files('equals(1)    // wrong: 1 => 2\nequals(3)    // wrong: 3 => 4')))
             .toThrow('the reference solution has 2 markers of its expected value; it needs exactly one');
         expect(() => madeWrong(files('equals(1)')))
             .toThrow('the reference solution has 0 markers of its expected value; it needs exactly one');
@@ -84,7 +85,7 @@ describe('checking a reference solution', () => {
         mkdirSync(join(project, 'spec'), { recursive: true });
         writeFileSync(join(project, 'package.json'), JSON.stringify(template));
         mkdirSync(join(solutions, request.id, 'spec'), { recursive: true });
-        writeFileSync(join(solutions, request.id, 'spec', 'x.spec.ts'), "Ensure.that(Result(), isLessThan(First())),    // wrong: isLessThan => isGreaterThan\n");
+        writeFileSync(join(solutions, request.id, 'spec', 'x.spec.ts'), 'Ensure.that(Result(), isLessThan(First())),    // wrong: isLessThan => isGreaterThan\n');
         mkdirSync(join(solutions, control.id), { recursive: true });
         writeFileSync(join(solutions, control.id, 'README.md'), 'Node.js 22 or later\n');
     });
@@ -146,7 +147,7 @@ describe('checking a reference solution', () => {
         expect(renderReferenceCheck(check)).toBe(`3-check-a-value: FAILED: tsc fails with its expected value made wrong, see ${ join(results, request.id, 'tsc.wrong.log') }`);
     });
 
-    it("checks the control with its reference only, since it has no expected value to make wrong", async () => {
+    it('checks the control with its reference only, since it has no expected value to make wrong', async () => {
         const calls: string[] = [];
 
         const check = await checkReference(control, { project, work, results, urls, solutions, testTimeoutMinutes: 1, runCommand: passingWhileRight(calls, () => join(work, 'references', control.id)) });

@@ -30,7 +30,7 @@ describe('SkillDirectories', () => {
     });
 
     it.each([
-        [ "a directory no agent reads skills from", '/runs/x/.cursor/skills/serenity-js-writing-tasks/SKILL.md' ],
+        [ 'a directory no agent reads skills from', '/runs/x/.cursor/skills/serenity-js-writing-tasks/SKILL.md' ],
         [ "a package that isn't packed", '/runs/x/node_modules/@serenity-js/web/skills/serenity-js-web/SKILL.md' ],
         [ 'a skill directory itself', '/runs/x/.kiro/skills/serenity-js-screenplay' ],
         [ "a skill's file that isn't Markdown", '/runs/x/.kiro/skills/serenity-js-screenplay/examples/task.ts' ],

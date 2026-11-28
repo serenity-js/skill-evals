@@ -2,15 +2,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { finishEvaluation, reparseResults, rescoreResults, summariseResults } from '../src/cli.ts';
 import { freePort, startApiServer, urlsOf } from '../src/api-server.ts';
-import { unreachable } from '../src/outcome.ts';
 import { CommandDidNotStart, commandDidNotStart } from '../src/child-processes.ts';
-import { agentVersionOf, type Config, rebuildWorkingCopy, rescoreNetworkFailures, resultOf, type RunRecord, scoreRun, startRun } from '../src/runs.ts';
+import { finishEvaluation, reparseResults, rescoreResults, summariseResults } from '../src/cli.ts';
+import { unreachable } from '../src/outcome.ts';
 import { promptFor } from '../src/requests.ts';
 import type { PlannedRun } from '../src/review.ts';
+import { agentVersionOf, type Config, rebuildWorkingCopy, rescoreNetworkFailures, resultOf, type RunRecord, scoreRun, startRun } from '../src/runs.ts';
 
 const config: Config = { models: { kiro: 'claude-sonnet-5.5', copilot: 'claude-sonnet-5.5' }, template: { commit: 'abc' }, apiServer: { port: 4170 }, judge: { agent: 'kiro', model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 1, testTimeoutMinutes: 1 };
 const request = { id: '1-new-feature', kind: '', prompt: 'Add a scenario.', needs: [], apis: [ 'mathjs' as const ] };
@@ -457,7 +458,7 @@ describe('scoreRun', () => {
         expect(readFileSync(join(results, 'reply.md'), 'utf8')).toBe('Added the scenario. Suggestions: replace PostAndCheck.\n');
     });
 
-    it("scores every checklist item that applies to the code the run added, whatever its request exercises, in result.json", async () => {
+    it('scores every checklist item that applies to the code the run added, whatever its request exercises, in result.json', async () => {
         const bin = join(directory, 'bin');
         mkdirSync(bin);
         writeFileSync(join(bin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });

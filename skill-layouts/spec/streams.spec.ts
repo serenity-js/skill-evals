@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
@@ -175,7 +176,7 @@ describe('streams', () => {
             expect(parseKiroStream(acp(...updates), skills).skillReads).toEqual([ { file: 'serenity-js-writing-tasks/SKILL.md', via: 'shell' } ]);
         });
 
-        it("refuses an AG-UI stream, though it has runStarted and runFinished, rather than scoring it as a run that read nothing", () => {
+        it('refuses an AG-UI stream, though it has runStarted and runFinished, rather than scoring it as a run that read nothing', () => {
             const agui = [
                 { type: 'runStarted', thread_id: 't', run_id: 'r' },
                 { type: 'ToolCallStart', tool_call_id: 't1', tool_call_name: 'read_file' },
@@ -273,7 +274,7 @@ describe('streams', () => {
                 expect(trace.totalNanoAiu).toBeUndefined();
             });
 
-            it("counts the calls that succeeded, not the git status that exited with 128 though Copilot said success: true", () => {
+            it('counts the calls that succeeded, not the git status that exited with 128 though Copilot said success: true', () => {
                 expect(recorded.completedToolCalls).toBe(12);
                 expect(recorded.shellCommands).toEqual([
                     'cat .mocharc.yml',
@@ -400,7 +401,7 @@ describe('streams', () => {
             expect(parseKiroStream(stream, skills).reply).toBe('Added the scenario.\n\nSuggestions: replace PostAndCheck.');
         });
 
-        it("is empty when Kiro said nothing after its last tool call, as when a run timed out", () => {
+        it('is empty when Kiro said nothing after its last tool call, as when a run timed out', () => {
             expect(parseKiroStream(kiro(chunk('Reading the spec.'), call('t1')), skills).reply).toBe('');
         });
 
@@ -418,7 +419,7 @@ describe('streams', () => {
             expect(parseCopilotStream(stream, { skills }).reply).toBe('Added the scenario. Suggestions: replace PostAndCheck.');
         });
 
-        it("is empty when Copilot said nothing after its last tool call, as when a run timed out after a progress message", () => {
+        it('is empty when Copilot said nothing after its last tool call, as when a run timed out after a progress message', () => {
             const stream = [
                 { type: 'session.start', data: { selectedModel: 'claude-sonnet-5.5' } },
                 { type: 'tool.execution_start', data: { toolCallId: 'c1', toolName: 'view', arguments: { path: 'spec/x.spec.ts' } } },

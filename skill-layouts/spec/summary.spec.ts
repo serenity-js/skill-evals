@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Layout } from '../src/layouts.ts';
 import type { Agent } from '../src/review.ts';
-import { decide, decideWhenComplete, renderSummary, RUNS_PER_LAYOUT_FOR_A_DECISION, type RunResult, summarise } from '../src/summary.ts';
+import { decide, decideWhenComplete, renderSummary, type RunResult, RUNS_PER_LAYOUT_FOR_A_DECISION, summarise } from '../src/summary.ts';
 
 interface Profile {
     /** correct runs, out of `of` */
@@ -70,7 +70,7 @@ describe('summarise', () => {
         expect(withFailures.b?.kiro?.conventions.of).toBe(240);
     });
 
-    it("leaves runs whose agent errored or made no tool calls out of the correctness rate too, and counts them apart from the network failures", () => {
+    it('leaves runs whose agent errored or made no tool calls out of the correctness rate too, and counts them apart from the network failures', () => {
         const withFailures = summarise(runs('b', 'copilot', { correct: 12, networkFailures: 2, agentFailures: 4 }));
 
         expect(withFailures.b?.copilot).toMatchObject({ correct: { count: 12, of: 18 }, networkFailures: 2, agentFailures: 4 });
@@ -88,7 +88,7 @@ describe('summarise', () => {
         expect(decide(failed)).toMatchObject({ outcome: 'incomplete', reasons: [ "None of the runs of b with copilot could be judged: all 24 were agent failures, so the layouts can't be compared yet." ] });
     });
 
-    it("breaks the results down by the mix of models each run used, when it used more than one", () => {
+    it('breaks the results down by the mix of models each run used, when it used more than one', () => {
         const mixed = summarise(runs('b', 'copilot', { correct: 12, models: [ 'claude-sonnet-5.5', 'claude-sonnet-5.5 + gpt-6' ] }).map((run, index) => index % 2 === 1 ? { ...run, models: [ 'claude-sonnet-5.5', 'gpt-6' ] } : run));
 
         expect(Object.keys(mixed.b!.copilot!.byModel)).toEqual([ 'claude-sonnet-5.5', 'claude-sonnet-5.5 + gpt-6' ]);
@@ -149,7 +149,7 @@ describe('summarise', () => {
         expect(renderSummary(summary, decide(summary))).toContain('| b | kiro | 24 | 18/24 (75%) | 0 | 0 | 0 | 0 | 144/240 (60%) | 108/180 (60%) | 12/24 (50%) |');
     });
 
-    it("says how many runs each layout gets with each agent, in the full evaluation: 11 requests, 3 times", () => {
+    it('says how many runs each layout gets with each agent, in the full evaluation: 11 requests, 3 times', () => {
         expect(renderSummary(summary, decide(summary))).toContain('With 33 runs per layout per agent, differences under 10 percentage points are noise.');
     });
 });
@@ -217,7 +217,7 @@ describe('decide', () => {
         expect(decision.reasons.join(' ')).not.toMatch(/tie/);
     });
 
-    it("has no winner, rather than failing, when the agents favour opposite layouts and every layout is taken out", () => {
+    it('has no winner, rather than failing, when the agents favour opposite layouts and every layout is taken out', () => {
         const decision = decide(summarise([
             ...both('none', { correct: 12 }),
             ...both('a', { correct: 24 }, { correct: 12 }),
@@ -230,7 +230,7 @@ describe('decide', () => {
         expect(decision.winner).toBeUndefined();
     });
 
-    it("withholds the decision, rather than eliminating a layout, when none of its runs with an agent could be judged", () => {
+    it('withholds the decision, rather than eliminating a layout, when none of its runs with an agent could be judged', () => {
         const decision = decide(summarise([
             ...both('none', { correct: 10 }),
             ...both('a', { correct: 20 }),
@@ -266,7 +266,7 @@ describe('decide', () => {
         expect(decision.winner).toBe('a');
     });
 
-    it("calls it a tie when the conventions score is only higher in one agent, and the layout with fewer skills wins", () => {
+    it('calls it a tie when the conventions score is only higher in one agent, and the layout with fewer skills wins', () => {
         const decision = decide(summarise([
             ...both('none', { correct: 10 }),
             ...both('a', { correct: 20, conventions: 7 }, { correct: 20, conventions: 5 }),
@@ -288,7 +288,7 @@ describe('decide', () => {
         expect(decision.winner).toBe('b');
     });
 
-    it("stops when no layout does better than None on correctness or on conventions", () => {
+    it('stops when no layout does better than None on correctness or on conventions', () => {
         const decision = decide(summarise([
             ...both('none', { correct: 18, conventions: 5 }),
             ...both('a', { correct: 20, conventions: 5 }),
@@ -346,17 +346,17 @@ describe('decideWhenComplete', () => {
         const pilot = [ ...runs('b', 'copilot', { correct: 2, of: 6 }), ...runs('c', 'copilot', { correct: 5, of: 6 }) ];
         const decision = decideWhenComplete(summarise(pilot), { planned: pilot.length, scored: pilot.length, agent: 'copilot' });
 
-        it("names no winner, and says the pilot is too small to decide, with the runs it has and those the rule needs", () => {
+        it('names no winner, and says the pilot is too small to decide, with the runs it has and those the rule needs', () => {
             expect(decide(summarise(pilot)).winner).toBe('c');
             expect(decision).toEqual({
                 outcome: 'too-small',
                 winner: undefined,
                 eliminated: [],
-                reasons: [ "6 runs per layout per agent, and the decision rule needs 33: in a sample this small, one run is worth 17 percentage points, so the differences are noise. The counts and percentages above still show what happened." ],
+                reasons: [ '6 runs per layout per agent, and the decision rule needs 33: in a sample this small, one run is worth 17 percentage points, so the differences are noise. The counts and percentages above still show what happened.' ],
             });
         });
 
-        it("says so in summary.md, with the counts and percentages as they are", () => {
+        it('says so in summary.md, with the counts and percentages as they are', () => {
             const rendered = renderSummary(summarise(pilot), decision);
 
             expect(rendered).toContain('**Too small to decide.**');
@@ -372,7 +372,7 @@ describe('decideWhenComplete', () => {
         });
     });
 
-    it("says how many runs per layout the 10-point rule is for, from the same number", () => {
+    it('says how many runs per layout the 10-point rule is for, from the same number', () => {
         expect(renderSummary(summarise(results), decide(summarise(results)))).toContain(`With ${ RUNS_PER_LAYOUT_FOR_A_DECISION } runs per layout per agent, differences under 10 percentage points are noise.`);
     });
 });

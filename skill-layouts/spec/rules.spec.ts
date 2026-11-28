@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
@@ -143,11 +144,11 @@ describe('rules', () => {
         const diff = gitDirectoryDiff(run);
 
         it('is all added lines when it is a single file, with nothing before it', () => {
-            write('fail/loose.ts', "const a = 1;\nconst b = a == 1;\n");
+            write('fail/loose.ts', 'const a = 1;\nconst b = a == 1;\n');
 
             const change = Example.at(join(root, 'fail/loose.ts'), 'fail/loose.ts', Verdict.fail).changeWith(diff);
 
-            expect(change.files).toEqual([ { path: 'loose.ts', content: "const a = 1;\nconst b = a == 1;\n", addedLines: new Set([ 1, 2 ]) } ]);
+            expect(change.files).toEqual([ { path: 'loose.ts', content: 'const a = 1;\nconst b = a == 1;\n', addedLines: new Set([ 1, 2 ]) } ]);
             expect(change.before).toEqual([]);
         });
 

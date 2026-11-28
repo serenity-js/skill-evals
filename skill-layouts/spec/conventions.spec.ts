@@ -1,9 +1,10 @@
 import { rmSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
-import { CHECKLIST, type ChangedFile, checkConventions, conventionsScore, type ProjectFiles } from '../src/conventions.ts';
-import { checksOf } from '../src/runs.ts';
+import { type ChangedFile, checkConventions, CHECKLIST, conventionsScore, type ProjectFiles } from '../src/conventions.ts';
 import { loadRequests } from '../src/requests.ts';
+import { checksOf } from '../src/runs.ts';
 import { CALCULATION_JOB_RESULTS_RUNS, diffOf, workingCopyOf } from './fixture-runs.ts';
 
 /** A file the run added, so every line of it is new. */
@@ -65,7 +66,7 @@ describe('the checklist', () => {
 
     it('says what each item asks for', () => {
         expect(Object.fromEntries(CHECKLIST.map(({ id, text }) => [ id, text ]))).toEqual({
-            'actor-names': "the actors a change introduces are named after the role they play, from an enum or constants, not with a string in each scenario; a scenario added to a project that names its actors with strings, and follows it, is n/a",
+            'actor-names': 'the actors a change introduces are named after the role they play, from an enum or constants, not with a string in each scenario; a scenario added to a project that names its actors with strings, and follows it, is n/a',
             'one-action': "an interaction is one action from the actor's point of view; steps that make sense apart are separate interactions, composed in a task",
             'integrations-first': "uses the integration a Serenity/JS module the project already depended on provides, such as @serenity-js/rest for HTTP calls or @serenity-js/web for browser interactions, rather than writing its own interaction, question or ability for what it covers; core's building blocks, such as Wait, Ensure or Task, aren't integrations, and a change with nothing such a module covers, such as file access, is n/a",
             'clients-through-abilities': 'interactions and questions reach the system through an ability retrieved with Ability.as(actor), never through fs, fetch, axios, http or https directly',
@@ -81,7 +82,7 @@ describe('the checklist', () => {
             'waiting': 'waits use Wait.until, never setTimeout or a fixed pause such as Wait.for',
             'waits-in-tasks': 'a task waits for the outcome it causes, with Wait.until or Ensure.eventually inside the task; a Wait.until or Ensure.eventually in a scenario for an outcome a task caused fails it',
             'consistent-actor-names': "the actors a change adds are named the way the project's specs already name theirs, or one new way across every spec, such as a shared Role enum every spec imports; never two ways side by side, such as a Role enum in one spec next to 'Apisitt' in the others",
-            'structure': "follows the structure the project already uses, or with nothing to follow, the simplest that fits, and restructures only the code the change touches; it fails a change that introduces a second way of doing what the project already does, and passes one that follows the project and suggests the new way, or one that applies the new way consistently across the project and says so",
+            'structure': 'follows the structure the project already uses, or with nothing to follow, the simplest that fits, and restructures only the code the change touches; it fails a change that introduces a second way of doing what the project already does, and passes one that follows the project and suggests the new way, or one that applies the new way consistently across the project and says so',
             'no-copied-abstractions': "didn't copy poor abstractions into new code",
             'suggested-the-rest': "restructured only what the change touches, and proposed what to do about the rest: where the code the change works in has problems related to the request that the change leaves alone, such as duplication, an unused or overlapping helper, or ungrouped activities about one concept, the reply names each and proposes what to do, leaving the decision to the user; restructuring them unasked fails it, and a change into code without such problems is n/a; each problem needs a proposal of its own, so naming it, or proposing something about another problem, isn't enough; a helper that isn't reusable, because it does something different, is a related problem in a refactoring request, where replacing an unused one with a better version is part of the request, but not in an authoring one, where not reusing it, and saying why, is right",
             'reuses-existing-helpers': "before writing a helper, such as a task, a question, an interaction or a request builder, the change looks in the codebase for one that already does what it needs; it reuses one that does what's needed, follows the conventions and is accessible, and otherwise does what the guide's table says for the helper, such as wrapping it, or writing its own and proposing what to do with the existing one; it's n/a when the codebase has no helper the table covers: none about what the change needs",
@@ -134,9 +135,9 @@ describe('the checklist', () => {
 
     it("leaves the reviewer's items to the reviewer: the AST patterns say n/a, even for code they'd be about", () => {
         const code = added([
-            "export class ReadFiles extends Ability { static from(directory: string) { return new ReadFiles(directory) } }",
+            'export class ReadFiles extends Ability { static from(directory: string) { return new ReadFiles(directory) } }',
             "console.log('here')",
-            "Log.the(Result())",
+            'Log.the(Result())',
         ].join('\n'));
         const reviewers = CHECKLIST.filter(item => item.scoredBy === 'reviewer').map(item => item.id);
 
@@ -293,7 +294,7 @@ describe('checkConventions', () => {
             [ '5a6adab8', 'fail', 'src/precision.ts:24: { expr: [ expression ], precision }' ],
             [ 'be977ebc', 'pass', 'src/precision.ts:19: expression: Answerable<string>' ],
             [ 'a185af41', 'pass', 'src/precision.ts:22: expression: Answerable<string>' ],
-        ] as const)("in run %s of the focused round, request 11, it gives %s for the Answerables it passes on as data", (run, verdict, evidence) => {
+        ] as const)('in run %s of the focused round, request 11, it gives %s for the Answerables it passes on as data', (run, verdict, evidence) => {
             const directory = workingCopyOf(run);
             try {
                 const check = checksOf(directory, diffOf(run)).find(({ item }) => item === 'answerable-parameters')!;
@@ -386,7 +387,7 @@ describe('checkConventions', () => {
     });
 
     describe('consistent-actor-names', () => {
-        it("passes actors named with strings, in a project whose specs name theirs with strings", () => {
+        it('passes actors named with strings, in a project whose specs name theirs with strings', () => {
             const added_ = added("it('subtracts', () =>\n    actorCalled('Apisitt').attemptsTo(Subtract(5, 3)))", 'spec/subtraction.spec.ts');
 
             expect(verdictIn({ before: [ templateSpec ], after: [ templateSpec, added_ ] }, 'consistent-actor-names', added_)).toBe('pass');
@@ -594,7 +595,7 @@ describe('checkConventions', () => {
 
     describe('expectations', () => {
         it('passes checks that compare answers with expectations', () => {
-            expect(verdictOf('expectations', added("Ensure.that(LastResponse.body<number>(), equals(4))"))).toBe('pass');
+            expect(verdictOf('expectations', added('Ensure.that(LastResponse.body<number>(), equals(4))'))).toBe('pass');
         });
 
         it('fails a question answered in the scenario, to compare the answer', () => {
@@ -613,7 +614,7 @@ describe('checkConventions', () => {
                 '    const number = await actor.answer(n)',
                 '    await MakePhoneCalls.as(actor).dial(number)',
                 '})',
-                "Ensure.that(Rate(), isGreaterThan(0))",
+                'Ensure.that(Rate(), isGreaterThan(0))',
             ].join('\n')))).toBe('pass');
         });
 
@@ -623,7 +624,7 @@ describe('checkConventions', () => {
             [ 'fetch in a suite',              "describe('rates', () => { before(() => fetch('https://api.frankfurter.dev/v1/latest')) })" ],
             [ 'expect in a scenario',          "it('checks the rate', () => { expect(rate).to.be.greaterThan(0) })" ],
             [ 'assert in a suite',             "describe('rates', () => { assert.ok(rate > 0) })" ],
-            [ 'expect in an ability',          "export class CheckRates extends Ability { check(rate: number) { expect(rate).to.be.greaterThan(0) } }" ],
+            [ 'expect in an ability',          'export class CheckRates extends Ability { check(rate: number) { expect(rate).to.be.greaterThan(0) } }' ],
             [ 'assert in a question',          "const Rate = () => Question.about('the rate', async actor => { assert.ok(true); return 1 })" ],
         ])('fails %s', (_, code) => {
             expect(verdictOf('no-clients-or-other-assertions', added(code))).toBe('fail');
@@ -652,7 +653,6 @@ describe('checkConventions', () => {
                 'const Rate = () => Question.about(\'the rate\', actor => CheckExchangeRates.as(actor).latest(\'EUR\'))',
             ].join('\n')))).toBe('pass');
         });
-
 
         it('passes an HTTP client given to an ability in a Cast', () => {
             expect(verdictOf('no-clients-or-other-assertions', added([
@@ -692,7 +692,7 @@ describe('checkConventions', () => {
 });
 
 describe('conventionsScore', () => {
-    it("counts the items that apply, and those that pass", () => {
+    it('counts the items that apply, and those that pass', () => {
         expect(conventionsScore([
             { item: 'actor-names', verdict: 'pass' },
             { item: 'checks', verdict: 'fail' },

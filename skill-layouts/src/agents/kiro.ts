@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parseKiroStream } from '../streams.ts';
-import { ALLOWED_HOSTS, type AgentAdapter } from './agent.ts';
+import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 export const kiro: AgentAdapter<'kiro'> = {
     id: 'kiro',

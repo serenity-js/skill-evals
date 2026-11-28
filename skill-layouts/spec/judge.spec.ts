@@ -1,20 +1,21 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { adapterOf, prepareAgentHomes } from '../src/agents/index.ts';
 import type { Finished } from '../src/child-processes.ts';
+import { harnessBlinding, harnessSkillDirectories } from '../src/harness-skills.ts';
 import { JudgeBrief } from '../src/judging/brief.ts';
+import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { Judge, JudgePrompt, type Spawn } from '../src/judging/judge.ts';
+import { JudgeVerdicts, RuleVerdict } from '../src/judging/rule-verdict.ts';
 import { JudgeIdentity } from '../src/judging/session-store.ts';
 import { StartingProject } from '../src/judging/starting-project.ts';
-import { nodeFilesystem } from '../src/judging/filesystem.ts';
+import { Verdict } from '../src/judging/verdict.ts';
 import { type JudgeDirectory, JudgeWorkspace } from '../src/judging/workspace.ts';
 import { MemoryFilesystem } from './memory-filesystem.ts';
-import { JudgeVerdicts, RuleVerdict } from '../src/judging/rule-verdict.ts';
-import { harnessBlinding, harnessSkillDirectories } from '../src/harness-skills.ts';
-import { Verdict } from '../src/judging/verdict.ts';
 
 const fixture = (name: string) => join(import.meta.dirname, 'fixtures', name);
 const blinding = harnessBlinding();
@@ -237,7 +238,7 @@ describe('the judge', () => {
             }
         });
 
-        it("gives the judge no project for a brief without one, only its diff", () => {
+        it('gives the judge no project for a brief without one, only its diff', () => {
             const directory = workspace(names('one')).prepare(JudgeBrief.of({ request: 'r', diff: 'd', reply: '', rules: [], exercised: [], reference: new Map() }, blinding));
 
             expect(existsSync(join(directory.path, 'before'))).toBe(false);

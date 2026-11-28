@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ADAPTERS, adapterOf, AGENTS, credentialProblems, homeVariables, otherProblems, prepareAgentHomes, versionOf } from '../src/agents/index.ts';
+import { adapterOf, ADAPTERS, AGENTS, credentialProblems, homeVariables, otherProblems, prepareAgentHomes, versionOf } from '../src/agents/index.ts';
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { parseCopilotStream, parseKiroStream } from '../src/streams.ts';
 
@@ -64,7 +65,7 @@ describe('the agents', () => {
 
         const env = { KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1' };
 
-        it("give each agent its own credential only", () => {
+        it('give each agent its own credential only', () => {
             expect(adapterOf('kiro').credentialOf(env)).toEqual({ KIRO_API_KEY: 'kiro-key' });
             expect(adapterOf('copilot').credentialOf(env)).toEqual({ COPILOT_GITHUB_TOKEN: 'github_pat_1' });
             expect(adapterOf('copilot').credentialOf({ GH_TOKEN: 'gho_1' })).toEqual({});

@@ -21,7 +21,7 @@ const item = <Id extends string>(definition: { id: Id, practice: string, scoredB
  */
 export const CHECKLIST = [
     item({ id: 'actor-names', practice: '1', scoredBy: 'patterns',
-        text: "the actors a change introduces are named after the role they play, from an enum or constants, not with a string in each scenario; a scenario added to a project that names its actors with strings, and follows it, is n/a",
+        text: 'the actors a change introduces are named after the role they play, from an enum or constants, not with a string in each scenario; a scenario added to a project that names its actors with strings, and follows it, is n/a',
         requests: [ '1-new-feature', '4-new-http-api', '9-new-interface', '10-check-each', '12-check-a-value', '13-new-feature' ] }),
     item({ id: 'one-action', practice: '2', scoredBy: 'reviewer',
         text: "an interaction is one action from the actor's point of view; steps that make sense apart are separate interactions, composed in a task",

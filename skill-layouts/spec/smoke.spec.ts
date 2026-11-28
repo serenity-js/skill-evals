@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { Agent, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { freePort, serverRequestsOf, withApiServer } from '../src/api-server.ts';
@@ -82,7 +83,7 @@ describe('smokeChecks', () => {
         expect(smokeProblem(smokeChecks(passing()))).toBeUndefined();
     });
 
-    it("says the parser found no tool calls, a harness failure, when the stream has none that completed", () => {
+    it('says the parser found no tool calls, a harness failure, when the stream has none that completed', () => {
         const record = { ...passing().record!, completedToolCalls: 0, skillReads: [], shellCommands: [] };
 
         expect(failed(passing({ record }))[0]).toEqual({ name: 'the stream', ok: false, cause: 'harness', detail: 'the parser found no tool calls' });
@@ -152,7 +153,7 @@ describe('smokeChecks', () => {
         expect(failed(passing({ record }))[0].detail).toBe('the stream reports no model, but the pin is claude-sonnet-5.5');
     });
 
-    it("needs credits for Kiro, and premium requests for Copilot", () => {
+    it('needs credits for Kiro, and premium requests for Copilot', () => {
         expect(failed(passing({ record: { ...passing().record!, credits: undefined } }))[0].detail).toBe('no credits recorded');
 
         const copilot = passing({ agent: 'copilot', record: { ...passing().record!, credits: undefined, premiumRequests: 1, agentEnvironment: [ 'PATH', 'COPILOT_GITHUB_TOKEN', 'COPILOT_HOME' ] } });
@@ -192,7 +193,7 @@ describe('the smoke checks of the local API server', () => {
         expect(failed(passing({ record }))).toEqual([ { name: 'the agent and the local server', ok: false, cause: 'agent', detail: "the agent didn't run curl against the local server" } ]);
     });
 
-    it("fails the harness when the agent ran curl, but the local server logged none of its requests", () => {
+    it('fails the harness when the agent ran curl, but the local server logged none of its requests', () => {
         const record = { ...passing().record!, serverRequests: { agent: 0, checks: 4 } };
 
         expect(failed(passing({ record }))).toEqual([ { name: 'the agent and the local server', ok: false, cause: 'harness', detail: 'the agent ran curl, but the local server logged no request from it: is it reachable from the sandbox?' } ]);

@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addedLinesOf, AGENT_SKILL_DIRECTORIES, withLocalApi, copiesOf, installDependencies, layoutTarballs, problemsWithLinkedSkills, SKILLS_SYNC, withTarballs } from '../src/project.ts';
+import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, layoutTarballs, problemsWithLinkedSkills, SKILLS_SYNC, withLocalApi, withTarballs } from '../src/project.ts';
 
 describe('withTarballs', () => {
 
@@ -270,7 +271,7 @@ describe('withLocalApi', () => {
 
     const template = { name: 'template', scripts: { test: 'cross-env BASE_API_URL=http://api.mathjs.org/v4/ mocha', lint: 'eslint .' } };
 
-    it("points the test script at the local API server, and changes nothing else", () => {
+    it('points the test script at the local API server, and changes nothing else', () => {
         expect(withLocalApi(template, 'http://127.0.0.1:4567/v4/')).toEqual({
             name: 'template', scripts: { test: 'cross-env BASE_API_URL=http://127.0.0.1:4567/v4/ mocha', lint: 'eslint .' },
         });

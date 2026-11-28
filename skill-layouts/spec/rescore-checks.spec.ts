@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { parseArguments, rescoreChecks } from '../src/cli.ts';
@@ -92,7 +93,7 @@ describe('rescoreChecks', () => {
         expect(changes.filter(change => change.startsWith('names-without-the') || change.startsWith('waiting'))).toEqual([]);
     });
 
-    it("rescores a run that changed nothing, whose diff is empty, with the others", () => {
+    it('rescores a run that changed nothing, whose diff is empty, with the others', () => {
         writeFileSync(join(results, 'runs', 'fb87227b', 'diff.patch'), '');
 
         rescoreChecks(results, { work, template });

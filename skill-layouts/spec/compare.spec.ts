@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { parseArguments } from '../src/cli.ts';
@@ -136,7 +137,7 @@ describe('compareResults', () => {
         expect(request11).toContain('| `checks` | 1 of 2 | 1 of 1 |');
     });
 
-    it("leaves runs whose agent failed out of the correct runs and the checklist, and counts them apart from the network failures", () => {
+    it('leaves runs whose agent failed out of the correct runs and the checklist, and counts them apart from the network failures', () => {
         write('runs/bbbb0002/result.json', JSON.stringify(record('bbbb0002', {
             outcome: 'agent-failure',
             checks: [ { item: 'checks', verdict: 'fail', evidence: [] } ],
@@ -172,7 +173,7 @@ describe('compareResults', () => {
         expect(section(compareResults(results), '11-add-to-messy-code')).not.toContain('| Models Auto could choose from |');
     });
 
-    it("reads the model of a result scored before runs recorded every model", () => {
+    it('reads the model of a result scored before runs recorded every model', () => {
         const { models, ...older } = record('bbbb0001', {});
         write('runs/bbbb0001/result.json', JSON.stringify({ ...older, model: 'claude-opus-5.5' }));
 
@@ -204,7 +205,7 @@ describe('compareResults', () => {
         expect(request11).toContain('Suggestions: replace PostAndCheck.');
     });
 
-    it("says when a layout has no run with a result, or a run has no reply", () => {
+    it('says when a layout has no run with a result, or a run has no reply', () => {
         const request9 = section(compareResults(results), '9-new-interface');
 
         expect(request9).toContain('| | b |');
@@ -265,7 +266,7 @@ describe("compareResults' run shown per layout", () => {
 
 describe('--compare', () => {
 
-    it("only reads, like --summarise, so it needs no serenity-js clone", () => {
+    it('only reads, like --summarise, so it needs no serenity-js clone', () => {
         expect(parseArguments([ '--compare', '--pilot', '--out', '/out' ], '/')).toMatchObject({ compareOnly: true, mode: { mode: 'pilot' } });
     });
 

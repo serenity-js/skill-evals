@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { rescoreChecks, summariseResults, writeFixtures } from '../src/cli.ts';
@@ -241,7 +242,7 @@ describe('the files the harness reads', () => {
             expect(() => writeFixtures(directory, { examples: [] })).toThrow(`${ file }: agents.kiro is "claude-sonnet-5.5", not an object`);
         });
 
-        it("--summarise names the file of a scores.json it cannot use", () => {
+        it('--summarise names the file of a scores.json it cannot use', () => {
             write('mapping.json', [ kiroRun ]);
             write(`runs/${ kiroRun.id }/result.json`, record);
             const file = write('review/scores.json', { [kiroRun.id]: 'pass' });

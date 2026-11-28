@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildLayouts, parseBuildArguments, readScreenplaySkill } from '../src/build-layouts.ts';
@@ -58,7 +59,7 @@ describe('buildLayouts', () => {
         [ 'a link with an anchor',                 'references/questions.md', 'See [waiting](tasks.md#avoid).',                'tasks.md#avoid' ],
         [ 'a link back to the overview',           'references/tasks.md',     'See [the overview](../SKILL.md).',              '../SKILL.md' ],
         [ 'a link definition',                     'references/tasks.md',     'See [questions][q].\n\n[q]: questions.md',      'questions.md' ],
-        [ "a link from SKILL.md to a reference",   'SKILL.md',                'See [tasks.md](references/tasks.md).',          'references/tasks.md' ],
+        [ 'a link from SKILL.md to a reference',   'SKILL.md',                'See [tasks.md](references/tasks.md).',          'references/tasks.md' ],
     ])("refuses %s that layout A has no reference for, since A's and C's skills don't have B's files", (_, file, paragraph, destination) => {
         const where = file === 'SKILL.md' ? '## How the building blocks fit together\n\n' : '## Avoid\n';
         const changed = screenplay.get(file)!.replace(where, file === 'SKILL.md' ? `${ where }${ paragraph }\n\n` : `${ paragraph }\n\n${ where }`);

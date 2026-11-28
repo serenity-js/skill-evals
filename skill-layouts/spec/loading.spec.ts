@@ -7,7 +7,7 @@ const read = (file: string): SkillRead => ({ file, via: 'read' });
 
 describe('scoreLoading', () => {
 
-    it("counts a run as loading the right skills when it read the file that holds each building block the request needs", () => {
+    it('counts a run as loading the right skills when it read the file that holds each building block the request needs', () => {
         const score = scoreLoading('b', [ 'tasks', 'questions' ], [
             read('serenity-js-screenplay/SKILL.md'),
             read('serenity-js-screenplay/references/tasks.md'),

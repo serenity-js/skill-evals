@@ -45,7 +45,6 @@ function modelCell(runs: Scored[], modelsOfRun: (record: RunRecord) => string[] 
     return lines.length > 0 ? lines.join('<br>') : 'n/a';
 }
 
-
 /** The run shown for a layout: its first repeat with a result, Kiro's before Copilot's. */
 function shownRunOf(scored: Scored[]): Scored | undefined {
     return [ ...scored ].sort((one, other) =>
