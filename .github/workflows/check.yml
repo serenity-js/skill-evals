@@ -13,6 +13,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # the type check and the lint give the same result on every system, so they run once, apart from the specs
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: pnpm run lint
+
   test:
     # on both systems, without one's failure cancelling the other: the specs under "sandboxed > under sandbox-exec"
     # need macOS's sandbox-exec, so only macOS runs them, and Linux runs every other spec
@@ -35,12 +59,6 @@ jobs:
         run: |
           corepack enable
           pnpm install --frozen-lockfile
-
-      - name: Type-check
-        run: npx tsc --noEmit
-
-      - name: Lint
-        run: pnpm run lint
 
       - name: Test
         run: npx vitest run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
