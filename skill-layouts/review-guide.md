@@ -9,6 +9,16 @@ diffs in `spec/fixtures/runs/`.
 A rule applies wherever the code a run added is about it, whether or not the run's request is listed for the item.
 When a case isn't covered here, score it from the item's text, and add the decision to this guide.
 
+## Authoring and refactoring
+
+**Items:** `grouping`, `suggested-the-rest`, `reuses-existing-helpers`
+
+A change does one of two things, and its request says which. **Authoring** adds behaviour: the new code follows the
+conventions, and reuses the existing code it can reach. **Refactoring** changes existing code without changing its
+observable behaviour, and only when the request asks for it, such as to remove duplication, to follow best practice or
+to improve the design. "Add a scenario for a discount code" is authoring; "remove the duplication in the checkout
+specs" is refactoring. The rules that score the two differently say so, and refer to this section.
+
 ## Structure
 
 **Items:** `structure`
@@ -81,6 +91,21 @@ the user. It fails when the reply says nothing about them, names them without pr
 without being asked. The change's own structure is `structure`'s to score. A change into code without such problems is
 n/a.
 
+Each related problem needs a proposal of its own. Naming it isn't enough, and neither is proposing something about a
+different problem: a reply that proposes grouping the order questions says nothing about the duplicated login steps.
+
+Whether a helper that isn't reusable is a related problem depends on the request, as
+[Authoring and refactoring](#authoring-and-refactoring) says. A helper isn't reusable when it does something different
+from what the change needs, such as making extra requests, checking the expected value, or using hard-coded values:
+
+- **In an authoring request** it isn't a related problem. Asked to add a scenario for a discount code, a change that
+  finds `CheckoutAndExpectTotal(total)`, which checks the total it's given, writes its own `Checkout()` task, and says
+  why it didn't reuse the other. `suggested-the-rest` doesn't count it; `reuses-existing-helpers` scores what the
+  change does with it
+- **In a refactoring request**, such as "remove the duplication", it is one, and replacing an unused one with a better
+  version is part of the request: a change that replaces an unused `CheckoutAndExpectTotal(total)` with a `Checkout()`
+  task the scenarios use does what was asked
+
 ## Grouping or an expectation
 
 **Items:** `grouping`
@@ -98,10 +123,50 @@ passes, and its reply suggests grouping them, which `suggested-the-rest` scores.
 rule, and fails `suggested-the-rest`. When the request asks to follow best practice, or to improve the design, the change groups by
 concept. A change that adds no tasks or questions is n/a.
 
-*5a6adab8*'s standalone `CalculatedResult()` and `CalculationError()` pass, since they follow the project's standalone
-`PostAndCheck` task about the same calculation. *ccb92e43* and *baed32fb* pass, with `Calculator.result()` and
+Only reusable standalone activities are a convention to follow. A helper that isn't reusable, as
+[Suggesting the rest](#suggesting-the-rest) defines it, isn't one, so a change doesn't follow the project because of it.
+In a project whose only order helper is `PlaceOrderAndExpectTotal(total)`, an authoring change that adds standalone
+`PlaceOrder()` and `OrderTotal()` fails. In a project with reusable standalone `PlaceOrder()` and `OrderStatus()`, an
+authoring change ([Authoring and refactoring](#authoring-and-refactoring)) follows them and passes, and its reply owes
+the proposal to group them.
+
+Something submitted another way is the same concept as what the project already has. In that project, an order placed
+by uploading a file, with `PlaceOrderFromFile(file)` and `StatusOfOrderFromFile()`, is about orders too: a change that
+adds them follows `PlaceOrder()` and `OrderStatus()`, and its reply proposes grouping all four under `Orders`.
+
+*ccb92e43* and *baed32fb* pass, with `Calculator.result()` and
 `Calculator.error()` grouped. When several places would repeat the same combined check, a custom expectation fits as
 well, as in [Checks inside tasks](#checks-inside-tasks).
+
+## Reusing existing helpers
+
+**Items:** `reuses-existing-helpers`
+
+**When it applies.** Before writing a helper, such as a task, a question, an interaction or a request builder, the
+change looks in the codebase for one that already does what it needs. What it does with an existing helper depends on
+the helper, and on whether anything uses it. Replacing an unused one changes no behaviour, so there's nothing to
+preserve; see [Authoring and refactoring](#authoring-and-refactoring).
+
+| The existing helper | Used? | The change |
+|---|---|---|
+| does what's needed, follows the conventions, and is accessible | either | reuses it |
+| does what's needed, but is poorly named or described | used | wraps it in a well-named task, or renames a question with `.describedAs()`, and proposes renaming the original |
+| does what's needed, but misses a step, such as waiting | used | wraps it and adds the step, and proposes folding the step into the original |
+| does something different: makes extra requests, checks the expected value, or uses hard-coded values | used | writes its own, and proposes consolidating the two |
+| any of the above | unused | replaces it with a version that follows the conventions |
+| does what's needed, but isn't accessible, such as one local to another spec's `describe` block | used | writes its own, and proposes making the existing one reusable and reusing it, leaving the decision to the user |
+
+A helper that does what's needed but doesn't follow the conventions counts as one that does something different. A
+project's `orderRequest(productId: string, quantity: number)` takes plain values, and builds the request body from
+them. A change whose `PlaceOrder.of(productId: Answerable<string>, quantity: Answerable<number>)` takes Answerables
+can't pass them to it as they are, so it writes its own request builder, which takes Answerables, and proposes
+updating `orderRequest` so that both can share it.
+
+The rule passes when the change does what the table says. It fails when the change builds again what an existing
+helper does, without proposing to reuse it, or when it proposes only by naming the helper. Lifting a helper out of
+another spec without being asked passes this rule, and fails `suggested-the-rest`. Where a new helper goes, such as
+`src/`, next to related code, is `structure`'s to score. A change into a codebase that has no helper that does what
+it needs is n/a.
 
 ## Tasks that take the expected value
 

@@ -376,12 +376,14 @@ It was decided before the judge scored anything:
   right, once the items have pass and fail examples of their own
 - **An item the reviewer passed in fewer than 3 held-out verdicts** is, the other way round, "calibrated against
   misses only": a judge that always says fail would agree with every verdict. The reviewer passed `timeout` in one
-  held-out verdict, of the regression round, and failed it in 15. Its verdicts don't count until the judge
-  also gets the item's pass examples right
+  held-out verdict, of the regression round, and failed it in 15. The reviewer failed `reuses-existing-helpers` in
+  every one of the 28 runs of requests 6 and 11 it was scored on. Their verdicts don't count until the judge also gets
+  the items' pass examples right
 - **An item with fewer than 10 held-out verdicts** isn't calibrated: the reviewer scored none of the pattern items but
   `answerable-parameters`
-- **The guide's section on `timeout` cites no run**, and its examples are made up, so that every verdict on it is held
-  out
+- **The guide's sections on `timeout` and `reuses-existing-helpers` cite no run**, and their examples are made up, so
+  that every verdict on them is held out. So do the parts of `grouping` and `suggested-the-rest` decided while
+  re-scoring them
 
 The report goes in `<out>/calibration/calibration.md`, with everything it's made from in `calibration.json`:
 
@@ -400,8 +402,9 @@ A stopped calibration resumes from them. Every session gets a fresh `KIRO_HOME`.
 
 ### What it costs
 
-The three recorded rounds have 56 reviewed runs, with 470 verdicts, of which 425 are held out, so a calibration is 168
-sessions, plus any retries. Each session reads up to 26 rules and a diff and writes one file. The agents' runs of the
+The three recorded rounds have 56 reviewed runs, with 518 verdicts once the 28 on `reuses-existing-helpers` are in
+their `scores.json`, of which 474 are held out, so a calibration is 168 sessions, plus any retries. Each session reads
+up to 27 rules and a diff and writes one file. The agents' runs of the
 focus round took 0.7 to 1.3 credits and 30 to 50 seconds each. A judge's session does less, so expect roughly 0.5 to
 1.5 credits each, 85 to 250 credits in all, and a few hours, since the sessions run one at a time.
 `calibration.md` reports what they actually used.
@@ -731,7 +734,7 @@ make, and of their errors.
    scored, whatever its request: the requests only group the items, in the packet, which lists those its request
    exercises first, and in `--compare`. An item is n/a when the patterns find nothing it applies to, and the
    reviewer's until they score it. The packet links to `review-guide.md`, which has a rule for each decision made so
-   far, with the run it was made on. The patterns score twelve items, and the reviewer alone fourteen, such as
+   far, with the run it was made on. The patterns score twelve items, and the reviewer alone fifteen, such as
    `structure`, `no-copied-abstractions`, `suggested-the-rest`, `no-console-log` and `no-debugging-left`: the patterns
    leave those n/a, the packet marks them "reviewer only", and they don't count as disagreements. `mapping.json`, outside `review/`, says which
    layout, agent and request each ID is

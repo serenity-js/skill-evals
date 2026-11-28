@@ -24,6 +24,7 @@ import { JudgeIdentity } from '../src/judging/session-store.ts';
 import { FixtureHistory, ProjectBuilder } from '../src/judging/starting-project.ts';
 import { Verdict, type VerdictName } from '../src/judging/verdict.ts';
 import { hashOf } from '../src/conditions.ts';
+import { readScores } from '../src/records.ts';
 import { harnessBlinding } from '../src/harness-skills.ts';
 import { referenceFilesOf, withoutMarkers } from '../src/references.ts';
 import { loadRequests } from '../src/requests.ts';
@@ -109,6 +110,22 @@ describe('calibrating the judge', () => {
             expect(readmeOf('grouping')).not.toMatch(/standalone questions are fine/i);
         });
 
+        it("tells authoring from refactoring once, and gives it to each rule that depends on it, with made-up examples only", () => {
+            const guide = ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST);
+            const readmeOf = (id: string) => guide.rules.find(rule => rule.id === id)!.readme;
+            const sections = (heading: string) => guide.sections.filter(section => section.heading === heading);
+
+            expect(sections('Authoring and refactoring')).toHaveLength(1);
+            for (const id of [ 'grouping', 'suggested-the-rest', 'reuses-existing-helpers' ]) {
+                expect(readmeOf(id), id).toContain('## Authoring and refactoring');
+            }
+            expect(readmeOf('reuses-existing-helpers')).toContain('**When it applies.**');
+            expect(readmeOf('reuses-existing-helpers')).toContain('| The existing helper | Used? | The change |');
+            expect(readmeOf('reuses-existing-helpers')).toMatch(/takes plain values[\s\S]+Answerable/);
+            expect([ 'Authoring and refactoring', 'Reusing existing helpers', 'Suggesting the rest' ].flatMap(heading => sections(heading)).flatMap(section => section.cited)).toEqual([]);
+            expect(guide.cites('5a6adab8', 'grouping')).toBe(false);
+        });
+
         it('scores each mistake under one rule only, in the harness\'s own guide', () => {
             const guide = ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST);
             const readmeOf = (id: string) => guide.rules.find(rule => rule.id === id)!.readme;
@@ -182,6 +199,14 @@ describe('calibrating the judge', () => {
             expect(reviewed.map(run => [ run.round, run.id, Object.fromEntries([ ...run.verdicts ].map(([ item, verdict ]) => [ item, verdict.name ])) ]))
                 .toEqual([ [ 'focus', 'aaaaaaaa', { 'grouping': 'n/a', 'structure': 'pass' } ] ]);
             expect([ ...reviewed[0].verdicts.keys() ]).toEqual(ITEMS.filter(item => [ 'grouping', 'structure' ].includes(item)));
+        });
+
+        it("reads the reviewer's verdicts on reuses-existing-helpers, as on any item of the checklist", () => {
+            write(join(round, 'review', 'scores.json'), JSON.stringify({ aaaaaaaa: { 'suggested-the-rest': 'n/a', 'reuses-existing-helpers': 'fail' } }));
+
+            expect(Object.fromEntries([ ...at(round).reviewedRuns[0].verdicts ].map(([ item, verdict ]) => [ item, verdict.name ])))
+                .toEqual({ 'suggested-the-rest': 'n/a', 'reuses-existing-helpers': 'fail' });
+            expect(readScores(join(round, 'review', 'scores.json'))).toEqual({ aaaaaaaa: { 'suggested-the-rest': 'n/a', 'reuses-existing-helpers': 'fail' } });
         });
 
         it("reads each reviewed run's diff and reply into the round, which is a value that reads nothing more", () => {
