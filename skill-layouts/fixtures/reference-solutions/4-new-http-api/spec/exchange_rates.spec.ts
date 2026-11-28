@@ -12,7 +12,7 @@ describe('Exchange rates', () => {
 
     it('give the latest rate from euros to US dollars as a positive number', () =>
         actorCalled('Frankie').attemptsTo(
-            Send.a(GetRequest.to('/latest').using({ params: { base: 'EUR', symbols: 'USD' } })),
+            Send.a(GetRequest.to('latest').using({ params: { base: 'EUR', symbols: 'USD' } })),
             Ensure.that(LastResponse.body<ExchangeRates>().rates.USD, isGreaterThan(0)),    // wrong: isGreaterThan(0) => isGreaterThan(1000)
         ));
 });

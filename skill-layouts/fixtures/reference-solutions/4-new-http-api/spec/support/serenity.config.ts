@@ -14,7 +14,8 @@ import { Actors } from '../../src';
 configure({
     actors: new Actors(
         process.env.BASE_API_URL || 'http://api.mathjs.org/v4/',
-        process.env.EXCHANGE_RATES_API_URL || '{{frankfurter}}',
+        // with a trailing slash, as BASE_API_URL's has, so that a relative path such as 'latest' resolves under the base's path
+        process.env.EXCHANGE_RATES_API_URL || '{{frankfurter}}/',
     ),
     crew: [
         [ '@serenity-js/console-reporter', { theme: 'auto' } ],
