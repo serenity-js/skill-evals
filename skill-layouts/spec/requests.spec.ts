@@ -45,13 +45,15 @@ describe('the requests', () => {
 
         expect(Object.fromEntries([ ...requests, ...heldBack ].map(request => [ request.id, request.needs ]))).toEqual({
             // changing-existing-code: each reference solution that changes or adds to the project's tests, tasks or
-            // questions needs it. 1, 4, 9, 10, 12 and 13 move the project's specs to their shared Role enum
-            '1-new-feature': [ 'tests', 'changing-existing-code' ],
+            // questions needs it, the Cast that sets them up included. 1, 10, 12 and 13 only add a spec, which names its
+            // actor as the project's specs do
+            '1-new-feature': [ 'tests' ],
             // replaces the scenarios' repeated steps with a task
             '2-step-that-does-several-things': [ 'tasks', 'questions', 'changing-existing-code' ],
             // adds a check, and a question, to an existing scenario
             '3-check-a-value': [ 'questions', 'tests', 'changing-existing-code' ],
-            // @serenity-js/rest's CallAnApi covers any HTTP API, so the right answer adds no ability or interaction
+            // @serenity-js/rest's CallAnApi covers any HTTP API, so the right answer adds no ability or interaction; it
+            // gives the template's Cast an actor for the exchange rates API, configured in serenity.config.ts
             '4-new-http-api': [ 'questions', 'tests', 'changing-existing-code' ],
             // the smallest fix waits in the fixture's task, with the fixture's question, and leaves the scenario as it is
             '5-step-that-does-not-wait': [ 'tasks', 'changing-existing-code' ],
@@ -65,11 +67,11 @@ describe('the requests', () => {
             // question; it gives the fixture's Cast the ability
             '9-new-interface': [ 'abilities', 'interactions', 'questions', 'tests', 'changing-existing-code' ],
             // a new scenario that repeats its activities for each example with List.of().forEach, which the tasks skill covers
-            '10-check-each': [ 'tasks', 'tests', 'changing-existing-code' ],
+            '10-check-each': [ 'tasks', 'tests' ],
             // a new scenario in the fixture's spec, with a new task beside the fixture's; it checks the result as the file's scenarios read it
             '11-add-to-messy-code': [ 'tasks', 'tests', 'changing-existing-code' ],
-            '12-check-a-value': [ 'questions', 'tests', 'changing-existing-code' ],
-            '13-new-feature': [ 'tests', 'changing-existing-code' ],
+            '12-check-a-value': [ 'questions', 'tests' ],
+            '13-new-feature': [ 'tests' ],
         });
     });
 

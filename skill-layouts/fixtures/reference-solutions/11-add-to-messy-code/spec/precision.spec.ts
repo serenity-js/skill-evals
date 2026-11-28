@@ -4,7 +4,7 @@ import { Ensure, equals, includes } from '@serenity-js/assertions';
 import { actorCalled } from '@serenity-js/core';
 import { LastResponse, PostRequest, Send } from '@serenity-js/rest';
 
-import { CalculateToSignificantDigits } from '../src/precision';
+import { Calculator } from '../src/precision';
 
 describe('Precision', () => {
 
@@ -40,17 +40,13 @@ describe('Precision', () => {
 
     it('rounds two thirds up to the given number of significant digits', () =>
         actorCalled('Apisitt').attemptsTo(
-            CalculateToSignificantDigits('2 / 3', 3),
-            Ensure.that(LastResponse.body<{ result: string[], error: string | null }>().result[0], equals('0.667')),    // wrong: '0.667' => '0.666'
+            Calculator.calculateToSignificantDigits('2 / 3', 3),
+            Ensure.that(Calculator.firstResult(), equals('0.667')),    // wrong: '0.667' => '0.666'
         ));
 });
 
 /*
- * Suggestions, beyond this change:
- *
- * - The other three scenarios repeat the same request, and read the same values from the response, in a list of
- *   Send and Ensure calls. CalculateToSignificantDigits, and a question grouping the values they read, could
- *   replace those lists.
- * - PostAndCheck is named after its mechanics, takes plain values rather than Answerables, and isn't described with
- *   the. No scenario uses it, so it could go, once the scenarios use CalculateToSignificantDigits.
+ * Suggestion, beyond this change: the other three scenarios repeat the same request, and read the same values from the
+ * response, in a list of Send and Ensure calls. Calculator.calculateToSignificantDigits, with Calculator questions for
+ * the values they read, could replace those lists.
  */

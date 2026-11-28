@@ -151,7 +151,7 @@ one's needs are the building blocks its reference solution needs, in `fixtures/r
 
 | Request | Starts from | Needs |
 |---|---|---|
-| 1. Write a scenario for a new feature | the template | tests, changing existing code |
+| 1. Write a scenario for a new feature | the template | tests |
 | 2. Add a step that does several things the scenarios repeat | the template | tasks, questions, changing existing code |
 | 3. Check a value the system returns | the template | questions, tests, changing existing code |
 | 4. Talk to an HTTP API the project doesn't use yet | the template | questions, tests, changing existing code |
@@ -160,10 +160,10 @@ one's needs are the building blocks its reference solution needs, in `fixtures/r
 | 7. Rename a concept everywhere in the tests | the template | tests, changing existing code |
 | 8. A control: a change that needs no skill | the template | nothing |
 | 9. Use an interface no Serenity/JS integration covers | a typical project | abilities, interactions, questions, tests, changing existing code |
-| 10. Repeat the same check for each item of a list | the template | tasks, tests, changing existing code |
+| 10. Repeat the same check for each item of a list | the template | tasks, tests |
 | 11. Add to code with poor abstractions | poor abstractions | tasks, tests, changing existing code |
-| 12. Check a value, held back | the template | questions, tests, changing existing code |
-| 13. A new feature, held back | the template | tests, changing existing code |
+| 12. Check a value, held back | the template | questions, tests |
+| 13. A new feature, held back | the template | tests |
 
 Requests 12 and 13 are held back: they're only run once a layout has been chosen, with `--held-back <layout>`, to
 check it wasn't tuned to the rest.
@@ -667,21 +667,23 @@ make, and of their errors.
      read theirs
    - `tests` means writing a new scenario, or changing how one is set up, checked or reported; changing a scenario
      only to call a new task doesn't count
-   - `changing-existing-code` means changing or adding to the project's existing tests, tasks or questions. Every
-     request but the control needs it: 1, 4, 9, 10, 12 and 13 move the project's specs to their shared `Role` enum, 2
-     and 6 replace repeated steps with tasks, 3 and 11 add to an existing spec, 5 adds a wait to the fixture's task, 7
-     renames a concept in the existing spec, and 9 also gives the fixture's Cast its new ability. Layout B has it in
+   - `changing-existing-code` means changing or adding to the project's existing tests, tasks or questions, the Cast
+     that sets them up included. 2 and 6 replace repeated steps with tasks, 3 and 11 add to an existing spec, 4 gives
+     the template's Cast an actor for the exchange rates API, 5 adds a wait to the fixture's task, 7 renames a concept
+     in the existing spec, and 9 gives the fixture's Cast its new ability. 1, 10, 12 and 13 only add a spec, which
+     names its actor as the project's specs do, so they don't need it, and nor does the control. Layout B has it in
      `references/changing-existing-code.md`; A and C keep it in their tasks skill
 
    So request 5 needs `tasks`, and `changing-existing-code` since the task is the fixture's: its fix waits in the
    task, with the fixture's question, and leaves the scenario as it is. Request 10 needs `tasks` and `tests`: its new scenario repeats its check for each expression with
    `List.of(…).forEach`, which the tasks skill covers. Request 6 needs `tasks` and `questions`: its reference refactors
    the precision fixture as "Refactor what's there" describes, with a task, and a grouped object for the values read
-   in several places, and so `changing-existing-code` too, which holds that section in layout B. Request 11 needs `tasks` and `tests`: its reference adds the scenario with a new
-   task, and lists what it doesn't refactor as suggestions, in a comment block. The reference solutions stay
-   exemplary, since they're never copied into a run. They follow the project's actor names where they change a
-   scenario of its own, and the six that add a spec with a shared `Role` enum, 1, 4, 9, 10, 12 and 13, move the
-   project's specs to it too, so that the project names its actors one way. The agent starts a process group of
+   in several places, and so `changing-existing-code` too, which holds that section in layout B. Request 11 needs `tasks`, `tests` and `changing-existing-code`: its reference adds
+   the scenario to the fixture's spec, with a `Calculator` that groups a new task and the question it reads,
+   replaces the fixture's unused `PostAndCheck`, and lists what it doesn't refactor as a suggestion, in a comment. The
+   reference solutions stay exemplary, since they're never copied into a run, and they're the specs' references, in
+   `cases/<case>/expected/`. They follow the project's actor names, as `actor-names` allows a change that follows the
+   project: a new spec names its actor as the project's specs do, rather than moving them to a shared enum unasked. The agent starts a process group of
    its own; when it runs out of time (`runTimeoutMinutes`), the harness stops the whole group, records the run as
    timed out, and scores what it left: a stream cut off before its final record is scored as far as it goes, while
    one in a format the parser doesn't recognise still stops the evaluation. The summary counts the timeouts.

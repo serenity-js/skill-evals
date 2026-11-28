@@ -4,8 +4,6 @@ import { Ensure, equals } from '@serenity-js/assertions';
 import { actorCalled, List } from '@serenity-js/core';
 import { GetRequest, LastResponse, Send } from '@serenity-js/rest';
 
-import { Role } from '../src/Role';
-
 const examples = [
     { expression: '2 + 2', result: 4 },
     { expression: '10 / 4', result: 2.5 },    // wrong: 2.5 => 3
@@ -15,7 +13,7 @@ const examples = [
 describe('Expressions', () => {
 
     it('give the results they should', () =>
-        actorCalled(Role.Analyst).attemptsTo(
+        actorCalled('Apisitt').attemptsTo(
             List.of(examples).forEach(({ actor, item }) =>
                 actor.attemptsTo(
                     Send.a(GetRequest.to('/v4').using({ params: { expr: item.expression } })),
