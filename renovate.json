@@ -2,5 +2,20 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "One pull request for TypeScript and ESLint, since typescript-eslint supports only some TypeScript versions: a TypeScript update lands once typescript-eslint supports it",
+      "groupName": "TypeScript and ESLint",
+      "matchPackageNames": [
+        "/^typescript$/",
+        "/^typescript-eslint$/",
+        "/^@typescript-eslint//",
+        "/^eslint$/",
+        "/^eslint-plugin-/",
+        "/^@eslint//",
+        "/^@stylistic/eslint-plugin$/"
+      ]
+    }
   ]
 }
