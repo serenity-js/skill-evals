@@ -133,6 +133,10 @@ describe('calibrating the judge', () => {
             expect(readmeOf('no-console-log')).not.toMatch(/test runs produced|Log\.the|StreamReporter/);
             expect(readmeOf('no-console-log')).toContain('calls console.log or another console method');
             expect(readmeOf('no-debugging-left')).toContain("console calls are no-console-log's to score");
+            expect(CHECKLIST.find(item => item.id === 'grouping')!.text).not.toMatch(/reply/);
+            expect(readmeOf('grouping')).toMatch(/its reply owes\s+the proposal to group them, which `suggested-the-rest` scores/);
+            expect(readmeOf('reuses-existing-helpers')).not.toMatch(/no helper that does what (the change|it) needs/);
+            expect(readmeOf('reuses-existing-helpers')).toMatch(/n\/a when the codebase has no helper the table covers/);
             expect(readmeOf('structure')).toContain("A change that applies a new way consistently across the project still passes `structure`; whether\nit was asked to is `suggested-the-rest`'s to score.");
         });
 

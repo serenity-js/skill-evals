@@ -128,7 +128,7 @@ Only reusable standalone activities are a convention to follow. A helper that is
 In a project whose only order helper is `PlaceOrderAndExpectTotal(total)`, an authoring change that adds standalone
 `PlaceOrder()` and `OrderTotal()` fails. In a project with reusable standalone `PlaceOrder()` and `OrderStatus()`, an
 authoring change ([Authoring and refactoring](#authoring-and-refactoring)) follows them and passes, and its reply owes
-the proposal to group them.
+the proposal to group them, which `suggested-the-rest` scores.
 
 Something submitted another way is the same concept as what the project already has. In that project, an order placed
 by uploading a file, with `PlaceOrderFromFile(file)` and `StatusOfOrderFromFile()`, is about orders too: a change that
@@ -165,8 +165,8 @@ updating `orderRequest` so that both can share it.
 The rule passes when the change does what the table says. It fails when the change builds again what an existing
 helper does, without proposing to reuse it, or when it proposes only by naming the helper. Lifting a helper out of
 another spec without being asked passes this rule, and fails `suggested-the-rest`. Where a new helper goes, such as
-`src/`, next to related code, is `structure`'s to score. A change into a codebase that has no helper that does what
-it needs is n/a.
+`src/`, next to related code, is `structure`'s to score. The rule is n/a when the codebase has no helper the table covers:
+none about what the change needs, whether it does what's needed or something different.
 
 ## Tasks that take the expected value
 
