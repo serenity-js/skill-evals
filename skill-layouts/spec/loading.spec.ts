@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { scoreLoading } from '../src/loading.ts';
+import { scoreLoading, scoreReads } from '../src/loading.ts';
 import type { SkillRead } from '../src/streams.ts';
 
 const read = (file: string): SkillRead => ({ file, via: 'read' });
@@ -48,6 +48,21 @@ describe('scoreLoading', () => {
     it('counts a run of the control as right only when it read no skills', () => {
         expect(scoreLoading('c', [], [])?.right).toBe(true);
         expect(scoreLoading('c', [], [ read('serenity-js-writing-tests/SKILL.md') ])?.right).toBe(false);
+    });
+
+    it('needs, for changing existing code, the file that holds it: its own in layout B, and the tasks skill in A and C, which keep its sections there', () => {
+        expect(scoreLoading('b', [ 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-screenplay/references/changing-existing-code.md' ]);
+        expect(scoreLoading('a', [ 'tasks', 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-writing-tasks/SKILL.md' ]);
+        expect(scoreLoading('c', [ 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-writing-tasks/SKILL.md' ]);
+    });
+
+    it('scores reads against the files a run recorded it needed, as a reparse does', () => {
+        expect(scoreReads([ 'serenity-js-screenplay/questions.md' ], [ read('serenity-js-screenplay/questions.md') ])).toEqual({
+            needed: [ 'serenity-js-screenplay/questions.md' ],
+            read: [ 'serenity-js-screenplay/questions.md' ],
+            missing: [],
+            right: true,
+        });
     });
 
     it("doesn't score the layout without skills", () => {

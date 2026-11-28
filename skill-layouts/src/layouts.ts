@@ -7,7 +7,7 @@ export const evalRoot = import.meta.dirname.replace(/[/\\]src$/, '');
 export const LAYOUTS = [ 'none', 'a', 'b', 'c' ] as const;
 export type Layout = typeof LAYOUTS[number];
 
-export const BUILDING_BLOCKS = [ 'tasks', 'interactions', 'abilities', 'questions', 'tests' ] as const;
+export const BUILDING_BLOCKS = [ 'tasks', 'interactions', 'abilities', 'questions', 'tests', 'changing-existing-code' ] as const;
 export type BuildingBlock = typeof BUILDING_BLOCKS[number];
 
 /** The packages whose tarballs get a layout's skills. */
@@ -25,6 +25,8 @@ export const FILES_FOR: Record<Exclude<Layout, 'none'>, Record<BuildingBlock, st
         abilities:    'serenity-js-writing-interactions-and-abilities/SKILL.md',
         questions:    'serenity-js-writing-questions/SKILL.md',
         tests:        'serenity-js-writing-tests/SKILL.md',
+        // A and C, as they're committed, keep "Grow the structure as the project needs it" and "Refactor what's there" in their tasks skill
+        'changing-existing-code': 'serenity-js-writing-tasks/SKILL.md',
     },
     b: {
         tasks:        'serenity-js-screenplay/references/tasks.md',
@@ -32,6 +34,7 @@ export const FILES_FOR: Record<Exclude<Layout, 'none'>, Record<BuildingBlock, st
         abilities:    'serenity-js-screenplay/references/interactions-and-abilities.md',
         questions:    'serenity-js-screenplay/references/questions.md',
         tests:        'serenity-js-writing-tests/SKILL.md',
+        'changing-existing-code': 'serenity-js-screenplay/references/changing-existing-code.md',
     },
     c: {
         tasks:        'serenity-js-writing-tasks/SKILL.md',
@@ -39,6 +42,7 @@ export const FILES_FOR: Record<Exclude<Layout, 'none'>, Record<BuildingBlock, st
         abilities:    'serenity-js-writing-abilities/SKILL.md',
         questions:    'serenity-js-writing-questions/SKILL.md',
         tests:        'serenity-js-writing-tests/SKILL.md',
+        'changing-existing-code': 'serenity-js-writing-tasks/SKILL.md',
     },
 };
 

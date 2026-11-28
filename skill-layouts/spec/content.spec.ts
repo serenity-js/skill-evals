@@ -42,70 +42,9 @@ describe('the layouts', () => {
         expect(compareLayout(layout('a'), layout('a'))).toEqual({ onlyInBase: [], onlyInLayout: [] });
     });
 
-    it('give layout B the text of #3616, apart from the frontmatter, the overview and the cross-references', () => {
-        const { onlyInBase, onlyInLayout } = compareLayout(layout('a'), layout('b'));
-
-        expect(firstLines(onlyInBase)).toEqual([
-            'serenity-js-writing-interactions-and-abilities/SKILL.md: Tests rarely use either directly. They use tasks, which compose interactions into goals in the business domain;',
-            ...Array.from({ length: 2 }, () => "serenity-js-writing-interactions-and-abilities/SKILL.md: // your project's actor names, as the serenity-js-writing-tasks skill describes them"),
-            'serenity-js-writing-interactions-and-abilities/SKILL.md: - **Using the client in a test**, through a getter on the ability. Tests that use interactions and questions keep',
-            'serenity-js-writing-questions/SKILL.md: // an ability your project already has; the serenity-js-writing-interactions-and-abilities skill covers those',
-            "serenity-js-writing-questions/SKILL.md: // your project's actor names, as the serenity-js-writing-tasks skill describes them",
-            'serenity-js-writing-tasks/SKILL.md: ## Where tasks fit',
-            'serenity-js-writing-tasks/SKILL.md: Most projects get their abilities, and many interactions and questions, from the Serenity/JS integrations, such as',
-            'serenity-js-writing-tasks/SKILL.md: // the interactions from "Where tasks fit"',
-            ...Array.from({ length: 3 }, () => `serenity-js-writing-tasks/SKILL.md: // the actors' names, from "Where tasks fit"`),
-            'serenity-js-writing-tasks/SKILL.md: // the interaction and the question from "Where tasks fit", and an expectation from @serenity-js/assertions',
-            'serenity-js-writing-tasks/SKILL.md: // what the phone line reports about the last call',
-            `serenity-js-writing-tasks/SKILL.md: // the actors' names from "Where tasks fit", a task that checks its calls went through, a question about the card,`,
-            'serenity-js-writing-tasks/SKILL.md: // the tasks above, and an interaction from "Where tasks fit"',
-            `serenity-js-writing-tasks/SKILL.md: // the actors' names and the interactions from "Where tasks fit", and Mocha's it`,
-            'serenity-js-writing-tasks/SKILL.md: - **Until anything is reused, standalone questions are fine.** Group questions under one object when different',
-            `serenity-js-writing-tasks/SKILL.md: // the actors' names, from "Where tasks fit"`,
-            "serenity-js-writing-tasks/SKILL.md: - **A scenario that's a long list of built-in interactions** becomes tasks named for the business steps they",
-            'serenity-js-writing-tasks/SKILL.md: // the interactions from "Where tasks fit"',
-            'serenity-js-writing-tasks/SKILL.md: // the interactions and the question from "Where tasks fit", and an expectation from @serenity-js/assertions',
-        ]);
-        expect(firstLines(onlyInLayout)).toEqual([
-            // the overview
-            'serenity-js-screenplay/SKILL.md: # Writing Screenplay tasks, interactions, abilities and questions',
-            'serenity-js-screenplay/SKILL.md: Serenity/JS tests are written with the Screenplay Pattern. Choose the building block by what the test needs:',
-            'serenity-js-screenplay/SKILL.md: | The test needs to | Write | Read |',
-            // the index of what each file covers, and its sections
-            'serenity-js-screenplay/SKILL.md: ## What each file covers',
-            'serenity-js-screenplay/SKILL.md: ### [tasks.md](references/tasks.md)',
-            'serenity-js-screenplay/SKILL.md: Tasks: composing activities into the goals of the business domain, describing them, waiting for their outcome, and',
-            'serenity-js-screenplay/SKILL.md: - Write a task as a function that returns `Task.where`',
-            'serenity-js-screenplay/SKILL.md: ### [interactions-and-abilities.md](references/interactions-and-abilities.md)',
-            'serenity-js-screenplay/SKILL.md: Interactions, which do one thing with the system under test, and the abilities that give them access to its',
-            'serenity-js-screenplay/SKILL.md: - Check whether you need a new ability',
-            'serenity-js-screenplay/SKILL.md: ### [questions.md](references/questions.md)',
-            'serenity-js-screenplay/SKILL.md: Questions, which find out about the system under test, and debugging a scenario by what they answer.',
-            'serenity-js-screenplay/SKILL.md: - Write a question with `Question.about`',
-            'serenity-js-screenplay/SKILL.md: ## How the building blocks fit together',
-            // the cross-references
-            'serenity-js-screenplay/SKILL.md: Most projects get their abilities, and many interactions and questions, from the Serenity/JS integrations, such as',
-            'serenity-js-screenplay/references/interactions-and-abilities.md: Tests rarely use either directly. They use tasks, which compose interactions into goals in the business domain;',
-            ...Array.from({ length: 2 }, () => "serenity-js-screenplay/references/interactions-and-abilities.md: // your project's actor names, as SKILL.md describes them"),
-            'serenity-js-screenplay/references/interactions-and-abilities.md: - **Using the client in a test**, through a getter on the ability. Tests that use interactions and questions keep',
-            'serenity-js-screenplay/references/questions.md: // an ability your project already has; interactions-and-abilities.md covers those',
-            "serenity-js-screenplay/references/questions.md: // your project's actor names, as SKILL.md describes them",
-            'serenity-js-screenplay/references/tasks.md: // the interactions from SKILL.md',
-            ...Array.from({ length: 3 }, () => "serenity-js-screenplay/references/tasks.md: // the actors' names, from SKILL.md"),
-            'serenity-js-screenplay/references/tasks.md: // the interaction and the question from SKILL.md, and an expectation from @serenity-js/assertions',
-            'serenity-js-screenplay/references/tasks.md: // what the phone line reports about the last call',
-            "serenity-js-screenplay/references/tasks.md: // the actors' names from SKILL.md, a task that checks its calls went through, a question about the card,",
-            'serenity-js-screenplay/references/tasks.md: // the tasks above, and an interaction from SKILL.md',
-            "serenity-js-screenplay/references/tasks.md: // the actors' names and the interactions from SKILL.md, and Mocha's it",
-            // the lists whose bullets about grouping refer to questions.md
-            'serenity-js-screenplay/references/tasks.md: - **Until anything is reused, standalone questions are fine.** Group questions under one object when different',
-            "serenity-js-screenplay/references/tasks.md: // the actors' names, from SKILL.md",
-            "serenity-js-screenplay/references/tasks.md: - **A scenario that's a long list of built-in interactions** becomes tasks named for the business steps they",
-            'serenity-js-screenplay/references/tasks.md: // the interactions from SKILL.md',
-            'serenity-js-screenplay/references/tasks.md: // the interactions and the question from SKILL.md, and an expectation from @serenity-js/assertions',
-        ]);
-    });
-
+    // layout B is serenity-js-screenplay as serenity-js ships it, which build-layouts copies, so it moves on with the
+    // skill: since sections moved to references/changing-existing-code.md, it no longer has A's text block for block,
+    // and A and C stay as they're committed
     it('give layout C the text of #3616, apart from the frontmatter, the overviews and the cross-references', () => {
         const { onlyInBase, onlyInLayout } = compareLayout(layout('a'), layout('c'));
 
@@ -209,14 +148,29 @@ describe("the layouts' overviews", () => {
         };
     }
 
-    it("index, in layout B's SKILL.md, every section of each file it points to, under the file to open for it, with what the file covers", () => {
-        const overview = read('b/core/serenity-js-screenplay/SKILL.md');
+    /** What layout B's SKILL.md says before the list of a file's sections: the paragraph that links the file, and the list after it. */
+    function paragraphFor(overview: string, file: string): { about: string, items: string[] } {
+        const paragraphs = overview.split(/\n\n+/);
+        const index = paragraphs.findIndex(paragraph => paragraph.includes(`](references/${ file })`) && ! paragraph.startsWith('- '));
+        if (index === -1) {
+            return { about: '', items: [] };
+        }
+        return {
+            about: paragraphs[index].replaceAll('\n', ' '),
+            items: (paragraphs[index + 1] ?? '').split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2)),
+        };
+    }
 
-        for (const file of [ 'tasks.md', 'questions.md', 'interactions-and-abilities.md' ]) {
-            const index = indexUnder(overview, `[${ file }](references/${ file })`);
+    it("index, in layout B's SKILL.md, every section of each file of references/, after the paragraph that says when to read it", () => {
+        const overview = read('b/core/serenity-js-screenplay/SKILL.md');
+        const files = readdirSync(join(evalRoot, 'layouts', 'b', 'core', 'serenity-js-screenplay', 'references')).sort();
+
+        expect(files).toContain('changing-existing-code.md');
+        for (const file of files) {
+            const index = paragraphFor(overview, file);
 
             expect(index.items, file).toEqual(sectionsOf(read(`b/core/serenity-js-screenplay/references/${ file }`)));
-            expect(index.about, file).not.toBe('');
+            expect(index.about, file).toMatch(/^\*\*Before /);
         }
     });
 

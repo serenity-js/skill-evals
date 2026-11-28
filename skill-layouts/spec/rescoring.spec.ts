@@ -616,13 +616,25 @@ describe('reparseResults', () => {
 
         const record = JSON.parse(readFileSync(file(), 'utf8'));
         expect(record.loading.read).toEqual([ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/questions.md', 'serenity-js-writing-tests/SKILL.md' ]);
-        // the pilot ran layout B as it was then, with questions.md beside SKILL.md, and its stream keeps that path; scored
-        // against layout B as #3616 ships it now, under references/, its read doesn't count as the one the request needs
-        expect(record.loading).toMatchObject({ needed: [ 'serenity-js-screenplay/references/questions.md', 'serenity-js-writing-tests/SKILL.md' ], missing: [ 'serenity-js-screenplay/references/questions.md' ], right: false });
+        // the pilot ran layout B as it was then, with questions.md beside SKILL.md, and the files it needed are those its
+        // result recorded, whatever the request needs now, so its read of questions.md counts
+        expect(record.loading).toEqual({ needed: [ 'serenity-js-screenplay/questions.md' ], read: record.loading.read, missing: [], right: true });
         expect(record.skillReads).toHaveLength(3);
         expect(record).toMatchObject({ models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, tokensReported: false, outcome: 'correct', checks: scored.checks });
         expect(record.credits).toBeCloseTo(1.0746, 4);
         expect(readFileSync(join(results, 'runs', pilotRun.id, 'tsc.log'), 'utf8')).toBe('the run\'s tsc');
+    });
+
+    it("scores a result that recorded no files it needed against what its request needs now, since there's nothing else to keep", () => {
+        writeFileSync(file(), JSON.stringify({ ...scored, loading: { right: false } }, null, 2));
+
+        reparseResults(results, { config });
+
+        expect(JSON.parse(readFileSync(file(), 'utf8')).loading.needed).toEqual([
+            'serenity-js-screenplay/references/changing-existing-code.md',
+            'serenity-js-screenplay/references/questions.md',
+            'serenity-js-writing-tests/SKILL.md',
+        ]);
     });
 
     it("leaves the other agent's runs alone with --agent", () => {

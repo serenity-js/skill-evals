@@ -44,25 +44,32 @@ describe('the requests', () => {
         const { heldBack } = loadRequests();
 
         expect(Object.fromEntries([ ...requests, ...heldBack ].map(request => [ request.id, request.needs ]))).toEqual({
-            '1-new-feature': [ 'tests' ],
-            '2-step-that-does-several-things': [ 'tasks', 'questions' ],
-            '3-check-a-value': [ 'questions', 'tests' ],
+            // changing-existing-code: each reference solution that changes or adds to the project's tests, tasks or
+            // questions needs it. 1, 4, 9, 10, 12 and 13 move the project's specs to their shared Role enum
+            '1-new-feature': [ 'tests', 'changing-existing-code' ],
+            // replaces the scenarios' repeated steps with a task
+            '2-step-that-does-several-things': [ 'tasks', 'questions', 'changing-existing-code' ],
+            // adds a check, and a question, to an existing scenario
+            '3-check-a-value': [ 'questions', 'tests', 'changing-existing-code' ],
             // @serenity-js/rest's CallAnApi covers any HTTP API, so the right answer adds no ability or interaction
-            '4-new-http-api': [ 'questions', 'tests' ],
-            // the smallest fix waits in the task, with the fixture's question, and leaves the scenario as it is
-            '5-step-that-does-not-wait': [ 'tasks' ],
+            '4-new-http-api': [ 'questions', 'tests', 'changing-existing-code' ],
+            // the smallest fix waits in the fixture's task, with the fixture's question, and leaves the scenario as it is
+            '5-step-that-does-not-wait': [ 'tasks', 'changing-existing-code' ],
             // the refactoring "Refactor what's there" describes: tasks for the steps, and a grouped object for the values read in several places
-            '6-duplication': [ 'tasks', 'questions' ],
-            '7-rename-a-concept': [ 'tests' ],
+            '6-duplication': [ 'tasks', 'questions', 'changing-existing-code' ],
+            // renames the concept in the existing spec and its request builders
+            '7-rename-a-concept': [ 'tests', 'changing-existing-code' ],
+            // changes the README only
             '8-control': [],
-            // no Serenity/JS integration reads or writes files, so the right answer adds an ability, an interaction and a question
-            '9-new-interface': [ 'abilities', 'interactions', 'questions', 'tests' ],
+            // no Serenity/JS integration reads or writes files, so the right answer adds an ability, an interaction and a
+            // question; it gives the fixture's Cast the ability
+            '9-new-interface': [ 'abilities', 'interactions', 'questions', 'tests', 'changing-existing-code' ],
             // a new scenario that repeats its activities for each example with List.of().forEach, which the tasks skill covers
-            '10-check-each': [ 'tasks', 'tests' ],
-            // a new scenario, with a new task; it checks the result as the file's scenarios read it
-            '11-add-to-messy-code': [ 'tasks', 'tests' ],
-            '12-check-a-value': [ 'questions', 'tests' ],
-            '13-new-feature': [ 'tests' ],
+            '10-check-each': [ 'tasks', 'tests', 'changing-existing-code' ],
+            // a new scenario in the fixture's spec, with a new task beside the fixture's; it checks the result as the file's scenarios read it
+            '11-add-to-messy-code': [ 'tasks', 'tests', 'changing-existing-code' ],
+            '12-check-a-value': [ 'questions', 'tests', 'changing-existing-code' ],
+            '13-new-feature': [ 'tests', 'changing-existing-code' ],
         });
     });
 

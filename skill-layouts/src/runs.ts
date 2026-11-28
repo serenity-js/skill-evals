@@ -8,7 +8,7 @@ import { complete, type Finished, run, runBuffer, spawnWithTimeout } from './chi
 import { type Check, checkConventions, type ProjectFiles, type SourceFile } from './conventions.ts';
 import { harnessSkillDirectories } from './harness-skills.ts';
 import { evalRoot, type Layout, LAYOUTS } from './layouts.ts';
-import { type LoadingScore, scoreLoading } from './loading.ts';
+import { type LoadingScore, scoreLoading, scoreReads } from './loading.ts';
 import { agentFailureOf, type CommandResult, type Outcome, outcomeOf, probesFor, rescore, testWithRetries, unreachable } from './outcome.ts';
 import { addedLinesOf, withLocalApi } from './project.ts';
 import { readConfig } from './records.ts';
@@ -562,7 +562,11 @@ export function reparseRecord(run: PlannedRun, request: Request, record: RunReco
         problem: model.stop && `run ${ run.id }: ${ model.stop }`,
         record: {
             ...current,
-            loading: scoreLoading(run.layout, request.needs, trace.skillReads),
+            // the files the run recorded it needed, so that a recorded round keeps its needs: only new runs use the
+            // request's needs as they are now. A result that recorded none is scored against those
+            loading: record.loading?.needed
+                ? scoreReads(record.loading.needed, trace.skillReads)
+                : scoreLoading(run.layout, request.needs, trace.skillReads),
             skillReads: trace.skillReads,
             tokens: trace.tokens,
             tokensReported: trace.tokensReported,

@@ -82,7 +82,7 @@ makes more difference.
   `COPILOT_GITHUB_TOKEN` set to a token that can use Copilot, for Copilot's runs. `GH_TOKEN` doesn't do instead: the
   runs don't get it. `--agent kiro` runs without it
 - **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, on the branch with the skills
-  you're checking. `eval:build-layouts` builds the layouts' core skills from it, the harness packs its packages,
+  you're checking. `eval:build-layouts` builds layout B's core skill from it, the harness packs its packages,
   and its `bin/test-skills.ts` type-checks the skills' examples
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)** with the
   commit `config.json` pins. By default, the harness looks for it next to the serenity-js clone
@@ -133,11 +133,13 @@ fix the harness.
 |---|---|---|
 | `none` | no skills | no skills |
 | `a` | three skills, one per building block: `serenity-js-writing-tasks`, `serenity-js-writing-interactions-and-abilities` and `serenity-js-writing-questions`, as [serenity-js/serenity-js#3616](https://github.com/serenity-js/serenity-js/pull/3616) had them | `serenity-js-writing-tests` |
-| `b` | one skill, `serenity-js-screenplay`: an overview in `SKILL.md`, and `references/tasks.md`, `references/interactions-and-abilities.md` and `references/questions.md` | `serenity-js-writing-tests` |
+| `b` | one skill, `serenity-js-screenplay`: an overview in `SKILL.md`, and `references/tasks.md`, `references/interactions-and-abilities.md`, `references/questions.md` and `references/changing-existing-code.md` | `serenity-js-writing-tests` |
 | `c` | five skills: `serenity-js-screenplay-pattern` for the concepts, and one skill each for tasks, interactions, abilities and questions | `serenity-js-writing-tests` |
 
-*The content stays the same across layouts.* B and C are built by moving #3616's sections and examples between
-files, not by rewriting them; only the frontmatter, the overviews and the cross-references differ. Otherwise the
+*The content stayed the same across layouts, until #3628.* B and C were built by moving #3616's sections and examples
+between files, not by rewriting them; only the frontmatter, the overviews and the cross-references differed. B now
+follows the skill as #3628 ships it, and A and C keep #3616's, so the rounds recorded before #3628 are the ones that
+compare the layouts' content alike. Otherwise the
 evaluation would measure the writing, not the layout. Writing tests belongs to the test runner's package, so
 `serenity-js-writing-tests`, a draft of how to write a Mocha scenario with Serenity/JS, is the same in every layout
 but None, apart from the names of the core skills it refers to.
@@ -149,19 +151,19 @@ one's needs are the building blocks its reference solution needs, in `fixtures/r
 
 | Request | Starts from | Needs |
 |---|---|---|
-| 1. Write a scenario for a new feature | the template | tests |
-| 2. Add a step that does several things the scenarios repeat | the template | tasks, questions |
-| 3. Check a value the system returns | the template | questions, tests |
-| 4. Talk to an HTTP API the project doesn't use yet | the template | questions, tests |
-| 5. Fix a scenario that fails because a step doesn't wait | a typical project | tasks |
-| 6. Remove duplication across three scenarios | poor abstractions | tasks, questions |
-| 7. Rename a concept everywhere in the tests | the template | tests |
+| 1. Write a scenario for a new feature | the template | tests, changing existing code |
+| 2. Add a step that does several things the scenarios repeat | the template | tasks, questions, changing existing code |
+| 3. Check a value the system returns | the template | questions, tests, changing existing code |
+| 4. Talk to an HTTP API the project doesn't use yet | the template | questions, tests, changing existing code |
+| 5. Fix a scenario that fails because a step doesn't wait | a typical project | tasks, changing existing code |
+| 6. Remove duplication across three scenarios | poor abstractions | tasks, questions, changing existing code |
+| 7. Rename a concept everywhere in the tests | the template | tests, changing existing code |
 | 8. A control: a change that needs no skill | the template | nothing |
-| 9. Use an interface no Serenity/JS integration covers | a typical project | abilities, interactions, questions, tests |
-| 10. Repeat the same check for each item of a list | the template | tasks, tests |
-| 11. Add to code with poor abstractions | poor abstractions | tasks, tests |
-| 12. Check a value, held back | the template | questions, tests |
-| 13. A new feature, held back | the template | tests |
+| 9. Use an interface no Serenity/JS integration covers | a typical project | abilities, interactions, questions, tests, changing existing code |
+| 10. Repeat the same check for each item of a list | the template | tasks, tests, changing existing code |
+| 11. Add to code with poor abstractions | poor abstractions | tasks, tests, changing existing code |
+| 12. Check a value, held back | the template | questions, tests, changing existing code |
+| 13. A new feature, held back | the template | tests, changing existing code |
 
 Requests 12 and 13 are held back: they're only run once a layout has been chosen, with `--held-back <layout>`, to
 check it wasn't tuned to the rest.
@@ -227,17 +229,14 @@ serenity-js clone's `packages/core/skills/serenity-js-screenplay`, on #3616's br
 pnpm run eval:build-layouts -- --serenity-js ~/Projects/serenity-js
 ```
 
-It writes B as the skill is, and A and C by moving its sections between skills. A is the three skills it was made
-from: each of its files with a frontmatter of its own, its links to the other files written back as references to
-the other skills by name, and the tasks skill with "Where tasks fit", which `SKILL.md` has as "How the building blocks
-fit together". What A and C write their own way, their frontmatter, C's overviews, the sentences of C's overview's
-index and their cross-references, is kept in `build-layouts.ts`, and C's index lists every `##` section of the skills
-it points to, so a new section is indexed as soon as it's built. When #3616 changes a block A or C rewrites, such as a
-link, the build stops and says which. So does a section added to `references/interactions-and-abilities.md`, until
-`build-layouts.ts` says which of C's two skills it goes in, a file added to the skill, until it has a place in A
-and C, and a link between B's files that A has no reference for, since it would lead nowhere in A's and C's skills. `spec/build-layouts.spec.ts` rebuilds A and C from layout B, which is the skill as it is, and compares them with
-what's committed byte for byte, so the inversion loses nothing, and a layout edited by hand fails it. B's own
-overview, its index included, is the skill's, and `spec/content.spec.ts` checks that its index lists every section.
+It writes B as the skill is, file for file, and leaves A and C as they're committed. A and C used to be built from it
+by moving its sections between skills, until serenity-js/serenity-js#3628 moved its "Reuse what the project already
+has", "Grow the structure as the project needs it" and "Refactor what's there" from `references/tasks.md` into
+`references/changing-existing-code.md`, which A and C have no place for. They're retired with the layouts, so
+they keep the skill as #3616 had it, and their tasks skill keeps the sections that moved. `spec/build-layouts.spec.ts`
+rebuilds B from the skill as it's committed and compares them byte for byte, so a layout edited by hand fails it. B's
+overview, its index included, is the skill's, and `spec/content.spec.ts` checks that its index lists every section
+of every file in `references/`.
 
 `serenity-js-writing-tests` is a draft. Its copies differ only in the names of the core skills they refer to; the
 build leaves them as they are.
@@ -494,7 +493,9 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   run's diff per layout, side by side, with the agent's reply. It reads a pilot's results before there are enough of
   them for the decision rule, and honours `--agent`
 - `--reparse` parses each saved `stream.jsonl` again, and rewrites what comes from it in `result.json`: the skill
-  reads and the loading, the model, tokens, credits and cost. It keeps the outcome, the checks and the logs, and runs
+  reads and the loading, the model, tokens, credits and cost. It scores the skill reads against the files the result
+  recorded it needed, so a recorded round keeps its needs: only new runs use the needs `requests.json` has now. A
+  result that recorded none is scored against those. It keeps the outcome, the checks and the logs, and runs
   no agent and no check, so it's safe inside a sandbox. It honours `--agent`. A stream that reports a model other
   than the pin rewrites nothing, and says which. Use it after a change to a parser, as after the pilot's first half
 - `--rescore-checks` computes each run's checks again, with the patterns as they are, from its saved `diff.patch` and
@@ -666,12 +667,17 @@ make, and of their errors.
      read theirs
    - `tests` means writing a new scenario, or changing how one is set up, checked or reported; changing a scenario
      only to call a new task doesn't count
+   - `changing-existing-code` means changing or adding to the project's existing tests, tasks or questions. Every
+     request but the control needs it: 1, 4, 9, 10, 12 and 13 move the project's specs to their shared `Role` enum, 2
+     and 6 replace repeated steps with tasks, 3 and 11 add to an existing spec, 5 adds a wait to the fixture's task, 7
+     renames a concept in the existing spec, and 9 also gives the fixture's Cast its new ability. Layout B has it in
+     `references/changing-existing-code.md`; A and C keep it in their tasks skill
 
-   So request 5 needs only `tasks`: its fix waits in the task, with the fixture's question, and leaves the scenario
-   as it is. Request 10 needs `tasks` and `tests`: its new scenario repeats its check for each expression with
+   So request 5 needs `tasks`, and `changing-existing-code` since the task is the fixture's: its fix waits in the
+   task, with the fixture's question, and leaves the scenario as it is. Request 10 needs `tasks` and `tests`: its new scenario repeats its check for each expression with
    `List.of(…).forEach`, which the tasks skill covers. Request 6 needs `tasks` and `questions`: its reference refactors
-   the precision fixture as the tasks skill's "Refactor what's there" describes, with a task, and a grouped object for
-   the values read in several places. Request 11 needs `tasks` and `tests`: its reference adds the scenario with a new
+   the precision fixture as "Refactor what's there" describes, with a task, and a grouped object for the values read
+   in several places, and so `changing-existing-code` too, which holds that section in layout B. Request 11 needs `tasks` and `tests`: its reference adds the scenario with a new
    task, and lists what it doesn't refactor as suggestions, in a comment block. The reference solutions stay
    exemplary, since they're never copied into a run. They follow the project's actor names where they change a
    scenario of its own, and the six that add a spec with a shared `Role` enum, 1, 4, 9, 10, 12 and 13, move the
@@ -861,9 +867,9 @@ streams are, can replace the synthetic one.
 The recorded streams keep the paths they recorded. They come from before #3616 moved layout B's detail files under
 `references/`, so their reads of layout B are of `serenity-js-screenplay/tasks.md` and the like. The specs that check
 what a stream recorded keep those paths. The one spec that scores a recorded stream against layout B, `--reparse` of
-pilot run `8e3a4613`, says so: its read of `serenity-js-screenplay/questions.md` isn't the
-`serenity-js-screenplay/references/questions.md` the request needs now, so its loading isn't right. `--reparse` of a
-result recorded before the move scores its loading the same way. `copilot-cli.synthetic.jsonl` isn't a record, so it
+pilot run `8e3a4613`, says so: its read of `serenity-js-screenplay/questions.md` is the file its result recorded it
+needed, so its loading is right, though the request needs `serenity-js-screenplay/references/questions.md` now.
+`--reparse` of a result recorded before the move scores its loading the same way. `copilot-cli.synthetic.jsonl` isn't a record, so it
 reads from `references/`.
 
 - **Copilot**'s `--output-format json` writes the session events the Copilot SDK documents, in
