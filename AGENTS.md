@@ -10,18 +10,23 @@ From the repository's root, with Node.js 24 and pnpm:
 ```bash
 pnpm install
 npx tsc --noEmit
+pnpm run lint                     # pnpm run lint:fix fixes what it can
 npx vitest run
 npx vitest run --reporter=default --reporter=json --outputFile.json=vitest.json
 node scripts/check-skipped-specs.ts vitest.json --may-skip 'sandboxed > under sandbox-exec'   # as CI's Linux job does
 ```
 
-A change is done when all three pass. The specs that run commands under `sandbox-exec` are skipped on Linux and inside
+A change is done when all four pass. The specs that run commands under `sandbox-exec` are skipped on Linux and inside
 another sandbox, such as a coding agent's, so a change to the checks' sandbox also needs CI's macOS job.
 
 ## Changes
 
 - A failing spec first, then the change that makes it pass
 - Conventional Commits, scoped by the directory the change is in, such as `fix(skill-layouts): …`
+- The code follows serenity-js/serenity-js's ESLint conventions, in `eslint.config.mjs`: four-space indents, sorted
+  imports, and strings in single quotes, with double quotes only for a string that has a single quote in it, such as
+  `"the judge's verdict"`, and template literals for strings with values in them. `pnpm run lint` checks them, with
+  the relative links in the Markdown guidance
 - A refactoring changes no behaviour. Show that it doesn't: compare what the code writes, before and after, byte for
   byte, rather than relying on the specs alone
 
