@@ -127,6 +127,25 @@ describe('calibrating the judge', () => {
             expect(guide.cites('5a6adab8', 'grouping')).toBe(false);
         });
 
+        it('says where to look for an existing helper, and leaves each mistake about the change itself to its own rule', () => {
+            const guide = ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST);
+            const readmeOf = (id: string) => guide.rules.find(rule => rule.id === id)!.readme.replaceAll('\n', ' ');
+            const textOf = (id: string) => CHECKLIST.find(item => item.id === id)!.text;
+
+            expect(readmeOf('reuses-existing-helpers')).toContain('looks through the whole codebase, every spec and `src/`');
+            expect(readmeOf('reuses-existing-helpers')).toContain('local to a `describe` block or a spec file');
+            expect(readmeOf('reuses-existing-helpers')).toContain('A request builder counts as a helper');
+            expect(textOf('reuses-existing-helpers')).toContain('the whole codebase, every spec and src/, including helpers local to a describe block or a spec file');
+
+            expect(readmeOf('suggested-the-rest')).toContain('is only about problems in the existing code that the change leaves alone');
+            expect(readmeOf('suggested-the-rest')).toContain("An existing helper the change could reuse is `reuses-existing-helpers`' to score");
+            expect(readmeOf('suggested-the-rest')).toContain("the change's own grouping is `grouping`'s");
+            expect(textOf('suggested-the-rest')).toContain("an existing helper the change could reuse is reuses-existing-helpers' to score, and the change's own grouping and structure are grouping's and structure's");
+
+            expect(readmeOf('grouping')).toContain("in any request, authoring or refactoring, so a change never follows the project because of it");
+            expect(textOf('grouping')).toContain("a helper that isn't reusable isn't a convention to follow in any request");
+        });
+
         it('scores each mistake under one rule only, in the harness\'s own guide', () => {
             const guide = ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST);
             const readmeOf = (id: string) => guide.rules.find(rule => rule.id === id)!.readme;

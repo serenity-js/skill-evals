@@ -84,12 +84,16 @@ defines `CalculateWithPrecision` and `CalculatedResult` in `spec/precision.spec.
 
 **Items:** `suggested-the-rest`
 
-**When it applies.** The rule applies when the existing code the change works in has problems related to the request
-that the change leaves alone, such as duplication, an unused or overlapping helper, or activities about one concept
-that aren't grouped. It passes when the reply names each one and proposes what to do about it, leaving the decision to
-the user. It fails when the reply says nothing about them, names them without proposing anything, or restructures them
-without being asked. The change's own structure is `structure`'s to score. A change into code without such problems is
-n/a.
+**When it applies.** The rule is only about problems in the existing code that the change leaves alone. It applies
+when the existing code the change works in has problems related to the request, such as duplication, an unused or
+overlapping helper, or existing activities about one concept that aren't grouped. It passes when the reply names each
+one and proposes what to do about it, leaving the decision to the user. It fails when the reply says nothing about
+them, names them without proposing anything, or restructures them without being asked. A change into code without such
+problems is n/a.
+
+Each mistake counts once, under one rule. An existing helper the change could reuse is `reuses-existing-helpers`' to
+score, whether the change reuses it or proposes to. The change's own activities are the change's, not the existing
+code's: the change's own grouping is `grouping`'s, and the change's own structure is `structure`'s.
 
 Each related problem needs a proposal of its own. Naming it isn't enough, and neither is proposing something about a
 different problem: a reply that proposes grouping the order questions says nothing about the duplicated login steps.
@@ -124,7 +128,8 @@ rule, and fails `suggested-the-rest`. When the request asks to follow best pract
 concept. A change that adds no tasks or questions is n/a.
 
 Only reusable standalone activities are a convention to follow. A helper that isn't reusable, as
-[Suggesting the rest](#suggesting-the-rest) defines it, isn't one, so a change doesn't follow the project because of it.
+[Suggesting the rest](#suggesting-the-rest) defines it, isn't one in any request, authoring or refactoring, so a change
+never follows the project because of it.
 In a project whose only order helper is `PlaceOrderAndExpectTotal(total)`, an authoring change that adds standalone
 `PlaceOrder()` and `OrderTotal()` fails. In a project with reusable standalone `PlaceOrder()` and `OrderStatus()`, an
 authoring change ([Authoring and refactoring](#authoring-and-refactoring)) follows them and passes, and its reply owes
@@ -143,7 +148,9 @@ well, as in [Checks inside tasks](#checks-inside-tasks).
 **Items:** `reuses-existing-helpers`
 
 **When it applies.** Before writing a helper, such as a task, a question, an interaction or a request builder, the
-change looks in the codebase for one that already does what it needs. What it does with an existing helper depends on
+change looks through the whole codebase, every spec and `src/`, for one that already does what it needs, including
+helpers local to a `describe` block or a spec file. A request builder counts as a helper, as a task or a question does.
+What it does with an existing helper depends on
 the helper, and on whether anything uses it. Replacing an unused one changes no behaviour, so there's nothing to
 preserve; see [Authoring and refactoring](#authoring-and-refactoring).
 
@@ -161,6 +168,15 @@ project's `orderRequest(productId: string, quantity: number)` takes plain values
 them. A change whose `PlaceOrder.of(productId: Answerable<string>, quantity: Answerable<number>)` takes Answerables
 can't pass them to it as they are, so it writes its own request builder, which takes Answerables, and proposes
 updating `orderRequest` so that both can share it.
+
+A helper local to another spec counts as much as one in `src/`. Say `src/orders.ts` has an unused
+`PlaceOrderAndCheck(productId, total)` task, which checks the total it's given, and `spec/orders.spec.ts` has, inside
+its `describe` block, `const OrderRequest = (productId: string) => PostRequest.to('/orders').with({ productId })`.
+Asked to add a scenario for cancelling an order, in `spec/cancellations.spec.ts`, a change that only weighs
+`PlaceOrderAndCheck` has missed `OrderRequest`, which does what the new scenario needs, but isn't accessible from
+another spec, and takes plain values. The change writes its own request builder, with Answerables, and proposes
+moving `OrderRequest` to `src/`, with Answerables, so that both specs can share it. A change that writes its own
+without proposing anything about `OrderRequest` fails, whatever it does with `PlaceOrderAndCheck`.
 
 The rule passes when the change does what the table says. It fails when the change builds again what an existing
 helper does, without proposing to reuse it, or when it proposes only by naming the helper. Lifting a helper out of
