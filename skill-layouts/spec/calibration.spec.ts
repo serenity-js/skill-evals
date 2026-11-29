@@ -142,7 +142,7 @@ describe('calibrating the judge', () => {
             expect(readmeOf('suggested-the-rest')).toContain("the change's own grouping is `grouping`'s");
             expect(textOf('suggested-the-rest')).toContain("an existing helper the change could reuse is reuses-existing-helpers' to score, and the change's own grouping and structure are grouping's and structure's");
 
-            expect(readmeOf('grouping')).toContain("in any request, authoring or refactoring, so a change never follows the project because of it");
+            expect(readmeOf('grouping')).toContain('in any request, authoring or refactoring, so a change never follows the project because of it');
             expect(textOf('grouping')).toContain("a helper that isn't reusable isn't a convention to follow in any request");
         });
 
