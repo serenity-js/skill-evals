@@ -42,7 +42,7 @@ export class JudgeBrief {
             ...rules.map(rule => ({ path: `rules/${ rule.id }/README.md`, content: `${ rule.readme.trim() }\n` })),
             { path: 'rules.md', content: JudgeBrief.rulesList(rules, exercised) },
             ...[ ...reference ].map(([ file, content ]) => ({ path: `reference/${ file }`, content })),
-        ], project);
+        ], rules.map(rule => rule.id), project);
     }
 
     /** rules.md: the rules the request exercises, then the others */
@@ -63,10 +63,13 @@ export class JudgeBrief {
     }
 
     private readonly written: readonly BriefFile[];
+    /** The IDs of the rules it holds, which the judge scores, in the order rules.md lists them */
+    readonly rules: readonly string[];
     private readonly project: StartingProject | undefined;
 
-    private constructor(written: readonly BriefFile[], project: StartingProject | undefined) {
+    private constructor(written: readonly BriefFile[], rules: readonly string[], project: StartingProject | undefined) {
         this.written = written;
+        this.rules = rules;
         this.project = project;
     }
 
@@ -89,9 +92,13 @@ export class JudgeBrief {
         return this.project !== undefined;
     }
 
-    /** What a session of `judge`, given `prompt`, on this brief is reused by: the hash of the three */
+    /**
+     * What a session of `judge`, given `prompt`, on this brief is reused by: the hash of the three, with the rules it
+     * holds, so that a session of some rules is never reused for a session of others
+     */
     fingerprint(judge: JudgeIdentity, prompt: JudgePrompt): Fingerprint {
-        const hash = createHash('sha256').update(JSON.stringify(judge)).update('\0').update(prompt.text).update('\0');
+        const hash = createHash('sha256').update(JSON.stringify(judge)).update('\0').update(prompt.text).update('\0')
+            .update(JSON.stringify(this.rules)).update('\0');
         for (const file of [ ...this.written ].sort((one, other) => one.path.localeCompare(other.path))) {
             hash.update(file.path).update('\0').update(file.content).update('\0');
         }

@@ -72,6 +72,8 @@ export interface Arguments {
     calibrateOnly: boolean;
     /** The recorded rounds' results that --calibrate reads, each a mode's directory, such as `<round>/pilot` */
     rounds: string[];
+    /** The checklist's items --calibrate judges and reports; every item without --rules */
+    rules: string[] | undefined;
     /** Only check the specs directory, and list everything that's wrong with it */
     validateOnly: boolean;
     /** The specs directory --validate checks */
@@ -80,7 +82,7 @@ export interface Arguments {
 
 const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --check-references --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
-    + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> --template <dir> --out <dir> [--work <dir>]\n'
+    + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
     + '       eval:skill-layouts --validate --specs <dir>';
 
 export function parseArguments(argv: string[], cwd: string): Arguments {
@@ -91,7 +93,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate' ].includes(argument)) {
             flags.add(argument);
         }
-        else if ([ '--serenity-js', '--template', '--out', '--work', '--held-back', '--agent', '--layouts', '--requests', '--repeats', '--rounds', '--specs' ].includes(argument) && argv[index + 1] && ! argv[index + 1].startsWith('--')) {
+        else if ([ '--serenity-js', '--template', '--out', '--work', '--held-back', '--agent', '--layouts', '--requests', '--repeats', '--rounds', '--rules', '--specs' ].includes(argument) && argv[index + 1] && ! argv[index + 1].startsWith('--')) {
             options.set(argument, argv[++index]);
         }
         else if (argument !== '--') {
@@ -163,6 +165,14 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (calibrateOnly !== (rounds !== undefined)) {
         throw new Error(`--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results, each a mode's directory, such as <round>/pilot\n${ USAGE }`);
     }
+    const rules = listOf('--rules', 'rule');
+    if (rules && ! calibrateOnly) {
+        throw new Error(`--rules goes with --calibrate: the rules of the checklist to judge and report\n${ USAGE }`);
+    }
+    const unknownRule = rules?.find(rule => ! CHECKLIST.some(item => item.id === rule));
+    if (unknownRule !== undefined) {
+        throw new Error(`--rules names ${ unknownRule }, which isn't an item of the checklist: ${ CHECKLIST.map(item => item.id).join(', ') }`);
+    }
     // it reads the specs directory only, so it takes nothing else
     const validateOnly = flags.has('--validate');
     const specs = options.get('--specs');
@@ -200,6 +210,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         unsandboxed: flags.has('--unsandboxed'),
         calibrateOnly,
         rounds: (rounds ?? []).map(round => resolve(cwd, round)),
+        rules,
         validateOnly,
         specs: specs === undefined ? undefined : resolve(cwd, specs),
     };
@@ -659,7 +670,7 @@ export interface CalibrationSetup {
 }
 
 /** The calibration of the judge `setup` configures, over the checklist, the review guide and the requests as they are. */
-export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work'>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
+export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' | 'rules'>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
     const commands = { run, runBuffer };
     const { requests, heldBack } = loadRequests();
     const adapter = adapterOf(config.judge.agent);
@@ -681,6 +692,7 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work'>
         guide: ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST),
         protocol,
         checklist: { items: CHECKLIST.map(item => item.id), exercises: (request, item) => exercises(request, item as ChecklistItem) },
+        ...(args.rules ? { rules: args.rules } : {}),
         requests: new Map([ ...requests, ...heldBack ].map(request => [ request.id, request ])),
         rounds: new RecordedRounds({ items: CHECKLIST.map(item => item.id), defaultPort: config.apiServer.port }),
         references: { filesOf: request => withoutMarkers(referenceFilesOf(request)) },

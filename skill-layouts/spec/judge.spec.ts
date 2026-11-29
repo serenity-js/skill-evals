@@ -176,6 +176,10 @@ describe('the judge', () => {
             expect(withoutProject.after).toBeUndefined();
         });
 
+        it('knows the rules it holds, which the judge scores, and its fingerprint includes them', () => {
+            expect(brief().rules).toEqual([ 'no-console-log', 'awaiting' ]);
+        });
+
         it("is fingerprinted by what's in it, the projects' hashes, the judge and the prompt, and nothing else", () => {
             const judge = JudgeIdentity.of('kiro', 'claude-sonnet-5.5', 'kiro-cli 3.5.0');
             const prompt = JudgePrompt.forProject();
@@ -190,6 +194,7 @@ describe('the judge', () => {
                 brief({ project: undefined }).fingerprint(judge, prompt),
                 brief().fingerprint(JudgeIdentity.of('kiro', 'claude-sonnet-5.5', 'kiro-cli 3.6.0'), prompt),
                 brief().fingerprint(judge, JudgePrompt.forDiffAlone()),
+                brief({ rules: [ { id: 'awaiting', readme: '# awaiting\n\nevery attemptsTo is awaited' } ] }).fingerprint(judge, prompt),
             ]) {
                 expect(other.equals(fingerprint)).toBe(false);
             }

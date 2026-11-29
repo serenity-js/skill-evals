@@ -480,7 +480,11 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   decision waits for all of them
 - `--calibrate --rounds <dir>,<dir>` judges the runs the reviewer scored in those rounds, and compares the judge's
   verdicts with theirs, in `<out>/calibration/`: see [Calibrating the judge](#calibrating-the-judge). It takes
-  `--template`, `--out` and `--work`, and no mode, agent or other action
+  `--template`, `--out` and `--work`, and no mode, agent or other action. With `--rules <rule>,<rule>`, it judges and
+  reports only those items of the checklist, on the runs the reviewer scored on at least one of them. Each session's
+  `rules.md` and `rules/` hold only those items, so it costs less, and the report says which items it covers. A
+  session's fingerprint includes the items it judged, so a run of chosen items never reuses a session of every item,
+  or the other way round. Give it an `--out` of its own, since the sessions of one would replace the other's
 - `--prepare-only` builds and checks everything up to the runs
 - `--summarise` only reads the results, and writes `summary.md` and `summary.json`. It never changes a run's
   `result.json`, so it's safe anywhere, including inside a sandbox. It honours `--agent`, as do the summaries

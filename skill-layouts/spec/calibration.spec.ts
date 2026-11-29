@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -542,22 +542,29 @@ describe('calibrating the judge', () => {
         function fakeJudge(model = 'claude-sonnet-5.5') {
             const seen: string[] = [];
             const prompts: string[] = [];
+            /** Each session's rules/, and the rules rules.md lists */
+            const given: Array<{ rules: string[], listed: string[] }> = [];
             const spawn: Spawn = async (command, args, options) => {
+                given.push({
+                    rules: readdirSync(join(options.cwd, 'rules')).sort(),
+                    listed: [ ...readFileSync(join(options.cwd, 'rules.md'), 'utf8').matchAll(/^- \[([^\]]+)\]/gm) ].map(match => match[1]),
+                });
                 const after = join(options.cwd, 'after', 'README.md');
                 seen.push(existsSync(after) ? readFileSync(after, 'utf8') : '(no project)');
                 prompts.push(args.at(-1)!);
                 writeFileSync(options.stdout, readFileSync(join(import.meta.dirname, 'fixtures', 'kiro-v3.judge.synthetic.jsonl'), 'utf8').replaceAll('claude-sonnet-5.5', model));
                 writeFileSync(options.stderr, '');
-                writeFileSync(join(options.cwd, 'verdicts.json'), JSON.stringify({ verdicts: CHECKLIST.map(item => item.id === 'structure'
+                // as a judge does, a verdict on each rule in its rules/
+                writeFileSync(join(options.cwd, 'verdicts.json'), JSON.stringify({ verdicts: CHECKLIST.filter(item => given.at(-1)!.rules.includes(item.id)).map(item => item.id === 'structure'
                     ? { rule: item.id, verdict: 'pass', evidence: [ 'after/README.md:1: Node.js 22 or later' ], reason: 'It changes only the README.' }
                     : { rule: item.id, verdict: 'n/a', evidence: [], reason: 'Nothing it applies to.' }) }));
                 return { exitCode: 0, durationMs: 1000, timedOut: false } satisfies Finished;
             };
-            return { spawn, seen, prompts };
+            return { spawn, seen, prompts, given };
         }
 
-        const calibration = (spawn: Spawn, { version = 'kiro-cli 3.5.0', model = 'claude-sonnet-5.5' } = {}) => calibrationOf(
-            { template, out: join(root, 'out'), work: join(root, 'work') },
+        const calibration = (spawn: Spawn, { version = 'kiro-cli 3.5.0', model = 'claude-sonnet-5.5', rules = undefined as string[] | undefined } = {}) => calibrationOf(
+            { template, out: join(root, 'out'), work: join(root, 'work'), rules },
             { config: { ...config, judge: { agent: 'kiro', model } }, env: { PATH: '/usr/bin', KIRO_API_KEY: 'k' }, spawn, version, protocol: new CalibrationProtocol({ sessionsPerRun: 2 }), filesystem: nodeFilesystem(), log: () => {} },
         );
 
@@ -584,6 +591,37 @@ describe('calibrating the judge', () => {
             expect(prompts.slice(2)).toEqual([ JudgePrompt.forDiffAlone().text, JudgePrompt.forDiffAlone().text ]);
             expect(report.withoutProject).toEqual([ { round: 'regression', run: 'bbbbbbbb', reason: expect.stringContaining("its diff doesn't apply") } ]);
             expect(readFileSync(new CalibrationFiles(join(root, 'out'), nodeFilesystem()).markdown, 'utf8')).toContain('- regression bbbbbbbb: its diff doesn\'t apply');
+        });
+
+        it('judges and reports only the rules it is given, on the runs the reviewer scored on them, and says which it covers', async () => {
+            const judge = fakeJudge();
+
+            const report = await calibration(judge.spawn, { rules: [ 'timeout' ] }).run([ round ]);
+
+            // bbbbbbbb has no verdict on timeout, so it isn't judged
+            expect(judge.given).toEqual([ { rules: [ 'timeout' ], listed: [ 'timeout' ] }, { rules: [ 'timeout' ], listed: [ 'timeout' ] } ]);
+            expect(report.items.map(item => item.item)).toEqual([ 'timeout' ]);
+            expect(report.rules).toEqual({ all: false, judged: [ 'timeout' ] });
+            expect(readFileSync(new CalibrationFiles(join(root, 'out'), nodeFilesystem()).markdown, 'utf8')).toContain('It covers only these rules: timeout.');
+        });
+
+        it('says when it covers every rule of the checklist', async () => {
+            const report = await calibration(fakeJudge().spawn).run([ round ]);
+
+            expect(report.rules).toEqual({ all: true, judged: CHECKLIST.map(item => item.id) });
+            expect(readFileSync(new CalibrationFiles(join(root, 'out'), nodeFilesystem()).markdown, 'utf8')).toContain('It covers every rule of the checklist.');
+        });
+
+        it("doesn't reuse a session of every rule for a run of chosen rules, or the other way round", async () => {
+            await calibration(fakeJudge().spawn).run([ round ]);
+
+            const chosen = fakeJudge();
+            await calibration(chosen.spawn, { rules: [ 'structure', 'timeout' ] }).run([ round ]);
+            expect(chosen.seen).toHaveLength(4);
+
+            const every = fakeJudge();
+            await calibration(every.spawn).run([ round ]);
+            expect(every.seen).toHaveLength(4);
         });
 
         it('resumes, judging again only the sessions whose prompt or inputs changed', async () => {

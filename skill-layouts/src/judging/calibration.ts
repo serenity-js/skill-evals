@@ -56,6 +56,8 @@ export interface CalibrationDependencies {
     protocol: CalibrationProtocol;
     /** The checklist's item IDs, in its order, and whether a request exercises an item */
     checklist: { items: readonly string[], exercises: (request: string, item: string) => boolean };
+    /** The items to judge and report, of the checklist's, as --rules names them; every item without them */
+    rules?: readonly string[];
     requests: ReadonlyMap<string, Request>;
     /** Reads the recorded rounds, for the checklist's items */
     rounds: RecordedRounds;
@@ -98,19 +100,35 @@ export class Calibration {
         const withoutProject: RunWithoutProject[] = [];
         for (const directory of roundDirectories) {
             const round = this.dependencies.rounds.read(directory);
-            log(`${ round.name }: ${ round.reviewedRuns.length } reviewed runs`);
-            for (const run of round.reviewedRuns) {
+            // a run the reviewer scored on none of the rules judged has nothing to compare, so it isn't judged
+            const reviewed = round.reviewedRuns.filter(run => this.judged.some(rule => run.verdicts.has(rule)));
+            log(`${ round.name }: ${ reviewed.length } reviewed runs`);
+            for (const run of reviewed) {
                 const judged = await this.judgeRun(round, run, withoutProject);
                 sessions.push(...judged.sessions);
                 comparisons.push(...judged.comparisons);
             }
         }
-        const report = CalibrationReport.of(comparisons, { items: checklist.items, protocol, judge: identity, sessions: sessionsSummaryOf(sessions), withoutProject });
+        const judged = this.judged;
+        const report = CalibrationReport.of(comparisons, {
+            items: judged,
+            rules: { all: judged.length === checklist.items.length, judged },
+            protocol,
+            judge: identity,
+            sessions: sessionsSummaryOf(sessions),
+            withoutProject,
+        });
         files.saveReport(report, comparisons, protocol);
         return report;
     }
 
-    /** A reviewed run's sessions, and the reviewer's verdicts against them */
+    /** The items it judges and reports, in the checklist's order */
+    private get judged(): readonly string[] {
+        const { checklist, rules } = this.dependencies;
+        return rules ? checklist.items.filter(item => rules.includes(item)) : checklist.items;
+    }
+
+    /** A reviewed run's sessions, and the reviewer's verdicts on the rules judged against them */
     private async judgeRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): Promise<{ sessions: JudgeSession[], comparisons: Comparison[] }> {
         const { requests, references, guide, protocol, checklist, judge, work, blinding } = this.dependencies;
         const request = requests.get(run.run.request);
@@ -119,7 +137,7 @@ export class Calibration {
         }
         const scratch = join(work, 'calibration', round.name, run.id);
         const project = this.startingProject(round, run, request, scratch, withoutProject);
-        const brief = run.brief({ rules: guide.rules, request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
+        const brief = run.brief({ rules: guide.rules.filter(rule => this.judged.includes(rule.id)), request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
         const judgeOfRun = project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone());
         const sessions: JudgeSession[] = [];
         for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
@@ -128,7 +146,7 @@ export class Calibration {
         this.dependencies.filesystem.remove(scratch);
         return {
             sessions,
-            comparisons: [ ...run.verdicts ].map(([ item, reviewer ]) => Comparison.of({
+            comparisons: [ ...run.verdicts ].filter(([ item ]) => this.judged.includes(item)).map(([ item, reviewer ]) => Comparison.of({
                 round: round.name,
                 run: run.id,
                 item,
@@ -155,7 +173,7 @@ export class Calibration {
 
     /** A session of the judge on the brief: the saved one, when its fingerprint still matches, or a new one */
     private async session(key: SessionKey, judge: Judge, brief: JudgeBrief): Promise<JudgeSession> {
-        const { files, identity, guide, workspace, log } = this.dependencies;
+        const { files, identity, workspace, log } = this.dependencies;
         const fingerprint = brief.fingerprint(identity, judge.prompt);
         const label = `${ key.round } ${ key.run } #${ key.repeat }`;
         const saved = files.sessions.find(key, fingerprint);
@@ -165,7 +183,7 @@ export class Calibration {
         }
         files.sessions.clear(key);
         const directory = workspace.prepare(brief);
-        const session = await judge.judge(directory, guide.rules.map(rule => rule.id), files.sessions.output(key));
+        const session = await judge.judge(directory, brief.rules, files.sessions.output(key));
         directory.remove();
         files.sessions.save(key, fingerprint, identity, session);
         log(`${ label }: ${ session.verdicts ? 'judged' : `no verdicts: ${ session.problems.join('; ') }` }`);

@@ -60,6 +60,12 @@ export function sessionsSummaryOf(sessions: readonly JudgeSession[]): SessionsSu
     };
 }
 
+/** Which of the checklist's rules a calibration judged: every one, or the ones --rules names */
+export interface RulesJudged {
+    all: boolean;
+    judged: readonly string[];
+}
+
 /** A run the judge scored from its diff alone, since its project couldn't be rebuilt, and why. */
 export interface RunWithoutProject {
     round: string;
@@ -76,7 +82,7 @@ export class CalibrationReport {
      */
     static of(
         comparisons: readonly Comparison[],
-        { items, protocol, judge, sessions, withoutProject }: { items: readonly string[], protocol: CalibrationProtocol, judge: JudgeIdentity, sessions: SessionsSummary, withoutProject: readonly RunWithoutProject[] },
+        { items, rules = { all: true, judged: items }, protocol, judge, sessions, withoutProject }: { items: readonly string[], rules?: RulesJudged, protocol: CalibrationProtocol, judge: JudgeIdentity, sessions: SessionsSummary, withoutProject: readonly RunWithoutProject[] },
     ): CalibrationReport {
         const ofItems = items
             .map(item => comparisons.filter(comparison => comparison.item === item))
@@ -95,7 +101,7 @@ export class CalibrationReport {
             heldOut: comparison.heldOut,
             reasons: comparison.ballot.reasons(),
         }));
-        return new CalibrationReport(judge, ofItems, rounds, disagreements, sessions, withoutProject);
+        return new CalibrationReport(judge, rules, ofItems, rounds, disagreements, sessions, withoutProject);
     }
 
     /** Of the comparisons the judge voted in, those it agrees with the reviewer on */
@@ -125,6 +131,8 @@ export class CalibrationReport {
     }
 
     readonly judge: JudgeIdentity;
+    /** Which of the checklist's rules it judged */
+    readonly rules: RulesJudged;
     readonly items: readonly ItemCalibration[];
     readonly rounds: ReadonlyArray<{ round: string, agreement: Share, heldOut: Share }>;
     readonly disagreements: readonly Disagreement[];
@@ -134,6 +142,7 @@ export class CalibrationReport {
 
     private constructor(
         judge: JudgeIdentity,
+        rules: RulesJudged,
         items: readonly ItemCalibration[],
         rounds: ReadonlyArray<{ round: string, agreement: Share, heldOut: Share }>,
         disagreements: readonly Disagreement[],
@@ -141,6 +150,7 @@ export class CalibrationReport {
         withoutProject: readonly RunWithoutProject[],
     ) {
         this.judge = judge;
+        this.rules = rules;
         this.items = items;
         this.rounds = rounds;
         this.disagreements = disagreements;

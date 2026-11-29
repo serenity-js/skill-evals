@@ -9,6 +9,7 @@ export function renderCalibration(report: CalibrationReport, protocol: Calibrati
         '# Calibrating the judge',
         '',
         `The judge is ${ report.judge.agent } ${ report.judge.version }, with ${ report.judge.model }, compared with the reviewer's verdicts in each round's review/scores.json.`,
+        report.rules.all ? 'It covers every rule of the checklist.' : `It covers only these rules: ${ report.rules.judged.join(', ') }.`,
         `Each run is judged by ${ protocol.sessionsPerRun } sessions, and their majority is compared. A verdict is held out when review-guide.md doesn't cite its run under a section that names its item.`,
         `An item is calibrated when the judge agrees with at least ${ protocol.agreement * 100 }% of at least ${ protocol.minHeldOut } held-out verdicts, among which the reviewer failed it at least ${ protocol.minFails } times and passed it at least ${ protocol.minPasses } times, and the judge fails at least ${ protocol.caught.words } of the runs the reviewer failed.`,
         `With fewer than ${ protocol.minFails } held-out fails, an item is calibrated against false alarms only; with fewer than ${ protocol.minPasses } held-out passes, against misses only.`,

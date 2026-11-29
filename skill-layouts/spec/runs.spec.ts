@@ -149,6 +149,18 @@ describe('parseArguments', () => {
         });
     });
 
+    it('takes --rules with --calibrate, to judge and report only those rules of the checklist', () => {
+        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', '--rules', 'grouping,suggested-the-rest', ...out ], '/cwd').rules).toEqual([ 'grouping', 'suggested-the-rest' ]);
+        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').rules).toBeUndefined();
+    });
+
+    it.each([
+        [ 'without --calibrate', [ '--rules', 'grouping', '--serenity-js', '/s' ], '--rules goes with --calibrate' ],
+        [ "that names a rule the checklist doesn't have", [ '--calibrate', '--rounds', 'focus/pilot', '--rules', 'grouping,naming' ], "--rules names naming, which isn't an item of the checklist" ],
+    ])('refuses --rules %s', (_, argv, problem) => {
+        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(problem);
+    });
+
     it.each([
         [ 'without its rounds', [ '--calibrate' ] ],
         [ 'rounds without --calibrate', [ '--rounds', 'focus/pilot', '--serenity-js', '/s' ] ],
