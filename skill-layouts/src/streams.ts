@@ -95,13 +95,16 @@ const OPERATORS = [ '&&', '||', ';', '|', '\n', '(', ')' ];
 
 /**
  * A command's words and operators, as a shell splits them: a quoted argument stays one word, with its quotes taken
- * off, so a directory with a space in it is one argument. A command with a quote that never closes, such as an
+ * off, so a directory with a space in it is one argument. A comment, from a # that starts a word to the end of its
+ * line, and a heredoc's body, up to its delimiter, are left out, so the apostrophes in either aren't taken for quotes. A command with a quote that never closes, such as an
  * apostrophe in a heredoc's text, is split with its quotes as they are, rather than read as one long word.
  */
 function tokensOf(command: string, quoting = true): Token[] {
     const tokens: Token[] = [];
     let word: string | undefined;
     let quote: string | undefined;
+    // the delimiters of the heredocs started on the current line, whose bodies follow it, and whether each takes tabs off
+    const heredocs: Array<{ delimiter: string, tabs: boolean }> = [];
     const end = () => {
         if (word !== undefined) {
             tokens.push({ word });
@@ -117,6 +120,43 @@ function tokensOf(command: string, quoting = true): Token[] {
             else {
                 word += character;
             }
+            continue;
+        }
+        // a heredoc, <<EOF, <<'EOF' or <<-EOF: its body, the lines after this one up to its delimiter, is text, not commands
+        if (command.startsWith('<<', index) && ! command.startsWith('<<<', index)) {
+            const heredoc = /^<<(-?)\s*(["']?)([\w.-]+)\2/.exec(command.slice(index));
+            if (heredoc) {
+                end();
+                heredocs.push({ delimiter: heredoc[3], tabs: heredoc[1] === '-' });
+                index += heredoc[0].length - 1;
+                continue;
+            }
+        }
+        if (character === '\n' && heredocs.length > 0) {
+            end();
+            tokens.push({ operator: '\n' });
+            let next = index + 1;
+            for (const { delimiter, tabs } of heredocs.splice(0)) {
+                while (next < command.length) {
+                    const newline = command.indexOf('\n', next);
+                    const line = command.slice(next, newline === -1 ? command.length : newline);
+                    next = newline === -1 ? command.length : newline + 1;
+                    if ((tabs ? line.replace(/^\t+/, '') : line) === delimiter) {
+                        break;
+                    }
+                }
+            }
+            // the delimiter's line ends with a newline, which separates it from what follows
+            index = next - 1;
+            if (next <= command.length && command[next - 1] === '\n') {
+                tokens.push({ operator: '\n' });
+            }
+            continue;
+        }
+        // a # that starts a word starts a comment, to the end of its line, whose apostrophes are no quotes
+        if (character === '#' && word === undefined) {
+            const newline = command.indexOf('\n', index);
+            index = (newline === -1 ? command.length : newline) - 1;
             continue;
         }
         if (quoting && (character === '"' || character === "'")) {

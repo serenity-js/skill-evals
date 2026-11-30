@@ -82,6 +82,16 @@ describe('streams', () => {
             expect(skillFilesIn("cat > notes.md <<EOF\nit's done\nEOF\ncat .kiro/skills/serenity-js-screenplay/SKILL.md", skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
         });
 
+        it('finds the files a command reads between shell comments with apostrophes, which are no quotes', () => {
+            expect(skillFilesIn("# Read the skill's instructions\ncat .kiro/skills/serenity-js-screenplay/SKILL.md\n# That's enough", skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
+        });
+
+        it('finds the files a command reads after a heredoc whose text has apostrophes, which are no quotes', () => {
+            const read = 'cat .kiro/skills/serenity-js-screenplay/SKILL.md';
+            expect(skillFilesIn(`cat > notes.md <<'EOF'\nit's done\nEOF\n${ read }\necho "that's that"`, skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
+            expect(skillFilesIn(`cat > notes.md <<-EOF\n\tdon't\n\tEOF\n${ read }\n# won't`, skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
+        });
+
         it("resolves against the call's own working directory, where the agent's tool gives one", () => {
             expect(skillFilesIn('cat references/tasks.md', skills, '/work/runs/x/.kiro/skills/serenity-js-screenplay')).toEqual([ 'serenity-js-screenplay/references/tasks.md' ]);
             expect(skillFilesIn('cat references/tasks.md', skills)).toEqual([]);
