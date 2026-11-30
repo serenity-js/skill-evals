@@ -123,7 +123,13 @@ function tokensOf(command: string, quoting = true): Token[] {
             continue;
         }
         // a heredoc, <<EOF, <<'EOF' or <<-EOF: its body, the lines after this one up to its delimiter, is text, not commands
-        if (command.startsWith('<<', index) && ! command.startsWith('<<<', index)) {
+        // a here-string, <<<text, is one argument, whose three <s are consumed together, so its last two can't start a heredoc
+        if (command.startsWith('<<<', index)) {
+            word = (word ?? '') + '<<<';
+            index += 2;
+            continue;
+        }
+        if (command.startsWith('<<', index)) {
             const heredoc = /^<<(-?)\s*(["']?)([\w.-]+)\2/.exec(command.slice(index));
             if (heredoc) {
                 end();

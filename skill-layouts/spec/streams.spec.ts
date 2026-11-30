@@ -92,6 +92,10 @@ describe('streams', () => {
             expect(skillFilesIn(`cat > notes.md <<-EOF\n\tdon't\n\tEOF\n${ read }\n# won't`, skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
         });
 
+        it('finds the files a command reads after a here-string, which starts no heredoc', () => {
+            expect(skillFilesIn('cat <<<text\ncat .kiro/skills/serenity-js-screenplay/SKILL.md', skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
+        });
+
         it("resolves against the call's own working directory, where the agent's tool gives one", () => {
             expect(skillFilesIn('cat references/tasks.md', skills, '/work/runs/x/.kiro/skills/serenity-js-screenplay')).toEqual([ 'serenity-js-screenplay/references/tasks.md' ]);
             expect(skillFilesIn('cat references/tasks.md', skills)).toEqual([]);
