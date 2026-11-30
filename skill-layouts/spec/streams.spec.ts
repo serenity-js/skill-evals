@@ -66,6 +66,8 @@ describe('streams', () => {
             [ 'cd with a newline',               'cd .kiro/skills\ncat serenity-js-screenplay/SKILL.md',                                      [ 'serenity-js-screenplay/SKILL.md' ] ],
             [ 'an absolute cd',                  'cd /work/runs/x/.kiro/skills && cat serenity-js-screenplay/references/tasks.md',             [ 'serenity-js-screenplay/references/tasks.md' ] ],
             [ 'cd, and then cd again',           'cd .kiro/skills && cd serenity-js-screenplay/references && cat ../SKILL.md',                [ 'serenity-js-screenplay/SKILL.md' ] ],
+            [ 'a quoted directory with a space', 'cd "/work/my runs/.kiro/skills/serenity-js-screenplay"; cat tasks.md',                   [ 'serenity-js-screenplay/tasks.md' ] ],
+            [ 'a cd in a subshell, which reverts when it closes', '(cd .kiro/skills/serenity-js-screenplay && cat SKILL.md); cat .kiro/skills/serenity-js-screenplay/references/tasks.md', [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/tasks.md' ] ],
             [ 'a quoted directory and file',     'cd ".kiro/skills/serenity-js-screenplay" && cat \'references/tasks.md\'',                     [ 'serenity-js-screenplay/references/tasks.md' ] ],
         ])('resolves the files a command reads after %s against the directory it changed to', (_, command, expected) => {
             expect(skillFilesIn(command, skills)).toEqual(expected);
@@ -74,6 +76,10 @@ describe('streams', () => {
         it('counts every skill file a reading command names, after a cd too', () => {
             expect(skillFilesIn('cd .kiro/skills && cat serenity-js-screenplay/references/tasks.md serenity-js-screenplay/references/questions.md; sed -n 1,9p serenity-js-screenplay/SKILL.md', skills))
                 .toEqual([ 'serenity-js-screenplay/references/tasks.md', 'serenity-js-screenplay/references/questions.md', 'serenity-js-screenplay/SKILL.md' ]);
+        });
+
+        it("still finds the files a command reads when it has a quote that never closes, such as an apostrophe in a heredoc's text", () => {
+            expect(skillFilesIn("cat > notes.md <<EOF\nit's done\nEOF\ncat .kiro/skills/serenity-js-screenplay/SKILL.md", skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
         });
 
         it("resolves against the call's own working directory, where the agent's tool gives one", () => {

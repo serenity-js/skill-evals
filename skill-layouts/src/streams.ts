@@ -83,15 +83,66 @@ interface ToolCall {
 // the commands that print a file's contents; sed only with -n, which prints the lines it selects
 const READERS = new Set([ 'cat', 'head', 'tail', 'less', 'more', 'bat' ]);
 
-function readsContents(segment: string): boolean {
-    const words = segment.trim().split(/\s+/).filter(word => ! /^\w+=/.test(word));
-    const [ command, ...args ] = words;
+/** Whether a command's words, as a shell would split them, print a file's contents */
+function readsContents(words: readonly string[]): boolean {
+    const [ command, ...args ] = words.filter(word => ! /^\w+=/.test(word));
     return READERS.has(command) || (command === 'sed' && args.includes('-n') && ! args.some(arg => /^-i/.test(arg)));
 }
 
-/** A segment's words, with a word's quotes, and a subshell's opening parentheses, taken off */
-const wordsOf = (segment: string) => segment.trim().replace(/^\(+/, '').split(/\s+/).filter(Boolean)
-    .map(word => word.replace(/^(["'])(.*)\1$/, '$2'));
+type Token = { word: string } | { operator: string };
+
+const OPERATORS = [ '&&', '||', ';', '|', '\n', '(', ')' ];
+
+/**
+ * A command's words and operators, as a shell splits them: a quoted argument stays one word, with its quotes taken
+ * off, so a directory with a space in it is one argument. A command with a quote that never closes, such as an
+ * apostrophe in a heredoc's text, is split with its quotes as they are, rather than read as one long word.
+ */
+function tokensOf(command: string, quoting = true): Token[] {
+    const tokens: Token[] = [];
+    let word: string | undefined;
+    let quote: string | undefined;
+    const end = () => {
+        if (word !== undefined) {
+            tokens.push({ word });
+        }
+        word = undefined;
+    };
+    for (let index = 0; index < command.length; index++) {
+        const character = command[index];
+        if (quote) {
+            if (character === quote) {
+                quote = undefined;
+            }
+            else {
+                word += character;
+            }
+            continue;
+        }
+        if (quoting && (character === '"' || character === "'")) {
+            quote = character;
+            word ??= '';
+            continue;
+        }
+        const operator = OPERATORS.find(candidate => command.startsWith(candidate, index));
+        if (operator) {
+            end();
+            tokens.push({ operator });
+            index += operator.length - 1;
+        }
+        else if (/\s/.test(character)) {
+            end();
+        }
+        else {
+            word = (word ?? '') + character;
+        }
+    }
+    if (quote) {
+        return tokensOf(command, false);
+    }
+    end();
+    return tokens;
+}
 
 /**
  * The directory a `cd` changes to, from `directory`: undefined, which leaves paths as they're written, for a `cd` to
@@ -111,19 +162,40 @@ const resolvedIn = (directory: string | undefined, path: string) =>
 /**
  * The skill files a shell command reads the contents of, with `cat`, `head`, `tail`, `less`, `more`, `bat` or
  * `sed -n`, every one a reading command names. A path is resolved against the directory the command is in: `cwd`, the
- * call's own, where the agent's tool gives one, as changed by each `cd` before it, with `&&`, `;` or a newline. Listing
- * or testing a file, with `ls`, `find` or `test -f`, doesn't read it, and neither does a glob.
+ * call's own, where the agent's tool gives one, as changed by each `cd` before it, with `&&`, `;` or a newline. A `cd`
+ * in parentheses changes the directory of its subshell only, until the parentheses close. Listing or testing a file,
+ * with `ls`, `find` or `test -f`, doesn't read it, and neither does a glob.
  */
 export function skillFilesIn(command: string, skills: SkillDirectories, cwd?: string): string[] {
     let directory = cwd || undefined;
-    return command.split(/&&|\|\||[;|\n]/).flatMap(segment => {
-        const [ first, ...rest ] = wordsOf(segment);
+    const outer: Array<string | undefined> = [];
+    const files: string[] = [];
+    let words: string[] = [];
+    const endOfCommand = () => {
+        const [ first, ...rest ] = words;
         if (first === 'cd') {
             directory = changedDirectory(directory, rest[0]);
-            return [];
         }
-        return readsContents(segment) ? rest.flatMap(word => skills.filesIn(resolvedIn(directory, word))) : [];
-    });
+        else if (first !== undefined && readsContents(words)) {
+            files.push(...rest.flatMap(word => skills.filesIn(resolvedIn(directory, word))));
+        }
+        words = [];
+    };
+    for (const token of tokensOf(command)) {
+        if ('word' in token) {
+            words.push(token.word);
+            continue;
+        }
+        endOfCommand();
+        if (token.operator === '(') {
+            outer.push(directory);
+        }
+        else if (token.operator === ')' && outer.length > 0) {
+            directory = outer.pop();
+        }
+    }
+    endOfCommand();
+    return files;
 }
 
 function pathsOf(input: Record<string, unknown>): string[] {
