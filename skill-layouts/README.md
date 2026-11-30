@@ -777,6 +777,17 @@ a file-reading tool (Kiro's `read_file`, Copilot's `view`), with a shell command
 and neither does a call that failed or was denied: a read counts only when the tool call has a result that isn't an
 error.
 
+A shell command's paths are resolved against the directory it's in: the call's own working directory, where the
+agent's tool gives one, as each `cd` before them changes it, with `&&`, `;` or a newline. So
+`cd .kiro/skills/serenity-js-screenplay/references; sed -n 20,80p questions.md` reads
+`serenity-js-screenplay/references/questions.md`, and every skill file a reading command names counts, such as each of
+the three in `cat tasks.md questions.md SKILL.md`. Neither agent's shell tool gives a working directory in the
+recorded streams, so each call starts from the project's. A glob, such as `cat *.md`, still doesn't count.
+
+Until this was fixed, a read after a `cd` didn't count. `--reparse` turns the loading of 13 recorded runs from not
+right to right, every one of them Kiro on layout B: 10 of request 9's, and one each of requests 4, 6 and 11, across the
+fourth to seventh pilots, the focused round, the regression check, and the regression checks at ad537a6 and 9da96e5.
+
 A skill file is a Markdown file, `<root>/<skill>/<file>.md`, in a directory an agent reads skills from, as its adapter
 in `src/agents/` declares in `skills.reads`, or in the `skills/` of a package the harness packs, in `node_modules`.
 Kiro reads `.kiro/skills`, and Copilot `.github/skills`, `.agents/skills` and `.claude/skills`. The same directories,

@@ -13,6 +13,8 @@
 // by hand, in the recorded events' shapes, and keeps what 1.0.114 doesn't send but its documentation does:
 // assistant.usage events, with their tokens. 1.0.114 names the model in model.call_start and
 // session.auto_mode_resolved instead, and reports no tokens.
+import { posix } from 'node:path';
+
 import type { SkillDirectories } from './skill-directories.ts';
 
 export type ReadVia = 'read' | 'skill-tool' | 'shell';
@@ -87,12 +89,41 @@ function readsContents(segment: string): boolean {
     return READERS.has(command) || (command === 'sed' && args.includes('-n') && ! args.some(arg => /^-i/.test(arg)));
 }
 
+/** A segment's words, with a word's quotes, and a subshell's opening parentheses, taken off */
+const wordsOf = (segment: string) => segment.trim().replace(/^\(+/, '').split(/\s+/).filter(Boolean)
+    .map(word => word.replace(/^(["'])(.*)\1$/, '$2'));
+
+/**
+ * The directory a `cd` changes to, from `directory`: undefined, which leaves paths as they're written, for a `cd` to
+ * a directory the command doesn't name, such as `cd`, `cd ~` or `cd -`
+ */
+function changedDirectory(directory: string | undefined, target: string | undefined): string | undefined {
+    if (target === undefined || target === '-' || target.startsWith('~') || target.includes('$')) {
+        return undefined;
+    }
+    return target.startsWith('/') || directory === undefined ? posix.normalize(target) : posix.join(directory, target);
+}
+
+/** A path as a command names it, resolved against the directory the command is in, when it's known */
+const resolvedIn = (directory: string | undefined, path: string) =>
+    directory === undefined || path.startsWith('/') ? path : posix.join(directory, path);
+
 /**
  * The skill files a shell command reads the contents of, with `cat`, `head`, `tail`, `less`, `more`, `bat` or
- * `sed -n`. Listing or testing a file, with `ls`, `find` or `test -f`, doesn't read it, and neither does a glob.
+ * `sed -n`, every one a reading command names. A path is resolved against the directory the command is in: `cwd`, the
+ * call's own, where the agent's tool gives one, as changed by each `cd` before it, with `&&`, `;` or a newline. Listing
+ * or testing a file, with `ls`, `find` or `test -f`, doesn't read it, and neither does a glob.
  */
-export function skillFilesIn(command: string, skills: SkillDirectories): string[] {
-    return command.split(/&&|\|\||[;|\n]/).filter(readsContents).flatMap(segment => skills.filesIn(segment));
+export function skillFilesIn(command: string, skills: SkillDirectories, cwd?: string): string[] {
+    let directory = cwd || undefined;
+    return command.split(/&&|\|\||[;|\n]/).flatMap(segment => {
+        const [ first, ...rest ] = wordsOf(segment);
+        if (first === 'cd') {
+            directory = changedDirectory(directory, rest[0]);
+            return [];
+        }
+        return readsContents(segment) ? rest.flatMap(word => skills.filesIn(resolvedIn(directory, word))) : [];
+    });
 }
 
 function pathsOf(input: Record<string, unknown>): string[] {
@@ -115,7 +146,7 @@ function skillReadsOf(call: ToolCall, tools: { read: string[], shell: string[], 
         return pathsOf(call.input).flatMap(path => skills.fileIn(path) ?? []).map(file => ({ file, via: 'read' }));
     }
     if (tools.shell.includes(call.name) && typeof call.input.command === 'string') {
-        return skillFilesIn(call.input.command, skills).map(file => ({ file, via: 'shell' }));
+        return skillFilesIn(call.input.command, skills, text(call.input.cwd)).map(file => ({ file, via: 'shell' }));
     }
     return [];
 }
@@ -174,7 +205,7 @@ function kiroSkillReads(call: Update, disclosed: string | undefined, skills: Ski
         return pathsOf(input).flatMap(path => skills.fileIn(path) ?? []).map(file => ({ file, via: 'read' as const }));
     }
     if (call.kind === 'execute' && typeof input.command === 'string') {
-        return skillFilesIn(input.command, skills).map(file => ({ file, via: 'shell' as const }));
+        return skillFilesIn(input.command, skills, text(input.cwd)).map(file => ({ file, via: 'shell' as const }));
     }
     return [];
 }
