@@ -777,7 +777,7 @@ a file-reading tool (Kiro's `read_file`, Copilot's `view`), with a shell command
 and neither does a call that failed or was denied: a read counts only when the tool call has a result that isn't an
 error.
 
-A shell command's paths are resolved against the directory it's in: the call's own working directory, where the
+`src/shell-command.ts` reads a shell command, apart from the agents' stream formats, which `src/streams.ts` parses. A shell command's paths are resolved against the directory it's in: the call's own working directory, where the
 agent's tool gives one, as each `cd` before them changes it, with `&&`, `;` or a newline. So
 `cd .kiro/skills/serenity-js-screenplay/references; sed -n 20,80p questions.md` reads
 `serenity-js-screenplay/references/questions.md`, and every skill file a reading command names counts, such as each of

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { harnessBlinding, harnessSkillDirectories } from '../src/harness-skills.ts';
 import { Blinding } from '../src/review.ts';
+import { ShellCommand } from '../src/shell-command.ts';
 import { SkillDirectories } from '../src/skill-directories.ts';
 
 describe('SkillDirectories', () => {
@@ -41,6 +42,17 @@ describe('SkillDirectories', () => {
     it('finds every skill file a text names, in its order', () => {
         expect(directories.filesIn('cat .kiro/skills/a/SKILL.md .agents/skills/b/references/c.md'))
             .toEqual([ 'a/SKILL.md', 'b/references/c.md' ]);
+    });
+
+    it('says which skill file a path is, and that a path that only starts with one is none', () => {
+        expect(directories.fileAt('/work/run/.kiro/skills/a/references/b.md')).toBe('a/references/b.md');
+        expect(directories.fileAt('.github\\skills\\a\\SKILL.md')).toBe('a/SKILL.md');
+        expect(directories.fileAt('.kiro/skills/a/SKILL.md.bak')).toBeUndefined();
+        expect(directories.fileAt('src/a.md')).toBeUndefined();
+    });
+
+    it('finds the skill files a shell command reads, from the directory it runs in', () => {
+        expect(directories.filesReadBy(ShellCommand.parse('cd .kiro/skills/a && cat SKILL.md references/b.md'), '/work')).toEqual([ 'a/SKILL.md', 'a/references/b.md' ]);
     });
 
     it('replaces every path into a skill directory, with what follows it', () => {
