@@ -781,8 +781,12 @@ A shell command's paths are resolved against the directory it's in: the call's o
 agent's tool gives one, as each `cd` before them changes it, with `&&`, `;` or a newline. So
 `cd .kiro/skills/serenity-js-screenplay/references; sed -n 20,80p questions.md` reads
 `serenity-js-screenplay/references/questions.md`, and every skill file a reading command names counts, such as each of
-the three in `cat tasks.md questions.md SKILL.md`. Neither agent's shell tool gives a working directory in the
-recorded streams, so each call starts from the project's. A glob, such as `cat *.md`, still doesn't count.
+the three in `cat tasks.md questions.md SKILL.md`, and the file of its input redirection, `cat < SKILL.md`. A
+subshell keeps its directory to itself: one in parentheses, in a command substitution, in a pipeline or in the
+background. The command is split as a shell splits it: a quoted argument is one word, and comments, heredocs' bodies
+and here-strings' text aren't commands. Neither agent's shell tool gives a working directory in the recorded streams,
+so each call starts from the project's. A glob, such as `cat *.md`, still doesn't count, and neither does a file the
+command writes, with `>`, or names in a here-string, or one whose name only starts with a skill file's.
 
 Until this was fixed, a read after a `cd` didn't count. `--reparse` turns the loading of 13 recorded runs from not
 right to right, every one of them Kiro on layout B: 10 of request 9's, and one each of requests 4, 6 and 11, across the

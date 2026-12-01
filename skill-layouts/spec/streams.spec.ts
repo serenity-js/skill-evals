@@ -96,6 +96,60 @@ describe('streams', () => {
             expect(skillFilesIn('cat <<<text\ncat .kiro/skills/serenity-js-screenplay/SKILL.md', skills)).toEqual([ 'serenity-js-screenplay/SKILL.md' ]);
         });
 
+        describe('reading a command as a shell does', () => {
+            const skill = '.kiro/skills/serenity-js-screenplay';
+            const found = [ 'serenity-js-screenplay/SKILL.md' ];
+
+            it.each([
+                [ 'the file of an input redirection',                 `cat < ${ skill }/SKILL.md`,                                          found ],
+                [ 'a file read, with its output redirected',          `cat ${ skill }/SKILL.md > /tmp/skill.md 2>&1 | head`,                 found ],
+                [ 'a read after a command run in the background',     `npm test & cat ${ skill }/SKILL.md`,                                found ],
+                [ 'a read in backticks',                              `notes=\`cat ${ skill }/SKILL.md\``,                                   found ],
+                [ 'a read in a command substitution',                 `notes=$(cat ${ skill }/SKILL.md)`,                                  found ],
+                [ 'a cd and a read after then, in an if',             `if [ -d .kiro ]; then cd .kiro/skills; cat serenity-js-screenplay/SKILL.md; fi`, found ],
+                [ 'a read after do, in a loop',                       `for i in 1; do cat ${ skill }/SKILL.md; done`,                     found ],
+                [ 'a cd in braces, which is no subshell',             `{ cd .kiro/skills; }; cat serenity-js-screenplay/SKILL.md`,         found ],
+                [ 'a read with a prefix',                             `sudo cat ${ skill }/SKILL.md; LC_ALL=C command head ${ skill }/SKILL.md`, [ ...found, ...found ] ],
+                [ 'a cd with an option',                              'cd -P .kiro/skills && cat serenity-js-screenplay/SKILL.md; cd -- serenity-js-screenplay && cat SKILL.md', [ ...found, ...found ] ],
+                [ 'a pushd, until its popd',                          'pushd .kiro/skills && cat serenity-js-screenplay/SKILL.md && popd && cat serenity-js-screenplay/SKILL.md', found ],
+                [ 'a directory with an escaped space',                'cd /work/my\\ runs/.kiro/skills && cat serenity-js-screenplay/SKILL.md', found ],
+                [ 'an escaped quote in double quotes, which closes nothing', `echo "a \\"quoted\\" word" && cat ${ skill }/SKILL.md`,       found ],
+                [ 'a line continued with a backslash',                `cat \\\n  ${ skill }/SKILL.md`,                                     found ],
+                [ "a Windows path's backslashes, which escape nothing", 'cat .github\\skills\\serenity-js-screenplay\\SKILL.md',            found ],
+                [ 'a shift in arithmetic, which starts no heredoc',   `echo $((1<<2))\ncat ${ skill }/SKILL.md`,                           found ],
+                [ "sed's -n among other flags, or as --quiet",        `sed -ne 1,5p ${ skill }/SKILL.md; sed --quiet 1,5p ${ skill }/SKILL.md`, [ ...found, ...found ] ],
+                [ 'a read in a process substitution',                 `diff <(cat ${ skill }/SKILL.md) /tmp/b`,                             found ],
+                [ 'a read after a popd with nothing pushed, which stays', 'cd .kiro/skills && popd; cat serenity-js-screenplay/SKILL.md',   found ],
+                [ 'a read after a popd +1, which leaves the directory as it is', 'pushd .kiro && pushd skills && popd +1 && cat serenity-js-screenplay/SKILL.md', found ],
+                [ 'a path with doubled slashes',                      'cat .kiro//skills/serenity-js-screenplay//SKILL.md',               found ],
+                [ 'a read in a command substitution in double quotes', `notes="$(cat ${ skill }/SKILL.md)"; echo "$(sed -n 1,5p ${ skill }/SKILL.md) and \`head ${ skill }/SKILL.md\`"`, [ ...found, ...found, ...found ] ],
+                [ "a Windows path's .., in a cd and in a read",       'cd .kiro\\skills\\serenity-js-screenplay\\references; cd ..; cat SKILL.md; cat references\\..\\SKILL.md', [ ...found, ...found ] ],
+                [ 'a cd to a path under ~, $HOME or $PWD',            'cd ~/repo/.kiro/skills && cat serenity-js-screenplay/SKILL.md; cd "$HOME/repo/.kiro/skills" && cat serenity-js-screenplay/SKILL.md; cd /work && cd $PWD/.kiro/skills && cat serenity-js-screenplay/SKILL.md', [ ...found, ...found, ...found ] ],
+                [ 'a reader named by its path, after timeout, or with options to a prefix', `/bin/cat ${ skill }/SKILL.md; timeout 5 cat ${ skill }/SKILL.md; env -i cat ${ skill }/SKILL.md; nice -n 5 cat ${ skill }/SKILL.md; sudo -u me cat ${ skill }/SKILL.md; time -p cat ${ skill }/SKILL.md; \\cat ${ skill }/SKILL.md`, Array.from({ length: 7 }, () => found[0]) ],
+                [ 'a read after cd -, back to the directory before',  'cd .kiro/skills/serenity-js-screenplay; cd /tmp; cd -; cat SKILL.md', found ],
+                [ 'a heredoc after a quoted ((, which is no arithmetic', `echo "((" ; cat <<EOF\nit's\nEOF\ncat ${ skill }/SKILL.md`, found ],
+                [ 'a read after a heredoc with an escaped delimiter', `cat <<\\EOF\ncat ${ skill }/notes.md\nit's\nEOF\ncat ${ skill }/SKILL.md`, found ],
+            ])('finds %s', (_, command, expected) => {
+                expect(skillFilesIn(command, skills)).toEqual(expected);
+            });
+
+            it.each([
+                [ "a here-string's value, which is text",            `cat <<< ${ skill }/SKILL.md; cat <<<${ skill }/SKILL.md` ],
+                [ 'a file a command writes, with > or >>',            `cat > ${ skill }/SKILL.md <<'EOF'\nnotes\nEOF\nhead -1 /tmp/a >> ${ skill }/SKILL.md` ],
+                [ 'a file a command writes, with &>',                 `cat /tmp/a &> ${ skill }/SKILL.md` ],
+                [ 'a file a command writes, with > right after a word', `cat /tmp/a.md>${ skill }/SKILL.md` ],
+                [ 'a file read after a pushd to a place in its stack, which is no directory', 'cd .kiro/skills && pushd +1 && cat serenity-js-screenplay/SKILL.md' ],
+                [ 'a file read relative to a cd in a pipeline, which is a subshell', 'cd .kiro/skills | cat; cat serenity-js-screenplay/SKILL.md' ],
+                [ 'a file read relative to a cd in the background, which is a subshell', 'cd .kiro/skills & cat serenity-js-screenplay/SKILL.md' ],
+                [ "a file whose name only starts with a skill file's", `cat ${ skill }/SKILL.md.bak ${ skill }/notes.mdx` ],
+                [ 'a file of a numbered input redirection, which the command never reads', `cat 3< ${ skill }/SKILL.md` ],
+                [ 'a file read relative to a cd in backticks, which is a subshell', 'echo `cd .kiro/skills`; cat serenity-js-screenplay/SKILL.md' ],
+                [ 'a file sed changes in place, with its flags combined', `sed -ni 1p ${ skill }/SKILL.md` ],
+            ])('finds none in %s', (_, command) => {
+                expect(skillFilesIn(command, skills)).toEqual([]);
+            });
+        });
+
         it("resolves against the call's own working directory, where the agent's tool gives one", () => {
             expect(skillFilesIn('cat references/tasks.md', skills, '/work/runs/x/.kiro/skills/serenity-js-screenplay')).toEqual([ 'serenity-js-screenplay/references/tasks.md' ]);
             expect(skillFilesIn('cat references/tasks.md', skills)).toEqual([]);
