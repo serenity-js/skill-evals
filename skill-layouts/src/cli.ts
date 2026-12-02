@@ -2,7 +2,7 @@
 //                                  [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks]
 //                                  --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
 // pnpm run eval:skill-layouts -- --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
-// pnpm run eval:skill-layouts -- --calibrate --rounds <dir>,<dir> --template <dir> --out <dir> [--work <dir>]
+// pnpm run eval:skill-layouts -- --calibrate --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]
 // pnpm run eval:skill-layouts -- --validate --specs <dir>
 // pnpm run eval:skill-layouts -- --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]
 //
@@ -22,7 +22,8 @@ import { compareResults } from './compare.ts';
 import { type AgentConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles } from './conditions.ts';
 import { type Check, checkConventions, CHECKLIST, type ChecklistItem, conventionsScore, exercises } from './conventions.ts';
 import { harnessBlinding, harnessSkillDirectories } from './harness-skills.ts';
-import { Calibration, CalibrationFiles } from './judging/calibration.ts';
+import { Calibration, CalibrationFiles, type CalibrationSpecs } from './judging/calibration.ts';
+import { ExampleProjects } from './judging/examples.ts';
 import { type Filesystem, nodeFilesystem } from './judging/filesystem.ts';
 import { Judge, JudgePrompt, type Spawn } from './judging/judge.ts';
 import { CalibrationProtocol } from './judging/protocol.ts';
@@ -76,11 +77,14 @@ export interface Arguments {
     calibrateOnly: boolean;
     /** The recorded rounds' results that --calibrate reads, each a mode's directory, such as `<round>/pilot` */
     rounds: string[];
-    /** The checklist's items --calibrate judges and reports; every item without --rules */
+    /** The checklist's items, or the specs' rules, --calibrate judges and reports; every one without --rules */
     rules: string[] | undefined;
     /** Only check the specs directory, and list everything that's wrong with it */
     validateOnly: boolean;
-    /** The specs directory --validate checks, whose cases' references --check-references checks, or --replay compares with today's */
+    /**
+     * The specs directory --validate checks, whose cases' references --check-references checks, whose rules
+     * --calibrate judges, with their examples, or that --replay compares with today's
+     */
     specs: string | undefined;
     /** Only compare the starting projects, the recorded rounds' pattern verdicts and their skill reads with what the specs directory gives */
     replayOnly: boolean;
@@ -88,7 +92,7 @@ export interface Arguments {
 
 const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
-    + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
+    + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
     + '       eval:skill-layouts --validate --specs <dir>\n'
     + '       eval:skill-layouts --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]';
 
@@ -184,18 +188,19 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (rules && ! calibrateOnly) {
         throw new Error(`--rules goes with --calibrate: the rules of the checklist to judge and report\n${ USAGE }`);
     }
-    const unknownRule = rules?.find(rule => ! CHECKLIST.some(item => item.id === rule));
+    const validateOnly = flags.has('--validate');
+    const specs = options.get('--specs');
+    // with --specs, --rules names the specs' rules, which calibrationOf checks once it has read them
+    const unknownRule = specs === undefined ? rules?.find(rule => ! CHECKLIST.some(item => item.id === rule)) : undefined;
     if (unknownRule !== undefined) {
         throw new Error(`--rules names ${ unknownRule }, which isn't an item of the checklist: ${ CHECKLIST.map(item => item.id).join(', ') }`);
     }
     // it reads the specs directory only, so it takes nothing else
-    const validateOnly = flags.has('--validate');
-    const specs = options.get('--specs');
     if (validateOnly && specs === undefined) {
         throw new Error(`--validate and --specs <dir> go together: the specs directory to check, with its cases/, rules/ and projects/\n${ USAGE }`);
     }
-    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly && ! replayOnly) {
-        throw new Error(`--specs <dir> goes with --validate, --check-references or --replay: the specs directory, with its cases/, rules/ and projects/\n${ USAGE }`);
+    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly && ! calibrateOnly && ! replayOnly) {
+        throw new Error(`--specs <dir> goes with --validate, --check-references, --calibrate or --replay: the specs directory to check, whose cases' references to check, whose rules to calibrate the judge on, or to compare with what the harness does today\n${ USAGE }`);
     }
     if (validateOnly && (flags.size > 1 || options.size > 1)) {
         throw new Error(USAGE);
@@ -744,11 +749,40 @@ export interface CalibrationSetup {
     log: (message: string) => void;
 }
 
-/** The calibration of the judge `setup` configures, over the checklist, the review guide and the requests as they are. */
-export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' | 'rules'>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
+/**
+ * The specs directory's rules, as the calibration judges them: checked first, refused, with every problem, when there's
+ * any, and in the checklist's order where they're in it, then in the specs' order. --rules may only name them.
+ */
+function calibrationSpecsOf(directory: string, rules: readonly string[] | undefined, filesystem: Filesystem): CalibrationSpecs {
+    const specs = Specs.read(directory, gitDirectoryDiff(run));
+    const problems = specs.validate();
+    if (problems.length > 0) {
+        throw new Error(specsProblems(directory, problems));
+    }
+    const names = [ ...specs.rules.keys() ];
+    const ordered = [ ...CHECKLIST.map(item => item.id).filter(id => names.includes(id)), ...names.filter(name => ! CHECKLIST.some(item => item.id === name)) ];
+    const unknown = rules?.find(rule => ! names.includes(rule));
+    if (unknown !== undefined) {
+        throw new Error(`--rules names ${ unknown }, which isn't a rule of the specs directory: ${ ordered.join(', ') }`);
+    }
+    const inOrder = ordered.map(name => specs.rules.get(name)!);
+    return {
+        rules: inOrder.map(rule => rule.judgeRule()),
+        examples: inOrder.filter(rule => rule.isJudged()).flatMap(rule => rule.examples.map(example => ({ rule: rule.name, example }))),
+        projects: new ExampleProjects({ run }, hashOf, filesystem),
+    };
+}
+
+/**
+ * The calibration of the judge `setup` configures, over the checklist, the review guide and the requests as they are;
+ * with `args.specs`, over that specs directory's rules, and their examples, instead of the checklist's.
+ */
+export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' | 'rules'> & Partial<Pick<Arguments, 'specs'>>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
     const commands = { run, runBuffer };
     const { requests, heldBack } = loadRequests();
     const adapter = adapterOf(config.judge.agent);
+    const specs = args.specs === undefined ? undefined : calibrationSpecsOf(args.specs, args.rules, filesystem);
+    const items = specs ? specs.rules.map(rule => rule.id) : CHECKLIST.map(item => item.id);
     return new Calibration({
         judge: new Judge({
             adapter,
@@ -768,8 +802,9 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
         protocol,
         checklist: { items: CHECKLIST.map(item => item.id), exercises: (request, item) => exercises(request, item as ChecklistItem) },
         ...(args.rules ? { rules: args.rules } : {}),
+        ...(specs ? { specs } : {}),
         requests: new Map([ ...requests, ...heldBack ].map(request => [ request.id, request ])),
-        rounds: new RecordedRounds({ items: CHECKLIST.map(item => item.id), defaultPort: config.apiServer.port }),
+        rounds: new RecordedRounds({ items, defaultPort: config.apiServer.port }),
         references: { filesOf: request => withoutMarkers(referenceFilesOf(request)) },
         projects: new ProjectBuilder(commands, hashOf, filesystem),
         fixtures: new FixtureHistory(evalRoot, commands, filesystem),
@@ -783,7 +818,8 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
 
 /**
  * Judges every run the reviewer scored in the recorded rounds, three times, and compares the judge's verdicts with
- * theirs, item by item, in <out>/calibration/calibration.md. It runs the judge's agent, so it needs its credential.
+ * theirs, item by item, in <out>/calibration/calibration.md; with --specs, on the specs directory's rules, and their
+ * examples too. It runs the judge's agent, so it needs its credential.
  */
 export async function calibrateJudge(args: Arguments, { config = loadConfig(), env = process.env }: { config?: Config, env?: NodeJS.ProcessEnv } = {}): Promise<void> {
     const adapter = adapterOf(config.judge.agent);
@@ -884,12 +920,17 @@ function validSpecs(directory: string): Specs {
     const specs = Specs.read(directory, gitDirectoryDiff(run));
     const problems = specs.validate();
     if (problems.length > 0) {
-        throw new Error([ `${ directory } has ${ counted(problems.length, 'problem') }:`, ...problems.map(problem => `  ${ problem }`) ].join('\n'));
+        throw new Error(specsProblems(directory, problems));
     }
     return specs;
 }
 
 const counted = (count: number, thing: string) => `${ count } ${ thing }${ count === 1 ? '' : 's' }`;
+
+/** Every problem of a specs directory, each with its file, as --validate lists them */
+function specsProblems(directory: string, problems: readonly string[]): string {
+    return [ `${ directory } has ${ counted(problems.length, 'problem') }:`, ...problems.map(problem => `  ${ problem }`) ].join('\n');
+}
 
 if (import.meta.main) {
     try {

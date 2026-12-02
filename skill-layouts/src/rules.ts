@@ -12,6 +12,7 @@ import { parse as parseYaml } from 'yaml';
 import type { run as runCommand } from './child-processes.ts';
 import type { ChangedFile, SourceFile } from './conventions.ts';
 import { GIT_SETTINGS, gitEnvironment } from './git.ts';
+import type { JudgeRule } from './judging/brief.ts';
 import { Verdict } from './judging/verdict.ts';
 import { addedLinesOf } from './project.ts';
 import { aString, type Check, expecting, Invalid, oneOf, onlyFields, problemsIn } from './records.ts';
@@ -410,6 +411,19 @@ export class Rule {
         this.patterns = patterns;
         this.examples = examples;
         this.problems = problems;
+    }
+
+    /** Whether the judge scores it: a rule with its README alone, and no patterns */
+    isJudged(): boolean {
+        return this.patterns === undefined;
+    }
+
+    /** The rule as the judge reads it: its name, its title and its text */
+    judgeRule(): JudgeRule {
+        return {
+            id: this.name,
+            readme: [ `# ${ this.name }`, '', ...(this.frontmatter ? [ this.frontmatter.title, '' ] : []), this.text ].join('\n'),
+        };
     }
 
     /**

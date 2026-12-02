@@ -19,7 +19,15 @@ export class JudgePrompt {
 
     /** For a change with its project before and after */
     static forProject(): JudgePrompt {
-        return new JudgePrompt(JudgePrompt.lines(VERDICTS_FILE).join('\n'));
+        return new JudgePrompt(JudgePrompt.lines(VERDICTS_FILE, JudgePrompt.runIntro, JudgePrompt.reference).join('\n'));
+    }
+
+    /**
+     * For an example of a rule, as a specs directory has it: a change with its project before and after, but no
+     * reference solution, and perhaps no request or reply
+     */
+    static forExample(): JudgePrompt {
+        return new JudgePrompt(JudgePrompt.lines(VERDICTS_FILE, JudgePrompt.exampleIntro, []).join('\n'));
     }
 
     /** For a change whose project isn't there, only its diff */
@@ -32,11 +40,28 @@ export class JudgePrompt {
         ].join('\n'));
     }
 
-    private static lines(verdicts: string): string[] {
+    private static readonly runIntro = [
+        'You are reviewing a change that a coding agent made to a project, in reply to the request in `request.md`.',
+        '`before/` is the project as the agent found it, `after/` is the project as it left it, and `change.diff` is the difference.',
+        '`reply.md` is what the agent said when it finished.',
+    ];
+
+    private static readonly exampleIntro = [
+        'You are reviewing a change made to a project, in reply to the request in `request.md`.',
+        '`before/` is the project before the change, `after/` is the project after it, and `change.diff` is the difference.',
+        '`reply.md` is what was said when the change was finished.',
+        '`request.md` and `reply.md` say so when the change has no request or no reply: then score the change against the rules alone.',
+    ];
+
+    private static readonly reference = [
+        '`reference/` is one good answer to the same request. Use it to see what the rules look like when they\'re followed.',
+        "Don't score how close the change is to it: a different answer that follows the rules passes.",
+        '',
+    ];
+
+    private static lines(verdicts: string, intro: readonly string[], reference: readonly string[]): string[] {
         return [
-            'You are reviewing a change that a coding agent made to a project, in reply to the request in `request.md`.',
-            '`before/` is the project as the agent found it, `after/` is the project as it left it, and `change.diff` is the difference.',
-            '`reply.md` is what the agent said when it finished.',
+            ...intro,
             '',
             'Score the change against every rule in `rules/`, in the order `rules.md` lists them.',
             "Each rule's `README.md` says what it asks for, and how earlier decisions settled the cases it leaves open.",
@@ -50,9 +75,7 @@ export class JudgePrompt {
             'So a change that adds code, and logs nothing, passes no-console-log. n/a is only for a change that adds nothing the rule is about.',
             'Where a rule\'s README has a "When it applies" paragraph that says otherwise, the rule\'s paragraph wins.',
             '',
-            '`reference/` is one good answer to the same request. Use it to see what the rules look like when they\'re followed.',
-            "Don't score how close the change is to it: a different answer that follows the rules passes.",
-            '',
+            ...reference,
             `Don't change any file except \`${ verdicts }\`. Don't run the project's tests.`,
             `Write \`${ verdicts }\`, with one entry for every rule, in this shape:`,
             '',

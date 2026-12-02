@@ -340,6 +340,14 @@ pnpm run eval:skill-layouts -- --calibrate --rounds "$HOME/rounds/focus/pilot,$H
     --template ~/Projects/serenity-js-mocha-template --out ~/skill-layouts-calibration
 ```
 
+With `--specs`, it judges a [specs directory](#specs-directories)'s rules instead of the checklist's, and the examples
+of the rules the judge scores too:
+
+```bash
+pnpm run eval:skill-layouts -- --calibrate --rounds "$HOME/rounds/focus/pilot,$HOME/rounds/regression/pilot" \
+    --specs ~/Projects/my-specs --template ~/Projects/serenity-js-mocha-template --out ~/skill-layouts-calibration-specs
+```
+
 `--rounds` takes the results of rounds the reviewer scored, separated by commas, so name each with `$HOME` or an
 absolute path: a shell expands `~` only at the start of a word, so only the first round's would be. Each is a mode's
 directory, with its `mapping.json`, `conditions.json`, `review/scores.json` and `runs/`. The round's name is its directory's, or its parent's for a mode,
@@ -369,6 +377,33 @@ A run whose diff applies to no version of its fixture is judged from the request
 reviewer's packet had it, and the report lists it. That's 11 of the focus round's request 9 runs, made before
 `CalculationJobs` moved to `system-under-test/`: the harness's history starts after the move.
 
+### With a specs directory
+
+`--specs <dir>` checks the specs directory first, as `--validate` does, and refuses to start, listing every problem,
+when there's any. A rule named as an item of the checklist stands for it: the reviewer's verdicts on that item are
+compared with the judge's on the rule. A rule of another name has no reviewer's verdicts, only its examples. The
+runs' judge is then given the same directory as above, but with `rules/<rule>/README.md` for every rule of the specs
+directory: `# <rule>`, the title from the README's frontmatter, and the README's text. The rules that are items of
+the checklist come first, in its order, then the others. The
+requests, the reference solutions and which rules a request exercises still come from `requests.json`, `fixtures/`
+and `conventions.ts`, and a verdict is held out when `review-guide.md` doesn't cite its run under a section that names
+its rule. `--rules` names rules of the specs directory, and is checked against them.
+
+It also judges every example of the rules the judge scores, those with the README alone, as many times as a run, on
+that rule only. Pattern rules' examples aren't judged: `--validate` already checks them. For an example, the judge's
+directory holds:
+
+- `before/`, the example's `before/`, or an empty project when it has none, as for a single-file example
+- `after/`, the example's `after/`, or, for a single-file example, the file at its name, such as `after/names-the-greeting.ts`
+- `change.diff`, the difference, as a run's diff shows it, with the paths in the project
+- `request.md` and `reply.md`, the example's, or a line that says it has none
+- `rules/<rule>/README.md` and `rules.md`, with the example's rule alone
+
+It has no `reference/`, and the prompt for an example doesn't mention one. It says that `request.md` and `reply.md`
+may say there's none, and that the change is then scored against the rules alone. The diff and the reply are blinded,
+as a run's are. An example's sessions are kept, and reused by fingerprint, as a run's are, in
+`<out>/calibration/sessions/examples/<rule>/<verdict>/<example>/<n>/`.
+
 ### The protocol
 
 It was decided before the judge scored anything:
@@ -391,12 +426,15 @@ It was decided before the judge scored anything:
   counts the fails it caught in every run too
 - **An item the reviewer failed in fewer than 3 held-out verdicts** is "calibrated against false alarms only": a
   judge that always says pass would agree with every verdict. Its verdicts don't count until the judge also gets the item's examples
-  right, once the items have pass and fail examples of their own
+  right. With `--specs`, such an item is calibrated when it has at least one `fail/` example, and the judge's majority
+  gives every one of them fail
 - **An item the reviewer passed in fewer than 3 held-out verdicts** is, the other way round, "calibrated against
   misses only": a judge that always says fail would agree with every verdict. The reviewer passed `timeout` in one
   held-out verdict, of the regression round, and failed it in 15. The reviewer failed `reuses-existing-helpers` in
   every one of the 28 runs of requests 6 and 11 it was scored on. Their verdicts don't count until the judge also gets
-  the items' pass examples right
+  the items' pass examples right. With `--specs`, such an item is calibrated when it has at least one `pass/` example,
+  and the judge's majority gives every one of them pass. Without `--specs`, there are no examples, and every decision
+  is as above
 - **An item with fewer than 10 held-out verdicts** isn't calibrated: the reviewer scored none of the pattern items but
   `answerable-parameters`
 - **The guide's sections on `timeout` and `reuses-existing-helpers` cite no run**, and their examples are made up, so
@@ -407,12 +445,16 @@ The report goes in `<out>/calibration/calibration.md`, with everything it's made
 
 - per item: the reviewer's verdicts, the agreement on every verdict and on the held-out ones, the reviewer's fails the
   judge caught, in every run and in the held-out ones, the reviewer's held-out passes the judge kept, how often the
-  sessions were unanimous, and the decision, with its reason
+  sessions were unanimous, and the decision, with its reason. With `--specs`, also how many of the rule's pass, fail and
+  n/a examples the judge's majority got right, in three more columns. A rule with examples, but none of the
+  reviewer's verdicts, is reported too
 - per round, the agreement
 - where the judge differs: the reviewer's pass and the judge's fail, the other way round, n/a on either side, splits,
   and sessions without verdicts
 - every disagreement, with each session's verdict and reason, for the reviewer to read
-- the sessions, their retries and the credits they used
+- with `--specs`, every example, with the verdict its directory says, the judge's result, and each session's verdict
+  and reason
+- the sessions, their retries and the credits they used, the examples' included
 
 Each session's stream, log, `session.json` and `verdicts.json` are in `<out>/calibration/sessions/<round>/<run>/<n>/`.
 A stopped calibration resumes from them. Every session gets a fresh `KIRO_HOME`. They share one `HOME`, in
@@ -427,12 +469,19 @@ focus round took 0.7 to 1.3 credits and 30 to 50 seconds each. A judge's session
 1.5 credits each, 85 to 250 credits in all, and a few hours, since the sessions run one at a time.
 `calibration.md` reports what they actually used.
 
+With `--specs`, the examples add three sessions each: a specs directory with 40 examples of the rules the judge scores
+adds 120 sessions. An example's session reads one rule and a project of a few files, rather than up to 27 rules and the
+template's whole project, so expect it to cost roughly a third to a half of a run's session, about 0.2 to 0.7 credits:
+25 to 85 credits for those 120. That's an estimate, until a calibration has reported what they used. `--rules` cuts
+both: only the examples of the rules it names are judged.
+
 ## Specs directories
 
 The requests, the fixtures and the conventions are to move out of the harness, into a specs directory it's given.
-`--validate` checks one, `--check-references --specs` checks its cases' references, and `--replay` compares it with
-what the harness does today. Nothing else reads a specs directory yet: the runs still read `requests.json`,
-`fixtures/` and `conventions.ts`.
+`--validate` checks one, `--check-references --specs` checks its cases' references, `--calibrate --specs` judges its
+rules and their examples (see [With a specs directory](#with-a-specs-directory)), and `--replay` compares it with what
+the harness does today. Nothing else reads a specs directory yet: the runs still read `requests.json`, `fixtures/` and
+`conventions.ts`.
 
 ```bash
 pnpm run eval:skill-layouts -- --validate --specs ~/Projects/my-specs
@@ -482,7 +531,7 @@ of it added, or a directory with `after/`, and optionally `before/`, whose added
 `git diff --no-index before after`'s, with `request.md` and `reply.md` for a rule about the request or the reply.
 `--validate` scores every pattern rule's examples, with the same code that will score runs, and reports each verdict
 that isn't its directory's, with the code it came from. It doesn't judge the judge's rules' examples, only checks
-they're there.
+they're there: `--calibrate --specs` judges them.
 
 `spec/fixtures/specs/` is a made-up specs directory, which the specs check.
 
@@ -565,7 +614,12 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   reports only those items of the checklist, on the runs the reviewer scored on at least one of them. Each session's
   `rules.md` and `rules/` hold only those items, so it costs less, and the report says which items it covers. A
   session's fingerprint includes the items it judged, so a run of chosen items never reuses a session of every item,
-  or the other way round. Give it an `--out` of its own, since the sessions of one would replace the other's
+  or the other way round. Give it an `--out` of its own, since the sessions of one would replace the other's. With
+  `--specs <dir>`, it judges that specs directory's rules instead of the checklist's, and the examples of those the
+  judge scores, and `--rules` names rules of the specs directory: see [With a specs directory](#with-a-specs-directory).
+  Give it an `--out` of its own too
+- `--validate --specs <dir>` checks a specs directory, and takes nothing else: see [Specs directories](#specs-directories).
+  `--specs` goes with `--validate` or `--calibrate` only
 - `--prepare-only` builds and checks everything up to the runs
 - `--summarise` only reads the results, and writes `summary.md` and `summary.json`. It never changes a run's
   `result.json`, so it's safe anywhere, including inside a sandbox. It honours `--agent`, as do the summaries

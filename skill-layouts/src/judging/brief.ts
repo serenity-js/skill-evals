@@ -1,6 +1,6 @@
-// What the judge is given about one change, as a value: the files of its directory, with their contents, and the
-// projects before and after the change, as the directories they're in. JudgeWorkspace writes it; nothing here touches
-// the filesystem.
+// What the judge is given about one change, a run's or a rule's example, as a value: the files of its directory, with
+// their contents, and the projects before and after the change, as the directories they're in. JudgeWorkspace writes
+// it; nothing here touches the filesystem.
 import { createHash } from 'node:crypto';
 
 import type { Blinding } from '../review.ts';
@@ -21,9 +21,28 @@ export interface BriefFile {
 }
 
 const NO_REPLY = '(none: the agent said nothing after its last tool call)';
+const NO_EXAMPLE_REQUEST = '(none: there is no request, so score the change against the rules alone)';
+const NO_EXAMPLE_REPLY = '(none: there is no reply)';
 
 /** What the judge is given about one change. */
 export class JudgeBrief {
+
+    /**
+     * The brief of an example of one rule, as a specs directory has it: its request and reply, when it has them, the
+     * diff, blinded, and the rule alone, with the projects before and after the change. It has no reference solution.
+     */
+    static ofExample(
+        { request, diff, reply, rule, project }: { request: string | undefined, diff: string, reply: string | undefined, rule: JudgeRule, project: StartingProject },
+        blinding: Blinding,
+    ): JudgeBrief {
+        return new JudgeBrief([
+            { path: 'request.md', content: `${ request?.trim() || NO_EXAMPLE_REQUEST }\n` },
+            { path: 'change.diff', content: blinding.blind(diff) },
+            { path: 'reply.md', content: `${ blinding.blind(reply ?? '').trim() || NO_EXAMPLE_REPLY }\n` },
+            { path: `rules/${ rule.id }/README.md`, content: `${ rule.readme.trim() }\n` },
+            { path: 'rules.md', content: `# The rules\n\n- [${ rule.id }](rules/${ rule.id }/README.md)\n` },
+        ], [ rule.id ], project);
+    }
 
     /**
      * The brief of a change: the request, with the local API server's URLs filled in, the diff and the reply, blinded,

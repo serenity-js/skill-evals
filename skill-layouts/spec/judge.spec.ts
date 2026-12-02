@@ -125,6 +125,16 @@ describe('the judge', () => {
         it('tells a second session what was wrong with the first one\'s verdicts', () => {
             expect(JudgePrompt.forDiffAlone().retry([ 'one', 'two' ])).toBe(`${ JudgePrompt.forDiffAlone().text }\n\nAn earlier review of this change left a \`verdicts.json\` with these problems. Score the change again, and write \`verdicts.json\` without them:\n\n- one\n- two`);
         });
+
+        it("asks, for a rule's example, for the same verdicts, with no reference solution, and says the request and the reply may be missing", () => {
+            const text = JudgePrompt.forExample().text;
+
+            expect(text).not.toContain('reference/');
+            expect(text).toContain('`request.md` and `reply.md` say so when the change has no request or no reply: then score the change against the rules alone.');
+            expect(text).toContain('Write `verdicts.json`, with one entry for every rule, in this shape:');
+            expect(text).toContain('n/a is only for a change that adds nothing the rule is about.');
+            expect(text).not.toBe(JudgePrompt.forProject().text);
+        });
     });
 
     describe('JudgeBrief', () => {
@@ -198,6 +208,50 @@ describe('the judge', () => {
             ]) {
                 expect(other.equals(fingerprint)).toBe(false);
             }
+        });
+
+        describe("of a rule's example", () => {
+
+            const rule = { id: 'awaiting', readme: '# awaiting\n\nevery attemptsTo is awaited' };
+            const project = StartingProject.of('/work/example', 'the example rules/awaiting/fail/forgets', { before: 'sha256:b', after: 'sha256:a' });
+            const example = (overrides: Partial<Parameters<typeof JudgeBrief.ofExample>[0]> = {}) => JudgeBrief.ofExample({
+                request: 'Add a scenario.\n',
+                diff: 'diff --git a/spec/sum.spec.ts b/spec/sum.spec.ts\n+actorCalled(\'Ada\').attemptsTo(\n',
+                reply: 'I added it.',
+                rule,
+                project,
+                ...overrides,
+            }, blinding);
+
+            it('gives the judge the request, the change, the reply and the one rule, without a reference, and the project before and after', () => {
+                expect(example().files().map(file => file.path)).toEqual([ 'request.md', 'change.diff', 'reply.md', 'rules/awaiting/README.md', 'rules.md' ]);
+                expect(content(example(), 'request.md')).toBe('Add a scenario.\n');
+                expect(content(example(), 'reply.md')).toBe('I added it.\n');
+                expect(content(example(), 'rules.md')).toBe('# The rules\n\n- [awaiting](rules/awaiting/README.md)\n');
+                expect(example().rules).toEqual([ 'awaiting' ]);
+                expect({ before: example().before, after: example().after }).toEqual({ before: '/work/example/before', after: '/work/example/after' });
+            });
+
+            it('says so when the example has no request, or no reply', () => {
+                const without = example({ request: undefined, reply: undefined });
+
+                expect(content(without, 'request.md')).toBe('(none: there is no request, so score the change against the rules alone)\n');
+                expect(content(without, 'reply.md')).toBe('(none: there is no reply)\n');
+            });
+
+            it("hides the skills' names in the change and the reply, as a run's brief does", () => {
+                expect(content(example({ reply: 'I followed serenity-js-writing-tests.' }), 'reply.md')).toBe('I followed [skill].\n');
+            });
+
+            it("is fingerprinted by what's in it and its projects' hashes, as a run's brief is", () => {
+                const judge = JudgeIdentity.of('kiro', 'claude-sonnet-5.5', 'kiro-cli 3.5.0');
+                const prompt = JudgePrompt.forExample();
+                const fingerprint = example().fingerprint(judge, prompt);
+
+                expect(example().fingerprint(judge, prompt).equals(fingerprint)).toBe(true);
+                expect(example({ project: StartingProject.of('/work/example', 'the example', { before: 'sha256:b', after: 'sha256:other' }) }).fingerprint(judge, prompt).equals(fingerprint)).toBe(false);
+                expect(example({ request: undefined }).fingerprint(judge, prompt).equals(fingerprint)).toBe(false);
+            });
         });
     });
 

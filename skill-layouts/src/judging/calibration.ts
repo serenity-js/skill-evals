@@ -2,15 +2,17 @@
 // as many times as the protocol says, from what the reviewer had, and the report says, item by item, how often its
 // verdicts agree with the reviewer's in review/scores.json. review-guide.md cites runs of those very rounds, so
 // agreement is reported on every verdict, and on the held-out ones, which the guide doesn't cite under the item. Until
-// an item is calibrated, the judge's verdicts on it don't count anywhere. The protocol is in the README, under
-// "Calibrating the judge".
+// an item is calibrated, the judge's verdicts on it don't count anywhere. Given a specs directory, the judge's rules
+// are its rules' READMEs, and it judges the examples of the rules it scores too, each on its rule alone. The protocol
+// is in the README, under "Calibrating the judge".
 import { join } from 'node:path';
 
 import type { Request } from '../requests.ts';
 import type { Blinding } from '../review.ts';
 import { Ballot } from './ballot.ts';
-import type { JudgeBrief } from './brief.ts';
+import type { JudgeBrief, JudgeRule } from './brief.ts';
 import { Comparison } from './comparison.ts';
+import { type ExampleProjects, JudgedExample } from './examples.ts';
 import { type Filesystem, writeJsonTo } from './filesystem.ts';
 import { type Judge, JudgePrompt, type JudgeSession } from './judge.ts';
 import { renderCalibration } from './markdown.ts';
@@ -20,6 +22,7 @@ import { CalibrationReport, type RunWithoutProject, sessionsSummaryOf } from './
 import type { ReviewGuide } from './review-guide.ts';
 import { type JudgeIdentity, type SessionKey, SessionStore } from './session-store.ts';
 import type { FixtureHistory, ProjectBuilder, StartingProject } from './starting-project.ts';
+import type { Verdict } from './verdict.ts';
 import type { JudgeWorkspace } from './workspace.ts';
 
 /** Where a calibration keeps its sessions and its report, in `<out>/calibration`. */
@@ -47,6 +50,22 @@ export class CalibrationFiles {
     }
 }
 
+/** An example of a rule the judge scores: where it is, its path in the specs directory, and the verdict it must get. */
+export interface RuleExample {
+    rule: string;
+    example: { location: string, path: string, expected: Verdict };
+}
+
+/** A specs directory's rules, as a calibration judges them, rather than the checklist's. */
+export interface CalibrationSpecs {
+    /** Every rule, as the judge reads it, in the order they're judged and reported: the checklist's first, in its order */
+    rules: readonly JudgeRule[];
+    /** The examples of the rules the judge scores, in the rules' order */
+    examples: readonly RuleExample[];
+    /** What makes each example into the change the judge is given */
+    projects: ExampleProjects;
+}
+
 /** What a Calibration works with. */
 export interface CalibrationDependencies {
     judge: Judge;
@@ -56,8 +75,10 @@ export interface CalibrationDependencies {
     protocol: CalibrationProtocol;
     /** The checklist's item IDs, in its order, and whether a request exercises an item */
     checklist: { items: readonly string[], exercises: (request: string, item: string) => boolean };
-    /** The items to judge and report, of the checklist's, as --rules names them; every item without them */
+    /** The items to judge and report, of the checklist's, or the specs', as --rules names them; every item without them */
     rules?: readonly string[];
+    /** The specs directory's rules, which the judge is given instead of the checklist's and the guide's, and their examples */
+    specs?: CalibrationSpecs;
     requests: ReadonlyMap<string, Request>;
     /** Reads the recorded rounds, for the checklist's items */
     rounds: RecordedRounds;
@@ -78,8 +99,11 @@ export interface CalibrationDependencies {
     log: (message: string) => void;
 }
 
-/** One calibration of the judge, over the recorded rounds. */
+/** One calibration of the judge, over the recorded rounds, and the examples of a specs directory's rules. */
 export class Calibration {
+
+    /** The round the sessions of the examples are kept under, in the session store */
+    private static readonly examplesRound = 'examples';
 
     private readonly dependencies: CalibrationDependencies;
 
@@ -89,7 +113,7 @@ export class Calibration {
 
     /** Judges every reviewed run of the rounds, resuming from the sessions done before, and saves the report. */
     async run(roundDirectories: readonly string[]): Promise<CalibrationReport> {
-        const { protocol, checklist, files, identity, log } = this.dependencies;
+        const { protocol, files, identity, log } = this.dependencies;
         const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
         const repeated = names.find((name, index) => names.indexOf(name) !== index);
         if (repeated !== undefined) {
@@ -109,23 +133,67 @@ export class Calibration {
                 comparisons.push(...judged.comparisons);
             }
         }
+        const examples = await this.judgeExamples(sessions);
         const judged = this.judged;
         const report = CalibrationReport.of(comparisons, {
             items: judged,
-            rules: { all: judged.length === checklist.items.length, judged },
+            rules: { all: judged.length === this.rules.length, judged },
             protocol,
             judge: identity,
             sessions: sessionsSummaryOf(sessions),
             withoutProject,
+            ...(examples ? { examples } : {}),
         });
         files.saveReport(report, comparisons, protocol);
         return report;
     }
 
-    /** The items it judges and reports, in the checklist's order */
+    /** The rules it may judge: the specs', or the checklist's items, in the order they're reported */
+    private get rules(): readonly string[] {
+        const { checklist, specs } = this.dependencies;
+        return specs ? specs.rules.map(rule => rule.id) : checklist.items;
+    }
+
+    /** The items it judges and reports, in the order of the rules */
     private get judged(): readonly string[] {
-        const { checklist, rules } = this.dependencies;
-        return rules ? checklist.items.filter(item => rules.includes(item)) : checklist.items;
+        const { rules } = this.dependencies;
+        return rules ? this.rules.filter(item => rules.includes(item)) : this.rules;
+    }
+
+    /** The rules the judge reads, of those judged: the specs' READMEs, or the checklist's items with the guide's sections */
+    private get judgeRules(): readonly JudgeRule[] {
+        const { guide, specs } = this.dependencies;
+        return (specs?.rules ?? guide.rules).filter(rule => this.judged.includes(rule.id));
+    }
+
+    /**
+     * Each example of the rules judged, as many times as the protocol says, on its rule alone, adding the sessions to
+     * `sessions`; undefined without a specs directory, which has them
+     */
+    private async judgeExamples(sessions: JudgeSession[]): Promise<JudgedExample[] | undefined> {
+        const { specs, protocol, judge, work, blinding, filesystem, log } = this.dependencies;
+        if (! specs) {
+            return undefined;
+        }
+        const rules = this.judgeRules;
+        const examples = specs.examples.filter(({ rule }) => this.judged.includes(rule));
+        log(`examples: ${ examples.length } of the rules the judge scores`);
+        const judgeOfExamples = judge.withPrompt(JudgePrompt.forExample());
+        const judged: JudgedExample[] = [];
+        for (const { rule, example } of examples) {
+            // as rules/<rule>/<verdict>/<example>, which no run's ID can be
+            const run = example.path.replace(/^rules\//, '');
+            const scratch = join(work, 'calibration', 'examples', run);
+            const brief = specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding);
+            const ofExample: JudgeSession[] = [];
+            for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
+                ofExample.push(await this.session({ round: Calibration.examplesRound, run, repeat }, judgeOfExamples, brief));
+            }
+            filesystem.remove(scratch);
+            sessions.push(...ofExample);
+            judged.push(JudgedExample.of({ rule, path: example.path, expected: example.expected, ballot: Ballot.of(ofExample.map(session => session.verdictOn(rule))) }));
+        }
+        return judged;
     }
 
     /** A reviewed run's sessions, and the reviewer's verdicts on the rules judged against them */
@@ -137,7 +205,7 @@ export class Calibration {
         }
         const scratch = join(work, 'calibration', round.name, run.id);
         const project = this.startingProject(round, run, request, scratch, withoutProject);
-        const brief = run.brief({ rules: guide.rules.filter(rule => this.judged.includes(rule.id)), request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
+        const brief = run.brief({ rules: this.judgeRules, request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
         const judgeOfRun = project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone());
         const sessions: JudgeSession[] = [];
         for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {

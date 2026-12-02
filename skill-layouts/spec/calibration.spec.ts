@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -14,6 +14,7 @@ import { harnessBlinding } from '../src/harness-skills.ts';
 import { Ballot } from '../src/judging/ballot.ts';
 import { CalibrationFiles } from '../src/judging/calibration.ts';
 import { Comparison } from '../src/judging/comparison.ts';
+import { ExampleProjects, JudgedExample } from '../src/judging/examples.ts';
 import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { JudgePrompt, type Spawn } from '../src/judging/judge.ts';
 import { renderCalibration } from '../src/judging/markdown.ts';
@@ -30,6 +31,8 @@ import { readScores } from '../src/records.ts';
 import { referenceFilesOf, withoutMarkers } from '../src/references.ts';
 import { loadRequests } from '../src/requests.ts';
 import { REVIEW_GUIDE } from '../src/review.ts';
+import { Example, gitDirectoryDiff } from '../src/rules.ts';
+import { Specs } from '../src/specs.ts';
 
 const git = (directory: string, ...args: string[]) =>
     execFileSync('git', [ '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args ], { cwd: directory, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -65,6 +68,7 @@ const GUIDE = [
 ].join('\n');
 
 const ITEMS = CHECKLIST.map(item => item.id);
+const SPECS = join(import.meta.dirname, 'fixtures', 'specs');
 const commands = { run, runBuffer };
 const { requests } = loadRequests();
 const requestOf = (id: string) => requests.find(request => request.id === id)!;
@@ -381,6 +385,69 @@ describe('calibrating the judge', () => {
         });
     });
 
+    describe("a rule's example, as the judge is given it", () => {
+
+        let root: string;
+        const examples = new ExampleProjects(commands, hashOf, nodeFilesystem());
+        const fixture = Specs.read(SPECS, gitDirectoryDiff(run));
+        const exampleOf = (path: string) => [ ...fixture.rules.values() ].flatMap(rule => rule.examples).find(example => example.path === path)!;
+        const filesIn = (directory: string) => readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+            .map(entry => relative(directory, join(entry.parentPath, entry.name))).sort();
+
+        beforeEach(() => {
+            root = mkdtempSync(join(tmpdir(), 'skill-layouts-example-'));
+        });
+        afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+        it('makes a single-file example a new file, at its name, in a project that had nothing before, with the diff a run would have', () => {
+            const change = examples.build(join(root, 'example'), exampleOf('rules/descriptive-names/pass/names-the-greeting.ts'));
+
+            expect(filesIn(change.project.before)).toEqual([]);
+            expect(filesIn(change.project.after)).toEqual([ 'names-the-greeting.ts' ]);
+            expect(change.diff).toMatch(/^diff --git a\/names-the-greeting\.ts b\/names-the-greeting\.ts\nnew file mode 100644\n/);
+            expect(change.diff).toContain('+++ b/names-the-greeting.ts\n@@ -0,0 +1 @@\n+export const greetingFor = (visitorName: string) => `Hello, ${ visitorName }!`;\n');
+            expect(change).toMatchObject({ request: undefined, reply: undefined });
+        });
+
+        it("gives a directory example's before/ and after/, with their difference as a run's diff shows it, and its request and reply", () => {
+            const change = examples.build(join(root, 'example'), exampleOf('rules/descriptive-names/fail/one-letter-names'));
+
+            expect(filesIn(change.project.before)).toEqual([ 'src/greeting.ts' ]);
+            expect(change.diff).toMatch(/^diff --git a\/src\/greeting\.ts b\/src\/greeting\.ts\n/);
+            expect(change.diff).toContain(" export const greeting = 'Hello!';\n+export const g = (n: string) => `Hello, ${ n }!`;\n");
+            expect(change.diff).not.toMatch(/\b(before|after)\//);
+            expect(change).toMatchObject({ request: 'Greet each visitor by name.\n', reply: 'I added `g`, which greets a visitor by name.\n' });
+        });
+
+        it('starts a directory example without before/ from an empty project', () => {
+            write(join(root, 'specs', 'pass', 'adds', 'after', 'src', 'a.ts'), 'export const answer = 42;\n');
+            const change = examples.build(join(root, 'example'), Example.at(join(root, 'specs', 'pass', 'adds'), 'rules/a-rule/pass/adds', Verdict.pass));
+
+            expect(filesIn(change.project.before)).toEqual([]);
+            expect(change.diff).toContain('+++ b/src/a.ts\n@@ -0,0 +1 @@\n+export const answer = 42;\n');
+        });
+
+        it('hashes the projects, so a session of an example is reused only while the example is the same, and leaves only them behind', () => {
+            const one = examples.build(join(root, 'one'), exampleOf('rules/descriptive-names/fail/one-letter-names'));
+            const same = examples.build(join(root, 'same'), exampleOf('rules/descriptive-names/fail/one-letter-names'));
+            const other = examples.build(join(root, 'other'), exampleOf('rules/descriptive-names/pass/names-the-greeting.ts'));
+
+            expect(one.project.hashes).toEqual(same.project.hashes);
+            expect(one.project.hashes.after).toBe(hashOf(join(root, 'one', 'after')));
+            expect(other.project.hashes.after).not.toBe(one.project.hashes.after);
+            expect(readdirSync(join(root, 'one')).sort()).toEqual([ 'after', 'before' ]);
+        });
+
+        it('briefs the judge on the one rule, with the prompt for examples', () => {
+            const change = examples.build(join(root, 'example'), exampleOf('rules/descriptive-names/pass/names-the-greeting.ts'));
+            const brief = change.brief({ id: 'descriptive-names', readme: '# descriptive-names' }, harnessBlinding());
+
+            expect(brief.rules).toEqual([ 'descriptive-names' ]);
+            expect(brief.files().find(file => file.path === 'change.diff')?.content).toBe(change.diff);
+            expect(brief.before).toBe(join(root, 'example', 'before'));
+        });
+    });
+
     describe('the report', () => {
 
         const judged = (...verdicts: Array<VerdictName | undefined>) =>
@@ -527,6 +594,99 @@ describe('calibrating the judge', () => {
             expect(compare('structure', 'fail', judged('n/a', 'n/a', 'pass')).difference()).toBe('otherNa');
             expect(compare('structure', 'pass', judged('pass', 'pass', 'fail')).difference()).toBeUndefined();
             expect(compare('structure', 'pass', judged(undefined, undefined, undefined)).isJudged()).toBe(false);
+        });
+
+        describe("with the rules' examples", () => {
+
+            const folders: Record<VerdictName, string> = { 'pass': 'pass', 'fail': 'fail', 'n/a': 'n-a' };
+            const example = (rule: string, expected: VerdictName, ballot: Ballot, name = 'one.ts') =>
+                JudgedExample.of({ rule, path: `rules/${ rule }/${ folders[expected] }/${ name }`, expected: Verdict.of(expected), ballot });
+            const examples = (pass: Share, fail: Share) => ({ 'pass': pass, 'fail': fail, 'n/a': Share.of(0, 0) });
+
+            it("knows whether the judge's majority gave an example the verdict its directory says", () => {
+                expect(example('structure', 'fail', judged('fail', 'pass', 'fail')).isRight()).toBe(true);
+                expect(example('structure', 'fail', judged('fail', undefined, undefined)).isRight()).toBe(false);
+                expect(example('structure', 'n/a', judged('pass', 'pass', 'n/a')).isRight()).toBe(false);
+            });
+
+            it("counts, per rule, the pass, fail and n/a examples the judge's majority got right, and lists each with the sessions' reasons", () => {
+                const report = CalibrationReport.of([ compare('structure', 'pass', judged('pass', 'pass', 'pass')) ], { ...meta, examples: [
+                    example('structure', 'pass', judged('pass', 'pass', 'fail')),
+                    example('structure', 'fail', judged('pass', 'pass', 'fail'), 'two.ts'),
+                    example('structure', 'fail', judged('fail', 'fail', 'fail')),
+                    example('structure', 'n/a', judged('n/a', undefined, undefined)),
+                ] });
+
+                expect(JSON.parse(JSON.stringify(report.items[0].examples))).toEqual({ 'pass': { count: 1, of: 1 }, 'fail': { count: 1, of: 2 }, 'n/a': { count: 0, of: 1 } });
+                expect(JSON.parse(JSON.stringify(report.examples))[1]).toMatchObject({
+                    rule: 'structure', example: 'rules/structure/fail/two.ts', expected: 'fail', judge: 'pass', right: false,
+                    reasons: [ "pass: it's pass", "pass: it's pass", "fail: it's fail" ],
+                });
+            });
+
+            it("reports a rule with examples, but none of the reviewer's verdicts to compare", () => {
+                const report = CalibrationReport.of([ compare('structure', 'pass', judged('pass', 'pass', 'pass')) ], {
+                    ...meta,
+                    items: [ ...ITEMS, 'descriptive-names' ],
+                    examples: [ example('descriptive-names', 'pass', judged('pass', 'pass', 'pass')) ],
+                });
+
+                expect(report.items.map(item => item.item)).toEqual([ 'structure', 'descriptive-names' ]);
+                expect(JSON.parse(JSON.stringify(report.items[1]))).toMatchObject({
+                    reviewer: { 'pass': 0, 'fail': 0, 'n/a': 0 },
+                    agreement: { count: 0, of: 0 },
+                    examples: { 'pass': { count: 1, of: 1 }, 'fail': { count: 0, of: 0 }, 'n/a': { count: 0, of: 0 } },
+                    status: 'too few held-out verdicts',
+                });
+            });
+
+            it('adds nothing to the report without them, so it stays as it was', () => {
+                const report = reportOf([ compare('structure', 'pass', judged('pass', 'pass', 'pass')) ]);
+
+                expect(JSON.stringify(report)).not.toContain('example');
+                expect(renderCalibration(report, protocol)).not.toMatch(/example/i);
+            });
+
+            it('shows the examples the judge got right, per rule, and each example, with its sessions\' reasons, in calibration.md', () => {
+                const report = CalibrationReport.of([ compare('structure', 'pass', judged('pass', 'pass', 'pass')) ], { ...meta, examples: [
+                    example('structure', 'pass', judged('pass', 'pass', 'pass')),
+                    example('structure', 'fail', judged('pass', 'pass', 'fail')),
+                ] });
+                const markdown = renderCalibration(report, protocol);
+
+                expect(markdown).toContain('| Item | Reviewer: pass / fail / n/a | Agreement | Held out | Reviewer\'s fails caught | Held-out fails caught | Held-out passes kept | Sessions unanimous | Pass examples right | Fail examples right | N/a examples right | Status |');
+                expect(markdown).toContain('| structure | 1 / 0 / 0 | 1 of 1 (100%) | 1 of 1 (100%) | 0 of 0 (n/a) | 0 of 0 (n/a) | 1 of 1 (100%) | 1 of 1 (100%) | 1 of 1 (100%) | 0 of 1 (0%) | 0 of 0 (n/a) | too few held-out verdicts');
+                expect(markdown).toContain('It covers every rule of the specs directory.');
+                expect(markdown).toContain('Each example of a rule the judge scores is judged by 3 sessions too, on that rule alone, and their majority is compared with the verdict its directory says.');
+                expect(markdown).toContain('An item calibrated against false alarms only is calibrated when it has fail examples, and the judge gets every one of them right; an item calibrated against misses only, when it has pass examples, and the judge gets every one of them right.');
+                expect(markdown).toContain([
+                    '## The examples',
+                    '',
+                    '### structure',
+                    '',
+                    '- **rules/structure/pass/one.ts**: it should pass, and the judge says pass',
+                    '  - pass: it\'s pass',
+                    '  - pass: it\'s pass',
+                    '  - pass: it\'s pass',
+                    '- **rules/structure/fail/one.ts** (wrong): it should fail, and the judge says pass',
+                    '  - pass: it\'s pass',
+                ].join('\n'));
+            });
+
+            it.each([
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(0, 1), Share.of(2, 2)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3, and the judge gets every one of its 2 fail examples right' ],
+                [ 'calibrated against false alarms only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(1, 2)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3' ],
+                [ 'calibrated against false alarms only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(0, 0)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3' ],
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(3, 3), Share.of(0, 1)) }, 'the reviewer passed it in 2 held-out verdicts, fewer than 3, and the judge gets every one of its 3 pass examples right' ],
+                [ 'calibrated against misses only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(2, 3), Share.of(1, 1)) }, 'the reviewer passed it in 2 held-out verdicts, fewer than 3' ],
+                [ 'not calibrated', { heldOut: Share.of(16, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(14, 18), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, 'agrees with 16 of 20 (80%) held-out verdicts, under 85%' ],
+                [ 'too few held-out verdicts', { heldOut: Share.of(9, 9), heldOutFailsCaught: Share.of(1, 1), heldOutPassesKept: Share.of(8, 8), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, '9 held-out verdicts, of the 10 it needs' ],
+            ])('decides an item with examples is %s, as the protocol says', (status, evidence, why) => {
+                const decision = protocol.decide(evidence);
+
+                expect(decision.status).toBe(status);
+                expect(decision.why).toContain(why);
+            });
         });
     });
 
@@ -686,6 +846,182 @@ describe('calibrating the judge', () => {
         it('refuses two rounds of the same name', async () => {
             await expect(calibration(fakeJudge().spawn).run([ round, join(root, 'other', 'regression') ]))
                 .rejects.toThrow('two rounds are named regression');
+        });
+
+        describe('with a specs directory', () => {
+
+            let specs: string;
+
+            beforeEach(() => {
+                specs = join(root, 'specs');
+                cpSync(SPECS, specs, { recursive: true });
+                // a rule the judge scores, named as an item of the checklist, which the reviewer scored
+                write(join(specs, 'rules', 'structure', 'README.md'), [
+                    '---',
+                    'title: code goes where the project keeps code of its kind',
+                    "source: '@example/greetings/writing-greetings/SKILL.md#structure'",
+                    '---',
+                    '',
+                    'A greeting goes with the other greetings.',
+                    '',
+                ].join('\n'));
+                write(join(specs, 'rules', 'structure', 'pass', 'keeps-greetings-together.ts'), "export const greeting = 'Hello!';\n");
+                write(join(specs, 'rules', 'structure', 'fail', 'scatters-greetings', 'before', 'src', 'greetings.ts'), "export const greeting = 'Hello!';\n");
+                write(join(specs, 'rules', 'structure', 'fail', 'scatters-greetings', 'after', 'src', 'greetings.ts'), "export const greeting = 'Hello!';\n");
+                write(join(specs, 'rules', 'structure', 'fail', 'scatters-greetings', 'after', 'src', 'farewell.ts'), "// judge says fail\nexport const farewell = 'Bye!';\n");
+                write(join(specs, 'rules', 'structure', 'fail', 'scatters-greetings', 'request.md'), 'Add a farewell.\n');
+            });
+
+            /** What a session's directory held */
+            interface Given {
+                rules: string[];
+                listed: string[];
+                readmes: Record<string, string>;
+                before: string[] | undefined;
+                after: string[] | undefined;
+                files: Record<string, string>;
+                prompt: string;
+            }
+
+            /** A judge that fails a change whose after/ says `judge says fail`, and passes any other, on every rule in its rules/ */
+            function specsJudge() {
+                const given: Given[] = [];
+                const spawn: Spawn = async (command, args, options) => {
+                    const at = (path: string) => join(options.cwd, path);
+                    const filesOf = (side: string) => existsSync(at(side))
+                        ? readdirSync(at(side), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => relative(at(side), join(entry.parentPath, entry.name))).sort()
+                        : undefined;
+                    const rules = readdirSync(at('rules')).sort();
+                    const after = filesOf('after') ?? [];
+                    given.push({
+                        rules,
+                        listed: [ ...readFileSync(at('rules.md'), 'utf8').matchAll(/^- \[([^\]]+)\]/gm) ].map(match => match[1]),
+                        readmes: Object.fromEntries(rules.map(rule => [ rule, readFileSync(at(join('rules', rule, 'README.md')), 'utf8') ])),
+                        before: filesOf('before'),
+                        after: filesOf('after'),
+                        files: Object.fromEntries([ 'request.md', 'change.diff', 'reply.md' ].map(file => [ file, readFileSync(at(file), 'utf8') ])),
+                        prompt: args.at(-1)!,
+                    });
+                    const fails = after.some(file => readFileSync(at(join('after', file)), 'utf8').includes('judge says fail'));
+                    writeFileSync(options.stdout, readFileSync(join(import.meta.dirname, 'fixtures', 'kiro-v3.judge.synthetic.jsonl'), 'utf8'));
+                    writeFileSync(options.stderr, '');
+                    writeFileSync(at('verdicts.json'), JSON.stringify({ verdicts: rules.map(rule => fails
+                        ? { rule, verdict: 'fail', evidence: [ 'after/src/farewell.ts:2: export const farewell' ], reason: 'It says so.' }
+                        : { rule, verdict: 'pass', evidence: [ 'after/README.md:1: Node.js 22 or later' ], reason: 'Nothing wrong.' }) }));
+                    return { exitCode: 0, durationMs: 1000, timedOut: false } satisfies Finished;
+                };
+                return { spawn, given };
+            }
+
+            const withSpecs = (spawn: Spawn, rules?: string[]) => calibrationOf(
+                { template, out: join(root, 'out'), work: join(root, 'work'), rules, specs },
+                { config, env: { PATH: '/usr/bin', KIRO_API_KEY: 'k' }, spawn, version: 'kiro-cli 3.5.0', protocol: new CalibrationProtocol({ sessionsPerRun: 2 }), filesystem: nodeFilesystem(), log: () => {} },
+            );
+            const ofExamples = (given: Given[]) => given.filter(session => session.prompt === JudgePrompt.forExample().text);
+            const sessionOf = (given: Given[], file: string) => given.find(session => session.after?.includes(file))!;
+
+            it("judges the runs on the specs' rules, as their READMEs have them, in the checklist's order where they're in it", async () => {
+                const judge = specsJudge();
+
+                const report = await withSpecs(judge.spawn).run([ round ]);
+
+                const runs = judge.given.filter(session => session.prompt !== JudgePrompt.forExample().text);
+                expect(runs).toHaveLength(4);
+                expect(runs[0].rules).toEqual([ 'const-over-let', 'descriptive-names', 'strict-equality', 'structure' ]);
+                expect(runs[0].readmes.structure).toBe('# structure\n\ncode goes where the project keeps code of its kind\n\nA greeting goes with the other greetings.\n');
+                expect(report.rules).toEqual({ all: true, judged: [ 'structure', 'const-over-let', 'descriptive-names', 'strict-equality' ] });
+                // the reviewer's verdicts on timeout aren't compared, since the specs have no such rule
+                expect(report.items.map(item => item.item)).toEqual([ 'structure', 'descriptive-names' ]);
+                expect(report.items[0].agreement).toEqual(Share.of(1, 2));
+            });
+
+            it("judges each example of the rules the judge scores, as many times as the protocol says, on that rule alone, and no pattern rule's", async () => {
+                const judge = specsJudge();
+
+                const report = await withSpecs(judge.spawn).run([ round ]);
+
+                const examples = ofExamples(judge.given);
+                expect(examples.map(session => session.rules.join())).toEqual([
+                    'structure', 'structure', 'structure', 'structure',
+                    'descriptive-names', 'descriptive-names', 'descriptive-names', 'descriptive-names', 'descriptive-names', 'descriptive-names',
+                ]);
+                expect(examples.every(session => session.listed.length === 1 && session.listed[0] === session.rules[0])).toBe(true);
+                expect(report.sessions.sessions).toBe(14);
+            });
+
+            it("gives the judge a single-file example as a new file in an empty project, and a directory example's projects, request and reply, with the diff a run's would have", async () => {
+                const judge = specsJudge();
+
+                await withSpecs(judge.spawn).run([ round ]);
+
+                const single = sessionOf(ofExamples(judge.given), 'names-the-greeting.ts');
+                expect(single).toMatchObject({ before: [], after: [ 'names-the-greeting.ts' ] });
+                expect(single.files['change.diff']).toMatch(/^diff --git a\/names-the-greeting\.ts b\/names-the-greeting\.ts\n/);
+                expect(single.files['request.md']).toBe('(none: there is no request, so score the change against the rules alone)\n');
+                expect(single.files['reply.md']).toBe('(none: there is no reply)\n');
+
+                const directory = sessionOf(ofExamples(judge.given), 'src/farewell.ts');
+                expect(directory).toMatchObject({ before: [ 'src/greetings.ts' ], after: [ 'src/farewell.ts', 'src/greetings.ts' ] });
+                expect(directory.files['change.diff']).toMatch(/^diff --git a\/src\/farewell\.ts b\/src\/farewell\.ts\nnew file mode 100644\n/);
+                expect(directory.files['request.md']).toBe('Add a farewell.\n');
+                expect(directory.files['reply.md']).toBe('(none: there is no reply)\n');
+            });
+
+            it("reports how many of each rule's examples the judge got right, and each example's verdicts, in calibration.json and calibration.md", async () => {
+                const report = await withSpecs(specsJudge().spawn).run([ round ]);
+
+                const examplesOf = (item: string) => JSON.parse(JSON.stringify(report.items.find(each => each.item === item)!.examples));
+                expect(examplesOf('structure')).toEqual({ 'pass': { count: 1, of: 1 }, 'fail': { count: 1, of: 1 }, 'n/a': { count: 0, of: 0 } });
+                expect(examplesOf('descriptive-names')).toEqual({ 'pass': { count: 1, of: 1 }, 'fail': { count: 0, of: 1 }, 'n/a': { count: 0, of: 1 } });
+
+                const files = new CalibrationFiles(join(root, 'out'), nodeFilesystem());
+                const json = JSON.parse(readFileSync(files.json, 'utf8'));
+                expect(json.examples.map((each: { example: string, right: boolean }) => `${ each.example } ${ each.right }`)).toEqual([
+                    'rules/structure/pass/keeps-greetings-together.ts true',
+                    'rules/structure/fail/scatters-greetings true',
+                    'rules/descriptive-names/pass/names-the-greeting.ts true',
+                    'rules/descriptive-names/fail/one-letter-names false',
+                    'rules/descriptive-names/n-a/names-nothing.ts false',
+                ]);
+                const markdown = readFileSync(files.markdown, 'utf8');
+                expect(markdown).toContain('It covers every rule of the specs directory.');
+                expect(markdown).toContain('- **rules/descriptive-names/fail/one-letter-names** (wrong): it should fail, and the judge says pass');
+            });
+
+            it('keeps the sessions of the examples under a key of their own, and resumes them as it does the runs\'', async () => {
+                await withSpecs(specsJudge().spawn).run([ round ]);
+
+                const files = new CalibrationFiles(join(root, 'out'), nodeFilesystem());
+                expect(existsSync(join(files.sessions.output({ round: 'examples', run: 'descriptive-names/fail/one-letter-names', repeat: 2 }), 'verdicts.json'))).toBe(true);
+
+                const again = specsJudge();
+                await withSpecs(again.spawn).run([ round ]);
+                expect(again.given).toHaveLength(0);
+
+                write(join(specs, 'rules', 'descriptive-names', 'fail', 'one-letter-names', 'reply.md'), 'I added `g`.\n');
+                const changed = specsJudge();
+                await withSpecs(changed.spawn).run([ round ]);
+                expect(changed.given.map(session => session.files['reply.md'])).toEqual([ 'I added `g`.\n', 'I added `g`.\n' ]);
+            });
+
+            it("judges and reports only the specs' rules --rules names, and refuses one the specs don't have", async () => {
+                const judge = specsJudge();
+
+                const report = await withSpecs(judge.spawn, [ 'descriptive-names' ]).run([ round ]);
+
+                // the reviewer scored no run on descriptive-names, so only its examples are judged
+                expect(judge.given.map(session => session.rules.join())).toEqual(Array.from({ length: 6 }, () => 'descriptive-names'));
+                expect(report.items.map(item => item.item)).toEqual([ 'descriptive-names' ]);
+                expect(report.rules).toEqual({ all: false, judged: [ 'descriptive-names' ] });
+                expect(() => withSpecs(judge.spawn, [ 'timeout' ]))
+                    .toThrow("--rules names timeout, which isn't a rule of the specs directory: structure, const-over-let, descriptive-names, strict-equality");
+            });
+
+            it('refuses specs with problems, listing every one, before it judges anything', () => {
+                rmSync(join(specs, 'rules', 'descriptive-names', 'README.md'));
+
+                expect(() => withSpecs(specsJudge().spawn)).toThrow(`${ specs } has 1 problem:\n  rules/descriptive-names/README.md is missing`);
+            });
         });
     });
 });

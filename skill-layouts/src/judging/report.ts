@@ -1,5 +1,6 @@
 import type { BallotResult } from './ballot.ts';
 import { Comparison, type Difference } from './comparison.ts';
+import type { JudgedExample } from './examples.ts';
 import type { JudgeSession } from './judge.ts';
 import type { CalibrationProtocol, CalibrationStatus } from './protocol.ts';
 import type { JudgeIdentity } from './session-store.ts';
@@ -23,6 +24,8 @@ export interface ItemCalibration {
     confusion: Record<Difference, number>;
     /** Of the runs with two sessions' verdicts or more, how many had every session agree */
     unanimous: Share;
+    /** Of the rule's examples of each verdict, how many the judge's majority got right; only when the rules are a specs directory's */
+    examples?: Record<VerdictName, Share>;
     status: CalibrationStatus;
     why: string;
 }
@@ -78,15 +81,16 @@ export class CalibrationReport {
 
     /**
      * The report of `comparisons`, with an item for every item of `items` they have, in that order, each decided by
-     * `protocol`.
+     * `protocol`. With `examples`, as a calibration on a specs directory's rules has, an item has its examples too, and
+     * one with examples, but no comparisons, is reported as well.
      */
     static of(
         comparisons: readonly Comparison[],
-        { items, rules = { all: true, judged: items }, protocol, judge, sessions, withoutProject }: { items: readonly string[], rules?: RulesJudged, protocol: CalibrationProtocol, judge: JudgeIdentity, sessions: SessionsSummary, withoutProject: readonly RunWithoutProject[] },
+        { items, rules = { all: true, judged: items }, protocol, judge, sessions, withoutProject, examples }: { items: readonly string[], rules?: RulesJudged, protocol: CalibrationProtocol, judge: JudgeIdentity, sessions: SessionsSummary, withoutProject: readonly RunWithoutProject[], examples?: readonly JudgedExample[] },
     ): CalibrationReport {
         const ofItems = items
-            .map(item => comparisons.filter(comparison => comparison.item === item))
-            .filter(ofItem => ofItem.length > 0)
+            .map(item => ({ item, comparisons: comparisons.filter(comparison => comparison.item === item), examples: examples?.filter(example => example.rule === item) }))
+            .filter(ofItem => ofItem.comparisons.length > 0 || (ofItem.examples?.length ?? 0) > 0)
             .map(ofItem => CalibrationReport.itemOf(ofItem, protocol));
         const rounds = [ ...new Set(comparisons.map(comparison => comparison.round)) ].map(round => {
             const ofRound = comparisons.filter(comparison => comparison.round === round);
@@ -101,7 +105,9 @@ export class CalibrationReport {
             heldOut: comparison.heldOut,
             reasons: comparison.ballot.reasons(),
         }));
-        return new CalibrationReport(judge, rules, ofItems, rounds, disagreements, sessions, withoutProject);
+        // listed in the order of the items, so each rule's examples are together
+        const listed = examples && ofItems.flatMap(({ item }) => examples.filter(example => example.rule === item));
+        return new CalibrationReport(judge, rules, ofItems, rounds, disagreements, sessions, withoutProject, listed);
     }
 
     /** Of the comparisons the judge voted in, those it agrees with the reviewer on */
@@ -109,15 +115,22 @@ export class CalibrationReport {
         return Share.counting(comparisons.filter(comparison => comparison.isJudged()), comparison => comparison.agrees());
     }
 
-    private static itemOf(comparisons: readonly Comparison[], protocol: CalibrationProtocol): ItemCalibration {
+    /** Of `examples`, how many of each verdict the judge's majority got right */
+    private static examplesRight(examples: readonly JudgedExample[]): Record<VerdictName, Share> {
+        return Object.fromEntries(Verdict.all.map(verdict => [ verdict.name, Share.counting(examples.filter(example => example.expected === verdict), example => example.isRight()) ])) as Record<VerdictName, Share>;
+    }
+
+    private static itemOf({ item, comparisons, examples }: { item: string, comparisons: readonly Comparison[], examples: readonly JudgedExample[] | undefined }, protocol: CalibrationProtocol): ItemCalibration {
         const fails = comparisons.filter(comparison => comparison.isReviewersFail());
+        const right = examples && { examples: CalibrationReport.examplesRight(examples) };
         const evidence = {
             heldOut: CalibrationReport.agreementOf(comparisons.filter(comparison => comparison.heldOut)),
             heldOutFailsCaught: Share.counting(fails.filter(comparison => comparison.heldOut), comparison => comparison.judgeFails()),
             heldOutPassesKept: Share.counting(comparisons.filter(comparison => comparison.heldOut && comparison.isReviewersPass()), comparison => comparison.judgePasses()),
+            ...right,
         };
         return {
-            item: comparisons[0].item,
+            item,
             reviewer: Object.fromEntries(Verdict.all.map(verdict => [ verdict.name, comparisons.filter(comparison => comparison.reviewer === verdict).length ])) as Record<VerdictName, number>,
             agreement: CalibrationReport.agreementOf(comparisons),
             heldOut: evidence.heldOut,
@@ -126,6 +139,7 @@ export class CalibrationReport {
             heldOutPassesKept: evidence.heldOutPassesKept,
             confusion: Object.fromEntries(Comparison.differences.map(({ name }) => [ name, comparisons.filter(comparison => comparison.difference() === name).length ])) as Record<Difference, number>,
             unanimous: Share.counting(comparisons.filter(comparison => comparison.ballot.canBeUnanimous()), comparison => comparison.ballot.isUnanimous()),
+            ...right,
             ...protocol.decide(evidence),
         };
     }
@@ -139,6 +153,8 @@ export class CalibrationReport {
     readonly sessions: SessionsSummary;
     /** The runs whose project couldn't be rebuilt, which the judge scored from their diff alone, and why */
     readonly withoutProject: readonly RunWithoutProject[];
+    /** The examples of the rules the judge scores, each with the judge's ballot; only when the rules are a specs directory's */
+    readonly examples: readonly JudgedExample[] | undefined;
 
     private constructor(
         judge: JudgeIdentity,
@@ -148,6 +164,7 @@ export class CalibrationReport {
         disagreements: readonly Disagreement[],
         sessions: SessionsSummary,
         withoutProject: readonly RunWithoutProject[],
+        examples: readonly JudgedExample[] | undefined,
     ) {
         this.judge = judge;
         this.rules = rules;
@@ -156,5 +173,11 @@ export class CalibrationReport {
         this.disagreements = disagreements;
         this.sessions = sessions;
         this.withoutProject = withoutProject;
+        this.examples = examples;
+    }
+
+    /** Whether it judged a specs directory's rules, with their examples, rather than the checklist's */
+    hasExamples(): boolean {
+        return this.examples !== undefined;
     }
 }
