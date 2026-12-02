@@ -225,6 +225,11 @@ describe('a specs directory', () => {
             }), [
                 'projects/greeter/project.json: replacements[0].text is empty, which would match everywhere',
             ] ],
+            [ "the template commit isn't a SHA", () => editJson('projects/greeter/project.json', json => {
+                (json.template as Record<string, unknown>).commit = '--output=/tmp/x';
+            }), [
+                'projects/greeter/project.json: template.commit is "--output=/tmp/x", not a commit SHA, as hexadecimal',
+            ] ],
             [ 'a case or a project has a symbolic link in it', () => {
                 symlinkSync('/etc', path('cases/greet-a-visitor/expected/secrets'));
                 symlinkSync('../../../outside', path('projects/greeter/fixture/escape'));

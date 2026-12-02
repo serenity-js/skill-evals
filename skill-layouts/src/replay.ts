@@ -21,6 +21,7 @@ import { Results } from './results.ts';
 import type { Agent, PlannedRun } from './review.ts';
 import { Change } from './rules.ts';
 import type { Project, Specs } from './specs.ts';
+import { isSafeName } from './working-copy-paths.ts';
 
 /** The hashes of a directory's files, by their paths in it, with `/` between directories, leaving out .git */
 export function fileHashesIn(directory: string): ReadonlyMap<string, string> {
@@ -468,7 +469,14 @@ export class Replay {
         if (! commit) {
             throw new Error(`${ name }'s conditions.json doesn't record the template's commit, which the runs started from`);
         }
-        const runs = results.plan().filter(run => results.hasResult(run.id)).map(run => this.replayRun(name, results, run, commit));
+        const planned = results.plan();
+        // a run's id names the directory it's rebuilt and deleted in, so a crafted mapping.json can't carry a path
+        // that escapes <work>, as `..` or an absolute path would, into a recursive delete
+        const unsafe = planned.find(run => ! isSafeName(run.id));
+        if (unsafe) {
+            throw new Error(`${ name }'s mapping.json has a run whose id isn't a safe name: ${ JSON.stringify(unsafe.id) }`);
+        }
+        const runs = planned.filter(run => results.hasResult(run.id)).map(run => this.replayRun(name, results, run, commit));
         log(`${ name }: ${ plural(runs.length, 'run') } replayed, ${ runs.filter(run => ! run.agrees()).length } with differences, ${ runs.filter(run => ! run.isComparable()).length } whose verdicts can't be compared`);
         return runs;
     }

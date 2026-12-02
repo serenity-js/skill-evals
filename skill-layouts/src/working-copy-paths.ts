@@ -28,6 +28,15 @@ export function isVariableName(name: string): boolean {
     return VARIABLE_NAME.test(name);
 }
 
+/**
+ * Whether `name` is safe to use as a single path segment: not empty, not `.` or `..`, and with no path separator or
+ * NUL, so joining it onto a directory can't escape it. The harness names scratch directories after a recorded run's
+ * id, which is untrusted, so it checks the id before deleting or building anything there.
+ */
+export function isSafeName(name: string): boolean {
+    return name !== '' && name !== '.' && name !== '..' && ! /[/\\\0]/.test(name);
+}
+
 /** A path the harness won't write or delete, since it leads outside the working copy it's in */
 export class RefusedPath extends Error {}
 

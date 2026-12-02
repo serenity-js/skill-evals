@@ -287,6 +287,13 @@ describe('the migration check', () => {
             expect(report.runs.map(each => each.id)).toEqual([ 'aaaa0002' ]);
             expect(existsSync(join(work, 'replay', 'runs', 'focus', 'aaaa0002'))).toBe(false);
         });
+
+        it("refuses a run whose id isn't a safe name, before it builds or deletes a scratch directory for it", () => {
+            writeFileSync(join(round, 'mapping.json'), JSON.stringify([ { id: '../../escape', agent: 'kiro', layout: 'b', request: request.id, repeat: 1 } ]));
+
+            expect(() => replayWith().run([ round ])).toThrow("focus's mapping.json has a run whose id isn't a safe name: \"../../escape\"");
+            expect(existsSync(join(work, 'replay', 'runs', 'focus'))).toBe(false);
+        });
     });
 
     describe("compares each run's skill reads with its stream's, parsed again", () => {

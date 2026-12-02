@@ -58,8 +58,10 @@ const CASE = onlyFields({
     apis: listOf(oneOf(APIS)),
 });
 
+const aCommit = expecting('a commit SHA, as hexadecimal', value => typeof value === 'string' && /^[0-9a-f]{7,64}$/.test(value));
+
 const PROJECT = onlyFields(
-    { template: onlyFields({ repository: aString, commit: aString }) },
+    { template: onlyFields({ repository: aString, commit: aCommit }) },
     {
         replacements: listOf(onlyFields({ file: aString, text: aString, with: aString })),
         directories: entriesOf(aString),
