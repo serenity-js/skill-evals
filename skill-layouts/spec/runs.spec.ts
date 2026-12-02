@@ -10,7 +10,7 @@ import { versionOf } from '../src/agents/index.ts';
 import { spawnWithTimeout } from '../src/child-processes.ts';
 import { parseArguments } from '../src/cli.ts';
 import { LAYOUTS } from '../src/layouts.ts';
-import { agentCommand, agentEnvironment, agentsToRun, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, runsFor, testEnvironment } from '../src/runs.ts';
+import { agentCommand, agentEnvironment, agentsToRun, checksProcessOf, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, runsFor, testEnvironment } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
 import { RUNS_PER_LAYOUT_FOR_A_DECISION } from '../src/summary.ts';
 
@@ -396,6 +396,24 @@ describe('agentEnvironment', () => {
 
     it("gives them the directories a specs directory's project names instead, each in the run's directory", () => {
         expect(testEnvironment(env, directory, { VISITORS_DIR: 'visitors' })).toEqual({ ...basics, ...local, VISITORS_DIR: join(directory, 'visitors') });
+    });
+
+    it('refuses a directory named as a variable the checks or their sandbox rely on, rather than let it replace one', () => {
+        for (const variable of [ 'HOME', 'PATH', 'TMPDIR', 'npm_config_cache', 'npm_config_prefix', 'LC_ALL', 'NO_PROXY', 'no_proxy', 'USER', 'SHELL' ]) {
+            expect(() => testEnvironment(env, directory, { [variable]: 'home' }), variable)
+                .toThrow(`a project's directories can't be named ${ variable }, which the harness's checks and their sandbox rely on`);
+        }
+    });
+
+    it("protects the host's home in the checks' sandbox, and lets them read the npm cache in it, whatever their environment holds", () => {
+        const host = { ...env, HOME: '/Users/someone', TMPDIR: '/var/host-tmp', npm_config_cache: '/elsewhere/.npm' };
+
+        const { environment, paths } = checksProcessOf(host, directory, { VISITORS_DIR: 'visitors' });
+
+        expect(environment).toEqual(testEnvironment(host, directory, { VISITORS_DIR: 'visitors' }));
+        expect(paths).toEqual(sandboxPathsOf({ HOME: '/Users/someone', TMPDIR: '/var/host-tmp' }, directory));
+        expect(paths.home).toBe('/Users/someone');
+        expect(paths.readable[0]).toBe('/Users/someone/.npm');
     });
 
     it("leaves out what the user's environment doesn't have", () => {

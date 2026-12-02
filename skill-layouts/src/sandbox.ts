@@ -30,8 +30,11 @@ export interface ChecksSandbox {
 // Seatbelt matches real paths, e.g. /private/var rather than /var, so the paths that exist are resolved
 const realPathOf = (path: string) => existsSync(path) ? realpathSync(path) : resolve(path);
 
+/** The variables sandboxPathsOf reads the paths of the checks' sandbox from */
+export const SANDBOX_VARIABLES = [ 'HOME', 'TMPDIR', 'npm_config_cache' ] as const;
+
 /**
- * The paths of the checks in `directory`, with the environment they run with: npm's cache is npm_config_cache, or
+ * The paths of the checks in `directory`, with the host's environment, never the checks' own: npm's cache is npm_config_cache, or
  * ~/.npm, and Node.js is installed in the prefix of `execPath`, which may be in HOME, as with nvm.
  */
 export function sandboxPathsOf(env: NodeJS.ProcessEnv, directory: string, execPath: string = process.execPath): SandboxPaths {
