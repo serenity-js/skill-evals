@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,6 +16,7 @@ import type { PlannedRun } from '../src/review.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
 import { pointAtLocalApi } from '../src/runs.ts';
 import { Specs } from '../src/specs.ts';
+import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
 
@@ -49,7 +50,7 @@ describe('the migration check', () => {
 
     const filesystem = nodeFilesystem();
     const specs = () => Specs.read(specsDirectory, gitDirectoryDiff(run));
-    const startingProjects = () => new StartingProjects({ commands: { run, runBuffer }, template, commit, fixtures, cases: new CaseProjects(filesystem), pointAtLocalApi, filesystem });
+    const startingProjects = () => new StartingProjects({ commands: { run, runBuffer }, template, commit, fixtures, cases: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }), pointAtLocalApi, filesystem });
     // a run without a diff.patch or a stream.jsonl is given them as null
     const writeRun = (id: string, { checks = [], skillReads = [], diff = 'a diff', stream = 'a stream' }: { checks?: Check[], skillReads?: string[], diff?: string | null, stream?: string | null } = {}) => {
         const directory = join(round, 'runs', id);
@@ -72,6 +73,7 @@ describe('the migration check', () => {
         fileHashes: fileHashesIn,
         workingCopy: () => ({ files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } }),
         conventions: () => [],
+        patternItems: [ { id: 'strict-equality', judge: false }, { id: 'const-over-let', judge: false }, { id: 'descriptive-names', judge: true } ],
         skillReadsOf: () => [],
         today: { directories: { VISITORS_DIR: 'visitors' }, ignored: [ 'reports/', 'visitors/' ] },
         port: 4170,
@@ -173,6 +175,35 @@ describe('the migration check', () => {
             const report = replayWith({ requests: new Map([ [ '1-other', { ...request, id: '1-other' } ] ]) }).run([]);
 
             expect(report.unmatched).toEqual([ 'request 1-other has no case', 'case greet-a-visitor has no request' ]);
+            expect(report.passes()).toBe(false);
+        });
+    });
+
+    describe('requires the specs to cover the pattern items', () => {
+
+        it('passes when every pattern item is a pattern rule, and the judge-scored ones are judge rules', () => {
+            expect(replayWith().run([]).coverage).toEqual([]);
+        });
+
+        it('fails, naming a pattern item the specs have no rule for', () => {
+            const report = replayWith({ patternItems: [ { id: 'awaiting', judge: false } ] }).run([]);
+
+            expect(report.coverage).toEqual([ "awaiting is scored by conventions.ts's patterns, but the specs have no rule for it" ]);
+            expect(report.passes()).toBe(false);
+            expect(report.toMarkdown()).toContain("- awaiting is scored by conventions.ts's patterns, but the specs have no rule for it");
+        });
+
+        it('fails, naming a pattern item the specs turned into a judge rule', () => {
+            const report = replayWith({ patternItems: [ { id: 'descriptive-names', judge: false } ] }).run([]);
+
+            expect(report.coverage).toEqual([ "descriptive-names is scored by conventions.ts's patterns, but the specs make it a judge rule, so its verdicts aren't compared" ]);
+            expect(report.passes()).toBe(false);
+        });
+
+        it('fails when a rule the judge is meant to score is a pattern rule in the specs', () => {
+            const report = replayWith({ patternItems: [ { id: 'strict-equality', judge: true } ] }).run([]);
+
+            expect(report.coverage).toEqual([ "strict-equality is a pattern rule in the specs, but the migration scores it with the judge, so there's no pattern verdict to compare" ]);
             expect(report.passes()).toBe(false);
         });
     });
@@ -347,6 +378,46 @@ describe('--replay', () => {
         }
         finally {
             rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('fileHashesIn', () => {
+
+    let root: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-hashes-'));
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it("includes symbolic links by their target, so two trees that differ only in a link's target differ", () => {
+        writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
+        symlinkSync('../one', join(root, 'link'));
+        const one = fileHashesIn(root);
+
+        rmSync(join(root, 'link'));
+        symlinkSync('../another', join(root, 'link'));
+        const other = fileHashesIn(root);
+
+        expect(one.get('link')).toBe('link:../one');
+        expect(other.get('link')).toBe('link:../another');
+        expect(one.get('a.ts')).toBe(other.get('a.ts'));
+    });
+
+    it("doesn't follow a linked directory, so it can't read or loop outside the tree", () => {
+        const outside = mkdtempSync(join(tmpdir(), 'skill-layouts-outside-'));
+        try {
+            writeFileSync(join(outside, 'secret.ts'), 'secret\n');
+            symlinkSync(outside, join(root, 'escape'));
+
+            const hashes = fileHashesIn(root);
+
+            expect([ ...hashes.keys() ]).toEqual([ 'escape' ]);
+            expect(hashes.get('escape')).toBe(`link:${ outside }`);
+        }
+        finally {
+            rmSync(outside, { recursive: true, force: true });
         }
     });
 });

@@ -813,6 +813,13 @@ export function validateSpecs(directory: string, logged: (message: string) => vo
 }
 
 /**
+ * Two of conventions.ts's pattern items can't be written as single ast-grep rules, since they need data flow across
+ * files, so the specs score them with the judge rather than with a pattern. The migration compares the other pattern
+ * items against the specs' pattern rules, and checks these two are present as judge rules, not dropped.
+ */
+const PATTERN_ITEMS_THE_JUDGE_SCORES = [ 'answerable-parameters', 'consistent-actor-names' ];
+
+/**
  * The migration check: compares each case's starting project with its request's, each recorded run's pattern verdicts
  * from conventions.ts with the specs' pattern rules', and each run's skill reads with its stream's, parsed again. It
  * writes <out>/replay/replay.md and replay.json, and fails when anything it could compare differs.
@@ -829,13 +836,14 @@ export function replayRounds(args: Pick<Arguments, 'rounds' | 'specs' | 'templat
     const replay = new Replay({
         specs,
         requests: requestsOf(),
-        startingProjects: new StartingProjects({ commands, template: args.template, commit: config.template.commit, fixtures: join(evalRoot, 'fixtures'), cases: new CaseProjects(filesystem), pointAtLocalApi, filesystem }),
+        startingProjects: new StartingProjects({ commands, template: args.template, commit: config.template.commit, fixtures: join(evalRoot, 'fixtures'), cases: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }), pointAtLocalApi, filesystem }),
         fileHashes: fileHashesIn,
         workingCopy: (directory, { commit, fixture }, diff) => {
             rebuildWorkingCopy(directory, { template: args.template, commit, fixture }, diff);
             return { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) };
         },
         conventions: checkConventions,
+        patternItems: CHECKLIST.filter(item => item.scoredBy === 'patterns').map(item => ({ id: item.id, judge: PATTERN_ITEMS_THE_JUDGE_SCORES.includes(item.id) })),
         skillReadsOf: (agent, stream, timedOut) => adapterOf(agent).parseStream(stream, { timedOut, skills: harnessSkillDirectories() }).skillReads.map(read => read.file),
         today: { directories: { JOBS_DIR: JOBS_DIRECTORY, RESULTS_DIR: RESULTS_DIRECTORY }, ignored: PROJECT_EXCLUSIONS },
         port: config.apiServer.port,

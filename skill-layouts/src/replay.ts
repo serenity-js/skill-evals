@@ -6,7 +6,7 @@
 // recorded. It knows nothing of any specs directory: a case's name is its request's ID, and a rule's name is its
 // checklist item's ID. It's temporary: it goes once the runs read a specs directory.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
@@ -24,13 +24,28 @@ import type { Project, Specs } from './specs.ts';
 
 /** The hashes of a directory's files, by their paths in it, with `/` between directories, leaving out .git */
 export function fileHashesIn(directory: string): ReadonlyMap<string, string> {
-    return new Map(readdirSync(directory, { recursive: true, withFileTypes: true })
-        .filter(entry => entry.isFile())
-        .map(entry => join(entry.parentPath, entry.name))
-        .map(file => relative(directory, file).split(sep).join('/'))
-        .filter(path => ! path.split('/').includes('.git'))
-        .sort()
-        .map(path => [ path, createHash('sha256').update(readFileSync(join(directory, path))).digest('hex') ]));
+    const hashes = new Map<string, string>();
+    const walk = (location: string): void => {
+        for (const entry of readdirSync(location, { withFileTypes: true })) {
+            if (entry.name === '.git') {
+                continue;
+            }
+            const path = join(location, entry.name);
+            const relative_ = relative(directory, path).split(sep).join('/');
+            // a link is hashed by its target, not followed, so two trees that differ only in a link's target differ here
+            if (entry.isSymbolicLink()) {
+                hashes.set(relative_, `link:${ readlinkSync(path) }`);
+            }
+            else if (entry.isDirectory()) {
+                walk(path);
+            }
+            else if (entry.isFile()) {
+                hashes.set(relative_, createHash('sha256').update(readFileSync(path)).digest('hex'));
+            }
+        }
+    };
+    walk(directory);
+    return new Map([ ...hashes ].sort(([ one ], [ other ]) => one.localeCompare(other)));
 }
 
 /** The starting projects of the requests, as the harness builds them today, and of the specs' cases. */
@@ -78,7 +93,7 @@ export class StartingProjects {
     /** The case's project, in `directory`, as the specs describe it: the template at the project's commit, its fixture/, and its replacements */
     ofCase(directory: string, project: Project, urls: ApiServerUrls): void {
         this.extract(directory, project.definition.template.commit);
-        this.cases.layOver(directory, project, urls);
+        this.cases.layOver(this.cases.at(directory), project, urls);
     }
 
     private extract(directory: string, commit: string): void {
@@ -219,24 +234,27 @@ const plural = (count: number, noun: string) => `${ count } ${ noun }${ count ==
 /** What the migration check found: the starting projects, then every run of every round. */
 export class ReplayReport {
 
-    static of(projects: readonly ProjectComparison[], runs: readonly RunReplay[], unmatched: readonly string[]): ReplayReport {
-        return new ReplayReport(projects, runs, unmatched);
+    static of(projects: readonly ProjectComparison[], runs: readonly RunReplay[], unmatched: readonly string[], coverage: readonly string[] = []): ReplayReport {
+        return new ReplayReport(projects, runs, unmatched, coverage);
     }
 
     readonly projects: readonly ProjectComparison[];
     readonly runs: readonly RunReplay[];
     /** The requests without a case, and the cases without a request */
     readonly unmatched: readonly string[];
+    /** The pattern-scored checklist items the specs don't cover with a pattern rule, so their verdicts aren't compared */
+    readonly coverage: readonly string[];
 
-    private constructor(projects: readonly ProjectComparison[], runs: readonly RunReplay[], unmatched: readonly string[]) {
+    private constructor(projects: readonly ProjectComparison[], runs: readonly RunReplay[], unmatched: readonly string[], coverage: readonly string[]) {
         this.projects = projects;
         this.runs = runs;
         this.unmatched = unmatched;
+        this.coverage = coverage;
     }
 
-    /** It passes when every case has its request, every starting project matches, and every run agrees on what it could compare */
+    /** It passes when the pattern items are covered, every case has its request, every starting project matches, and every run agrees on what it could compare */
     passes(): boolean {
-        return this.unmatched.length === 0 && this.projects.every(project => project.isSame()) && this.runs.every(run => run.agrees());
+        return this.coverage.length === 0 && this.unmatched.length === 0 && this.projects.every(project => project.isSame()) && this.runs.every(run => run.agrees());
     }
 
     get rounds(): readonly string[] {
@@ -255,11 +273,12 @@ export class ReplayReport {
             `, ${ this.runs.filter(run => run.skillReadsMatch() === true).length } of ${ this.runs.filter(run => run.skillReads).length } streams read the same skill files`,
             incomparable > 0 ? `; ${ plural(incomparable, 'run') }' verdicts can't be compared` : '',
             this.unmatched.length > 0 ? `; ${ plural(this.unmatched.length, 'case or request') } without the other` : '',
+            this.coverage.length > 0 ? `; ${ plural(this.coverage.length, 'pattern item') } the specs don't cover` : '',
         ].join('');
     }
 
     toJSON(): object {
-        return { passes: this.passes(), unmatched: this.unmatched, projects: this.projects, runs: this.runs };
+        return { passes: this.passes(), coverage: this.coverage, unmatched: this.unmatched, projects: this.projects, runs: this.runs };
     }
 
     toMarkdown(): string {
@@ -272,6 +291,10 @@ export class ReplayReport {
             '# The migration check',
             '',
             `It ${ this.summary() }.`,
+            '',
+            '## Pattern rules',
+            '',
+            ...listed(this.coverage),
             '',
             '## Starting projects',
             '',
@@ -336,6 +359,12 @@ export interface ReplayDependencies {
     workingCopy: (directory: string, project: { commit: string, fixture: string | undefined }, diff: string) => WorkingCopy;
     /** conventions.ts's verdicts */
     conventions: (files: ChangedFile[], project: ProjectFiles) => Check[];
+    /**
+     * The checklist items conventions.ts scores with patterns, and whether the specs are expected to score each with
+     * the judge instead. The migration compares the pattern ones against the specs' pattern rules, and fails when one
+     * has no pattern rule in the specs, or is dropped, so a lost check can't pass unnoticed.
+     */
+    patternItems: ReadonlyArray<{ id: string, judge: boolean }>;
     /** The skill files a stream reads, as `<skill>/<file>` */
     skillReadsOf: (agent: Agent, stream: string, timedOut: boolean) => readonly string[];
     /** The directories the projects' code uses today, and the paths left out of a run's diff for being the project's, rather than the harness's */
@@ -359,13 +388,33 @@ export class Replay {
 
     run(roundDirectories: readonly string[]): ReplayReport {
         const { specs, requests } = this.dependencies;
+        const coverage = this.patternCoverageProblems();
         const unmatched = [
             ...[ ...requests.keys() ].filter(id => ! specs.cases.has(id)).map(id => `request ${ id } has no case`),
             ...[ ...specs.cases.keys() ].filter(name => ! requests.has(name)).map(name => `case ${ name } has no request`),
         ];
         const projects = [ ...specs.cases.values() ].filter(found => requests.has(found.name)).map(found => this.compareProjects(found.name, specs.projects.get(found.definition.project)!));
         const runs = roundDirectories.flatMap(directory => this.replayRound(directory));
-        return ReplayReport.of(projects, runs, unmatched);
+        return ReplayReport.of(projects, runs, unmatched, coverage);
+    }
+
+    /**
+     * The pattern-scored checklist items the specs don't cover as the migration expects, so a check could be lost
+     * unnoticed: a pattern item with no rule in the specs, or one the specs make a judge rule when it should stay a
+     * pattern, or one the specs make a pattern when the migration scores it with the judge.
+     */
+    private patternCoverageProblems(): string[] {
+        const { specs, patternItems } = this.dependencies;
+        return patternItems.flatMap(({ id, judge }) => {
+            const rule = specs.rules.get(id);
+            if (! rule) {
+                return [ `${ id } is scored by conventions.ts's patterns, but the specs have no rule for it` ];
+            }
+            if (judge) {
+                return rule.patterns ? [ `${ id } is a pattern rule in the specs, but the migration scores it with the judge, so there's no pattern verdict to compare` ] : [];
+            }
+            return rule.patterns ? [] : [ `${ id } is scored by conventions.ts's patterns, but the specs make it a judge rule, so its verdicts aren't compared` ];
+        });
     }
 
     private compareProjects(name: string, project: Project): ProjectComparison {

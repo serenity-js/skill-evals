@@ -495,10 +495,16 @@ A case's name is its request's ID, and a rule's name is its checklist item's ID.
 - **Starting projects, case by case.** It builds each case's project twice, as the harness starts a run today, from
   the template at `config.json`'s commit, the request's fixture and the test script pointed at the local API server,
   and from the specs, from the template at `project.json`'s commit, the project's `fixture/` and its `replacements`.
-  Both get the local API server on `config.json`'s port. It compares the two, file by file and byte for byte. The
+  Both get the local API server on `config.json`'s port. It compares the two, file by file and byte for byte, symbolic
+  links included, by their path and target, so two templates that differ only in a link are caught. The
   project's `directories` must be today's `JOBS_DIR` and `RESULTS_DIR`, and its `ignored` paths and directories
   must be the paths the harness leaves out of a run's diff for being the project's: `reports/`, `target/`, `jobs/` and
   `job-results/`. A request without a case, or a case without a request, is a difference too
+- **Pattern coverage.** Every checklist item `conventions.ts` scores with a pattern must be a pattern rule in the
+  specs, so a dropped item, or one quietly turned into a judge rule, can't take a check out of the comparison
+  unnoticed. The two items that can't be written as single ast-grep rules, `answerable-parameters` and
+  `consistent-actor-names`, must be judge rules in the specs instead. It fails, naming them, when the specs don't
+  match
 - **Pattern verdicts, run by run.** For each run of the rounds with a result, it rebuilds the run's working copy, as
   `--rescore-checks` does, and on that working copy, with the same added lines, compares the verdict
   `conventions.ts` gives each item with the verdict of the specs' pattern rule of the same name. An item
@@ -510,7 +516,8 @@ A case's name is its request's ID, and a rule's name is its checklist item's ID.
 - **Skill reads, run by run.** It parses each run's stream again, with the run's agent's adapter, and compares the
   skill files it reads with the `skillReads` its `result.json` recorded, as `<skill>/<file>`
 
-It passes when every case has its request and the same starting project, and every run gets the same verdicts on
+It passes when every pattern item is covered, every case has its request and the same starting project, and every run
+gets the same verdicts on
 what it could compare, and reads the same skill files. It writes `<out>/replay/replay.md`, with a table per round and
 every difference, and `replay.json`, and exits non-zero when it fails. The specs must pass `--validate` first.
 `--check-references --specs` checks the other half of the migration, the cases' references.
