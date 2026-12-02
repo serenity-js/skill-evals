@@ -47,7 +47,7 @@ export function renderCalibration(report: CalibrationReport, protocol: Calibrati
         ...(report.hasExamples() ? [ `Each example of a rule the judge scores is judged by ${ protocol.sessionsPerRun } sessions too, on that rule alone, and their majority is compared with the verdict its directory says.` ] : []),
         `An item is calibrated when the judge agrees with at least ${ protocol.agreement * 100 }% of at least ${ protocol.minHeldOut } held-out verdicts, among which the reviewer failed it at least ${ protocol.minFails } times and passed it at least ${ protocol.minPasses } times, and the judge fails at least ${ protocol.caught.words } of the runs the reviewer failed.`,
         `With fewer than ${ protocol.minFails } held-out fails, an item is calibrated against false alarms only; with fewer than ${ protocol.minPasses } held-out passes, against misses only.`,
-        ...(report.hasExamples() ? [ 'An item calibrated against false alarms only is calibrated when it has fail examples, and the judge gets every one of them right; an item calibrated against misses only, when it has pass examples, and the judge gets every one of them right.' ] : []),
+        ...(report.hasExamples() ? [ "An item short on held-out fails is calibrated when the judge gets every one of its fail examples right, and one short on held-out passes when it gets every one of its pass examples right; an item short on both needs both. An item with no examples of a verdict it's short on stays calibrated against false alarms, or misses, only." ] : []),
         '',
         '## Items',
         '',

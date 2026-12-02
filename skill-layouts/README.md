@@ -435,8 +435,9 @@ It was decided before the judge scored anything:
   held-out verdict, of the regression round, and failed it in 15. The reviewer failed `reuses-existing-helpers` in
   every one of the 28 runs of requests 6 and 11 it was scored on. Their verdicts don't count until the judge also gets
   the items' pass examples right. With `--specs`, such an item is calibrated when it has at least one `pass/` example,
-  and the judge's majority gives every one of them pass. Without `--specs`, there are no examples, and every decision
-  is as above
+  and the judge's majority gives every one of them pass. An item short on **both** its held-out fails and its held-out
+  passes needs both its `fail/` and its `pass/` examples all right, since neither dimension is shown by the held-out
+  verdicts. Without `--specs`, there are no examples, and every decision is as above
 - **An item with fewer than 10 held-out verdicts** isn't calibrated: the reviewer scored none of the pattern items but
   `answerable-parameters`
 - **The guide's sections on `timeout` and `reuses-existing-helpers` cite no run**, and their examples are made up, so

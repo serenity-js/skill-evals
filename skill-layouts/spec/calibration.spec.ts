@@ -667,7 +667,7 @@ describe('calibrating the judge', () => {
                 expect(markdown).toContain('| structure | 1 / 0 / 0 | 1 of 1 (100%) | 1 of 1 (100%) | 0 of 0 (n/a) | 0 of 0 (n/a) | 1 of 1 (100%) | 1 of 1 (100%) | 1 of 1 (100%) | 0 of 1 (0%) | 0 of 0 (n/a) | too few held-out verdicts');
                 expect(markdown).toContain('It covers every rule of the specs directory.');
                 expect(markdown).toContain('Each example of a rule the judge scores is judged by 3 sessions too, on that rule alone, and their majority is compared with the verdict its directory says.');
-                expect(markdown).toContain('An item calibrated against false alarms only is calibrated when it has fail examples, and the judge gets every one of them right; an item calibrated against misses only, when it has pass examples, and the judge gets every one of them right.');
+                expect(markdown).toContain("An item short on held-out fails is calibrated when the judge gets every one of its fail examples right, and one short on held-out passes when it gets every one of its pass examples right; an item short on both needs both. An item with no examples of a verdict it's short on stays calibrated against false alarms, or misses, only.");
                 expect(markdown).toContain([
                     '## The examples',
                     '',
@@ -683,11 +683,14 @@ describe('calibrating the judge', () => {
             });
 
             it.each([
-                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(0, 1), Share.of(2, 2)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3, and the judge gets every one of its 2 fail examples right' ],
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(0, 1), Share.of(2, 2)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and gets every one of its 2 fail examples right' ],
                 [ 'calibrated against false alarms only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(1, 2)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3' ],
                 [ 'calibrated against false alarms only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(0, 0)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3' ],
-                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(3, 3), Share.of(0, 1)) }, 'the reviewer passed it in 2 held-out verdicts, fewer than 3, and the judge gets every one of its 3 pass examples right' ],
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(3, 3), Share.of(0, 1)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and fails 18 of 18 (100%) of the held-out runs the reviewer failed, and gets every one of its 3 pass examples right' ],
                 [ 'calibrated against misses only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(2, 3), Share.of(1, 1)) }, 'the reviewer passed it in 2 held-out verdicts, fewer than 3' ],
+                // short on both held-out fails and held-out passes: all fail examples right isn't enough on its own; the pass examples must be right too
+                [ 'calibrated against misses only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(0, 1), Share.of(2, 2)) }, "the reviewer passed it in 2 held-out verdicts, fewer than 3, so the agreement can't show that the judge tells a pass" ],
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(1, 1), Share.of(2, 2)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and gets every one of its 2 fail examples right, and gets every one of its 1 pass example right' ],
                 [ 'not calibrated', { heldOut: Share.of(16, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(14, 18), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, 'agrees with 16 of 20 (80%) held-out verdicts, under 85%' ],
                 [ 'too few held-out verdicts', { heldOut: Share.of(9, 9), heldOutFailsCaught: Share.of(1, 1), heldOutPassesKept: Share.of(8, 8), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, '9 held-out verdicts, of the 10 it needs' ],
             ])('decides an item with examples is %s, as the protocol says', (status, evidence, why) => {
