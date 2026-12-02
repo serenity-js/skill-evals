@@ -472,8 +472,8 @@ focus round took 0.7 to 1.3 credits and 30 to 50 seconds each. A judge's session
 With `--specs`, the examples add three sessions each: a specs directory with 40 examples of the rules the judge scores
 adds 120 sessions. An example's session reads one rule and a project of a few files, rather than up to 27 rules and the
 template's whole project, so expect it to cost roughly a third to a half of a run's session, about 0.2 to 0.7 credits:
-25 to 85 credits for those 120. That's an estimate, until a calibration has reported what they used. `--rules` cuts
-both: only the examples of the rules it names are judged.
+24 to 84 credits for those 120. That's an estimate, until a calibration has reported what they used. `--rules`
+narrows the examples too: only those of the rules it names are judged.
 
 ## Specs directories
 
