@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@ast-grep/napi": "0.51.3",
-    "@eslint/markdown": "8.0.3",
+    "@eslint/markdown": "9.0.0",
     "@stylistic/eslint-plugin": "6.0.1",
     "@types/node": "24.19.2",
     "eslint": "10.15.0",
@@ -28,7 +28,7 @@
     "eslint-plugin-unicorn": "80.0.0",
     "eslint-plugin-unused-imports": "4.4.1",
     "mathjs": "15.3.0",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
