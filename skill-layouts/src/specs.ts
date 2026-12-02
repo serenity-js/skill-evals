@@ -6,9 +6,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { ApiServerUrls } from './api-server.ts';
 import { type Api, APIS } from './outcome.ts';
 import { aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
+import { fillInUrls } from './requests.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
 
 /** cases/<case>/case.json. The prompt is cases/<case>/prompt.md, and the reference solution is cases/<case>/expected/ */
@@ -146,18 +148,43 @@ export class Project {
         }
         const definition = readJson<ProjectDefinition>(file, `${ shown }/project.json`, PROJECT, problems);
         const fixture = join(directory, 'fixture');
-        return definition ? new Project(name, definition, isDirectory(fixture) ? fixture : undefined) : undefined;
+        return definition ? new Project(name, shown, definition, isDirectory(fixture) ? fixture : undefined) : undefined;
     }
 
     readonly name: string;
+    /** Its path in the specs directory, as problems name it */
+    readonly shown: string;
     readonly definition: ProjectDefinition;
     /** The directory copied over the template, when there is one */
     readonly fixture: string | undefined;
 
-    private constructor(name: string, definition: ProjectDefinition, fixture: string | undefined) {
+    private constructor(name: string, shown: string, definition: ProjectDefinition, fixture: string | undefined) {
         this.name = name;
+        this.shown = shown;
         this.definition = definition;
         this.fixture = fixture;
+    }
+
+    /** The files its replacements change, by their paths in the project, each once */
+    get replacedFiles(): string[] {
+        return [ ...new Set((this.definition.replacements ?? []).map(replacement => replacement.file)) ];
+    }
+
+    /**
+     * `content`, the file at `file` in the project, with the replacements of that file made, each wherever its text
+     * is, with the local API server's URLs filled in. It refuses a file without a replacement's text, which would leave
+     * the project as the template has it, such as calling a public API.
+     */
+    replaced(file: string, content: string, urls: ApiServerUrls): string {
+        return (this.definition.replacements ?? []).reduce((replaced, { file: path, text, with: replacement }, index) => {
+            if (path !== file) {
+                return replaced;
+            }
+            if (! replaced.includes(text)) {
+                throw new Error(`${ this.shown }/project.json: replacements[${ index }]'s text, ${ text }, isn't in ${ file }`);
+            }
+            return replaced.replaceAll(text, fillInUrls(replacement, urls));
+        }, content);
     }
 }
 

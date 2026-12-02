@@ -394,6 +394,10 @@ describe('agentEnvironment', () => {
         expect(testEnvironment(env, directory)).toEqual({ ...basics, ...local, ...results });
     });
 
+    it("gives them the directories a specs directory's project names instead, each in the run's directory", () => {
+        expect(testEnvironment(env, directory, { VISITORS_DIR: 'visitors' })).toEqual({ ...basics, ...local, VISITORS_DIR: join(directory, 'visitors') });
+    });
+
     it("leaves out what the user's environment doesn't have", () => {
         expect(agentEnvironment('kiro', homes, { PATH: '/bin', KIRO_API_KEY: 'k' }, directory)).toEqual({ PATH: '/bin', ...homes, ...local, ...results, KIRO_API_KEY: 'k' });
     });

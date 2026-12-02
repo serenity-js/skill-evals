@@ -164,9 +164,16 @@ export function environmentNames(env: Record<string, string>): string[] {
     return Object.keys(env).sort();
 }
 
-/** The environment of the harness's tsc and npm test in a run's directory: the basics, without any credentials. */
-export function testEnvironment(env: NodeJS.ProcessEnv, directory: string): Record<string, string> {
-    return { ...basicsOf(env), ...NO_PROXY, ...jobDirectoriesOf(directory) };
+/**
+ * The environment of the harness's tsc and npm test in a run's directory: the basics, without any credentials, and the
+ * directories the project's code reads and writes, by environment variable, each in the run's directory: JOBS_DIR and
+ * RESULTS_DIR, unless a specs directory's project names its own.
+ */
+export function testEnvironment(env: NodeJS.ProcessEnv, directory: string, directories?: Record<string, string>): Record<string, string> {
+    const projectDirectories = directories
+        ? Object.fromEntries(Object.entries(directories).map(([ variable, path ]) => [ variable, join(directory, path) ]))
+        : jobDirectoriesOf(directory);
+    return { ...basicsOf(env), ...NO_PROXY, ...projectDirectories };
 }
 
 /**
@@ -384,6 +391,8 @@ export interface CheckOptions {
     unsandboxed?: boolean;
     /** The sandbox-exec to run the checks under; another only in the specs, to stand in for its refusal */
     sandboxExec?: string;
+    /** The directories the project's code reads and writes, by environment variable; JOBS_DIR and RESULTS_DIR without them */
+    directories?: Record<string, string>;
 }
 
 /**
@@ -391,8 +400,8 @@ export interface CheckOptions {
  * Throws CommandDidNotStart when the command couldn't start: a spawn error, such as ENOENT or EACCES, or sandbox-exec's
  * refusal. A command its timeout stopped returns a failure, whose log says it timed out.
  */
-export function resultOf(command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, { env = process.env, unsandboxed = false, sandboxExec = SANDBOX_EXEC }: CheckOptions = {}): CommandResult {
-    const environment = testEnvironment(env, cwd);
+export function resultOf(command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, { env = process.env, unsandboxed = false, sandboxExec = SANDBOX_EXEC, directories }: CheckOptions = {}): CommandResult {
+    const environment = testEnvironment(env, cwd, directories);
     const isSandboxed = ! unsandboxed;
     const done = complete(command, args, {
         cwd, env: environment, timeoutMs: timeoutMinutes * 60_000, maxBuffer: 64 * 1024 * 1024,

@@ -266,6 +266,22 @@ prompts' placeholders, `{{frankfurter}}` and `{{mathjs}}`, which the check fills
 the evaluation does, under `sandbox-exec`, so it refuses to check anything inside another sandbox, or without
 `sandbox-exec`, unless it's given `--unsandboxed`.
 
+With `--specs <dir>`, it checks the references of a [specs directory](#specs-directories)'s cases instead, with the
+same checks:
+
+```bash
+pnpm run eval:skill-layouts -- --check-references --specs ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
+```
+
+Each case's reference is `cases/<case>/expected/`, and its project is the one its `case.json` names: the template at
+the commit its `project.json` pins, with layout None's packages installed, its `fixture/` copied over it, and its
+`replacements` made, with the local API server's URLs filled in. A replacement whose text isn't in its file fails the
+case, rather than leave the project calling a public API. `tsc` and `npm test` get the project's `directories`, each
+in the case's working copy, and the directories are emptied before each `npm test`. A case without a `// wrong:` marker
+is only checked to pass, as the control is. The specs must pass `--validate` first, and their projects must all start
+from the same template and commit, which `--template` is a clone of. Its logs go in `<out>/check-references/<case>/`,
+and its working copies in `<work>/references/<case>/`.
+
 `--pilot` runs the regression check of the skills' content: layouts None and B once each, with requests 5, 6, 9 and
 11, in both agents, 16 runs. Requests 5 and 9 start from typical projects, and 6 and 11 from the one with poor
 abstractions, so it shows whether a change to the skills still makes B's code better than None's. Run it after each
@@ -411,8 +427,8 @@ focus round took 0.7 to 1.3 credits and 30 to 50 seconds each. A judge's session
 ## Specs directories
 
 The requests, the fixtures and the conventions are to move out of the harness, into a specs directory it's given.
-`--validate` checks one. Nothing else reads a specs directory yet: the runs still read `requests.json`, `fixtures/`
-and `conventions.ts`.
+`--validate` checks one, and `--check-references --specs` checks its cases' references. Nothing else reads a specs
+directory yet: the runs still read `requests.json`, `fixtures/` and `conventions.ts`.
 
 ```bash
 pnpm run eval:skill-layouts -- --validate --specs ~/Projects/my-specs

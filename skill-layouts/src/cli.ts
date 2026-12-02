@@ -1,7 +1,7 @@
 // pnpm run eval:skill-layouts -- [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>]
 //                                  [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks]
 //                                  --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
-// pnpm run eval:skill-layouts -- --check-references --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
+// pnpm run eval:skill-layouts -- --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
 // pnpm run eval:skill-layouts -- --calibrate --rounds <dir>,<dir> --template <dir> --out <dir> [--work <dir>]
 // pnpm run eval:skill-layouts -- --validate --specs <dir>
 //
@@ -9,12 +9,13 @@
 // skills, installs them into copies of the Mocha template, runs Kiro and GitHub Copilot on each request, and scores the
 // runs. See the README next to this directory's src/.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { adapterOf, prepareAgentHomes, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
+import { CaseProjects, type CaseReferenceCheck, CaseReferenceChecks } from './case-references.ts';
 import { run, runBuffer, spawnWithTimeout } from './child-processes.ts';
 import { compareResults } from './compare.ts';
 import { type AgentConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles } from './conditions.ts';
@@ -35,7 +36,7 @@ import { checkReference, type ReferenceCheck, referenceFilesOf, renderReferenceC
 import { loadRequests, type Request } from './requests.ts';
 import { Results } from './results.ts';
 import { type Agent, AGENTS, combineVerdicts, disagreements, type PlannedRun, planRuns, REVIEW_GUIDE, type RunKey, scoresTemplate } from './review.ts';
-import { gitDirectoryDiff } from './rules.ts';
+import { filesIn, gitDirectoryDiff } from './rules.ts';
 import { agentsToRun, type CheckOptions, checksOf, type Config, loadConfig, type Mode, modelsOf, performRun, preflightProblems, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
 import { checksSandbox, sandboxProblems } from './sandbox.ts';
 import { renderSmoke, SMOKE_REQUEST, smokeChecks, smokeProblem } from './smoke.ts';
@@ -76,12 +77,12 @@ export interface Arguments {
     rules: string[] | undefined;
     /** Only check the specs directory, and list everything that's wrong with it */
     validateOnly: boolean;
-    /** The specs directory --validate checks */
+    /** The specs directory --validate checks, or whose cases' references --check-references checks */
     specs: string | undefined;
 }
 
 const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
-    + '       eval:skill-layouts --check-references --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
+    + '       eval:skill-layouts --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
     + '       eval:skill-layouts --validate --specs <dir>';
 
@@ -176,8 +177,11 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     // it reads the specs directory only, so it takes nothing else
     const validateOnly = flags.has('--validate');
     const specs = options.get('--specs');
-    if (validateOnly !== (specs !== undefined)) {
+    if (validateOnly && specs === undefined) {
         throw new Error(`--validate and --specs <dir> go together: the specs directory to check, with its cases/, rules/ and projects/\n${ USAGE }`);
+    }
+    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly) {
+        throw new Error(`--specs <dir> goes with --validate, or with --check-references: the specs directory, with its cases/, rules/ and projects/\n${ USAGE }`);
     }
     if (validateOnly && (flags.size > 1 || options.size > 1)) {
         throw new Error(USAGE);
@@ -627,6 +631,10 @@ export async function checkReferences(
     if (refusals.length > 0) {
         throw new Error(`nothing checked: ${ refusals.join('; ') }`);
     }
+    if (args.specs !== undefined) {
+        await checkCaseReferences(args, args.specs, { checks: sandbox.checks, config });
+        return;
+    }
     await ensurePortFree(config.apiServer.port);
     checkTemplateCommit(args.template, config.template.commit);
     const store = Results.ofReferences(args.out);
@@ -654,6 +662,58 @@ export async function checkReferences(
         throw new Error(`${ failed.length } of ${ checks.length } reference solutions failed their check: ${ failed.join(', ') }`);
     }
     log(`all ${ checks.length } reference solutions pass, and fail with their expected values made wrong`);
+}
+
+/**
+ * Checks the references of every case of a specs directory, as checkReferences checks the requests': each in its
+ * project, the template at the projects' commit with layout None's packages installed, the project's fixture and its
+ * replacements, with a local API server of its own. It refuses specs that aren't valid, and specs whose projects start
+ * from more than one template, since --template is a clone of one, before it packs or prepares anything.
+ */
+async function checkCaseReferences(args: Arguments, directory: string, { checks: options, config }: { checks: CheckOptions, config: Config }): Promise<void> {
+    const specs = validSpecs(directory);
+    const templates = new Map<string, string[]>();
+    for (const project of specs.projects.values()) {
+        const { repository, commit } = project.definition.template;
+        templates.set(`${ repository } at ${ commit }`, [ ...templates.get(`${ repository } at ${ commit }`) ?? [], project.name ]);
+    }
+    if (templates.size !== 1) {
+        throw new Error(`the projects start from ${ templates.size } templates, and --check-references --specs checks the references in one: ${ [ ...templates ].map(([ template, projects ]) => `${ template } (${ projects.join(', ') })`).join(', ') }`);
+    }
+    const { commit } = [ ...specs.projects.values() ][0].definition.template;
+    await ensurePortFree(config.apiServer.port);
+    checkTemplateCommit(args.template, commit);
+    const store = Results.ofReferences(args.out);
+    mkdirSync(store.directory, { recursive: true });
+
+    log(`packing the packages in ${ args.serenityJs }`);
+    const packed = packPackages(args.serenityJs, args.work);
+    log(`installing layout none into a copy of ${ args.template }, at ${ commit }`);
+    const project = prepareProject('none', { directory: args.template, commit }, layoutTarballs('none', packed, args.work), args.work, store.savedLockfile('none'));
+
+    const filesystem = nodeFilesystem();
+    const references = new CaseReferenceChecks({
+        projects: new CaseProjects(filesystem),
+        filesystem,
+        copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
+        filesIn,
+        command: (command, commandArgs, { cwd, logFile, timeoutMinutes, directories }) => resultOf(command, commandArgs, cwd, logFile, timeoutMinutes, { ...options, directories }),
+        work: new Work(args.work),
+        results: store,
+        testTimeoutMinutes: config.testTimeoutMinutes,
+    });
+    const checks: CaseReferenceCheck[] = [];
+    for (const found of specs.cases.values()) {
+        const check = await withApiServer(store.referenceServerLog(found.name), config.apiServer.port, server =>
+            references.check(found, specs.projects.get(found.definition.project)!, project, server.urls));
+        console.log(String(check));
+        checks.push(check);
+    }
+    const failed = checks.filter(check => ! check.ok).map(check => check.name);
+    if (failed.length > 0) {
+        throw new Error(`${ failed.length } of ${ counted(checks.length, 'case') }' references failed their check: ${ failed.join(', ') }`);
+    }
+    log(`the references of all ${ counted(checks.length, 'case') } pass, and ${ checks.filter(check => check.madeWrong).length } of them fail with their expected values made wrong`);
 }
 
 /** What a calibration is composed of, besides the arguments: its configuration, and the dependencies it runs with. */
@@ -732,13 +792,19 @@ export async function calibrateJudge(args: Arguments, { config = loadConfig(), e
  * every pattern rule against its examples. Throws with every problem, each with its file, when there's any.
  */
 export function validateSpecs(directory: string, logged: (message: string) => void = log): void {
+    const specs = validSpecs(directory);
+    const examples = [ ...specs.rules.values() ].filter(rule => rule.patterns).reduce((sum, rule) => sum + rule.examples.length, 0);
+    logged(`${ directory } is valid: ${ counted(specs.cases.size, 'case') }, ${ counted(specs.projects.size, 'project') } and ${ counted(specs.rules.size, 'rule') }, with the patterns' ${ counted(examples, 'example') } checked`);
+}
+
+/** The specs directory, read; it throws with every problem, each with its file, when there's any. */
+function validSpecs(directory: string): Specs {
     const specs = Specs.read(directory, gitDirectoryDiff(run));
     const problems = specs.validate();
     if (problems.length > 0) {
         throw new Error([ `${ directory } has ${ counted(problems.length, 'problem') }:`, ...problems.map(problem => `  ${ problem }`) ].join('\n'));
     }
-    const examples = [ ...specs.rules.values() ].filter(rule => rule.patterns).reduce((sum, rule) => sum + rule.examples.length, 0);
-    logged(`${ directory } is valid: ${ counted(specs.cases.size, 'case') }, ${ counted(specs.projects.size, 'project') } and ${ counted(specs.rules.size, 'rule') }, with the patterns' ${ counted(examples, 'example') } checked`);
+    return specs;
 }
 
 const counted = (count: number, thing: string) => `${ count } ${ thing }${ count === 1 ? '' : 's' }`;
