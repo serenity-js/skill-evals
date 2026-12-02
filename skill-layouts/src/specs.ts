@@ -4,7 +4,7 @@
 // rules/<rule>/ is a rule, as rules.ts reads it. Specs.read loads one, and validate says everything that's wrong with
 // it, each problem with its file, without a template, a checkout or the network.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
 import { type Api, APIS } from './outcome.ts';
@@ -169,7 +169,10 @@ export class Project {
             none: [],
         })[projectPathProblem(path) ?? 'none'];
         return [
-            ...(definition.replacements ?? []).flatMap((replacement, index) => pathProblem(`replacements[${ index }].file`, replacement.file, 'file')),
+            ...(definition.replacements ?? []).flatMap((replacement, index) => [
+                ...(replacement.text === '' ? [ `${ file }: replacements[${ index }].text is empty, which would match everywhere` ] : []),
+                ...pathProblem(`replacements[${ index }].file`, replacement.file, 'file'),
+            ]),
             ...Object.entries(definition.directories ?? {}).flatMap(([ variable, path ]) => {
                 if (! isVariableName(variable)) {
                     return [ `${ file }: directories.${ variable } isn't an environment variable's name: letters, digits and _, not starting with a digit` ];
@@ -218,6 +221,35 @@ const CASE_ENTRIES: Entries = { 'prompt.md': 'file', 'case.json': 'file', expect
 
 const TOP_LEVEL = [ 'cases', 'rules', 'projects' ] as const;
 
+/**
+ * Every symbolic link under `cases/` and `projects/`, each as a problem naming its path. The harness copies and reads
+ * those trees, and writes over them, outside the checks' sandbox, so a link in one could read or write a file outside
+ * the specs directory. Refusing them keeps the trees to real files and directories, whatever a link points at.
+ */
+function linkProblems(directory: string): string[] {
+    const links: string[] = [];
+    const walk = (location: string): void => {
+        for (const entry of readdirSync(location, { withFileTypes: true })) {
+            if (entry.name.startsWith('.')) {
+                continue;
+            }
+            const path = join(location, entry.name);
+            if (entry.isSymbolicLink()) {
+                links.push(`${ relative(directory, path).split(sep).join('/') } is a symbolic link, which a specs directory may not have`);
+            }
+            else if (entry.isDirectory()) {
+                walk(path);
+            }
+        }
+    };
+    for (const top of [ 'cases', 'projects' ] as const) {
+        if (isDirectory(join(directory, top))) {
+            walk(join(directory, top));
+        }
+    }
+    return links.sort();
+}
+
 /** A specs directory, with everything wrong with it. */
 export class Specs {
 
@@ -251,6 +283,7 @@ export class Specs {
             return rule;
         });
         problems.push(...[ ...cases.values() ].flatMap(each => each.referenceProblems(new Set(names('projects')), new Set(names('rules')))));
+        problems.push(...linkProblems(directory));
         return new Specs(directory, cases, projects, rules, problems, diff);
     }
 

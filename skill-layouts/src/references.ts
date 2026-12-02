@@ -2,14 +2,15 @@
 // None's project, with its request's fixture, and fails npm test once its expected value is made wrong. A reference
 // that passes either way checks nothing, and a request's needs are the skills its reference solution needs, so the
 // harness checks them before every pilot and evaluation.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
 import { evalRoot } from './layouts.ts';
 import { fillInUrls, type Request } from './requests.ts';
 import { Results } from './results.ts';
 import { emptyJobDirectories, pointAtLocalApi, resultOf, type RunCommand } from './runs.ts';
+import { filesUnder } from './tree.ts';
 import { Work } from './work.ts';
 
 export const REFERENCE_SOLUTIONS = join(evalRoot, 'fixtures', 'reference-solutions');
@@ -34,11 +35,7 @@ export function referenceFilesOf(id: string, solutions: string = REFERENCE_SOLUT
     if (! existsSync(directory)) {
         throw new Error(`there's no reference solution of ${ id } in ${ solutions }`);
     }
-    return new Map(readdirSync(directory, { recursive: true, withFileTypes: true })
-        .filter(entry => entry.isFile())
-        .map(entry => join(entry.parentPath, entry.name))
-        .sort()
-        .map(path => [ relative(directory, path).split(sep).join('/'), readFileSync(path, 'utf8') ]));
+    return new Map(filesUnder(directory).map(path => [ path, readFileSync(join(directory, path), 'utf8') ]));
 }
 
 export function markersIn(files: Map<string, string>): Marker[] {

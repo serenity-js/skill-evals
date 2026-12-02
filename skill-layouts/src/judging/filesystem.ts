@@ -1,8 +1,10 @@
 // The filesystem operations judging/ uses, as one interface, so each class is given the ones it needs at construction,
 // and the command line chooses the real ones. Every path is absolute, or relative to the process's directory.
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+
+import { filesUnder } from '../tree.ts';
 
 export interface Filesystem {
     /** A file's contents, or undefined when there's no such file */
@@ -23,7 +25,7 @@ export interface Filesystem {
      * saying so, when a link along it leads to nothing
      */
     resolve(path: string): string;
-    /** The paths of the files and links in a directory, at any depth, relative to it, with `/` between directories, in order */
+    /** The paths of the real files in a directory, at any depth, relative to it, with `/` between directories, in order; symbolic links aren't followed or listed */
     entriesUnder(directory: string): string[];
 }
 
@@ -72,9 +74,6 @@ export function nodeFilesystem(): Filesystem {
                 throw new Error(`is a link to ${ readlinkSync(existing) }, which doesn't exist`);
             }
         },
-        entriesUnder: directory => readdirSync(directory, { recursive: true, withFileTypes: true })
-            .filter(entry => ! entry.isDirectory())
-            .map(entry => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/'))
-            .sort(),
+        entriesUnder: filesUnder,
     };
 }

@@ -14,7 +14,7 @@ import { fillInUrls } from './requests.ts';
 import type { Results } from './results.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
-import { RefusedPath, type WorkingCopyPaths } from './working-copy-paths.ts';
+import { RefusedPath, type WorkingCopy, type WorkingCopyPaths } from './working-copy-paths.ts';
 
 /** tsc or npm test, in `cwd`, logged to `logFile`, with the project's `directories` in its environment */
 export type CheckCommand = (
@@ -34,13 +34,18 @@ export class CaseProjects {
         this.paths = paths;
     }
 
+    /** The working copy at `directory`, with its real path resolved now, before any sandboxed command runs */
+    at(directory: string): WorkingCopy {
+        return this.paths.of(directory);
+    }
+
     /**
-     * Copies the project's fixture over `directory`, which holds its template, then makes its replacements, with the
-     * local API server's URLs filled in. Before it writes anything, it refuses a path of the project's, or a file of its
-     * fixture, that leads outside `directory`, through the template's links or its own. It refuses a replacement whose
-     * file, or text, isn't there.
+     * Copies the project's fixture over the working copy, which holds its template, then makes its replacements, with
+     * the local API server's URLs filled in. Before it writes anything, it refuses a path of the project's, or a file
+     * of its fixture, that leads outside the working copy, through the template's links or its own. It refuses a
+     * replacement whose file, or text, isn't there.
      */
-    layOver(directory: string, project: Project, urls: ApiServerUrls): void {
+    layOver(workingCopy: WorkingCopy, project: Project, urls: ApiServerUrls): void {
         const file = `${ project.shown }/project.json`;
         // each file the replacements change, by the first replacement that names it
         const replaced: Array<[ string, number ]> = [];
@@ -51,15 +56,15 @@ export class CaseProjects {
         }
         const resolved = () => replaced.map(([ path, index ]) => ({
             path,
-            location: this.paths.inside(directory, path, why => `${ file }: replacements[${ index }].file is ${ path }, which ${ why }`),
+            location: workingCopy.inside(path, why => `${ file }: replacements[${ index }].file is ${ path }, which ${ why }`),
         }));
         resolved();
-        this.directoriesIn(directory, project);
+        this.directoriesIn(workingCopy, project);
         if (project.fixture) {
             for (const entry of this.filesystem.entriesUnder(project.fixture)) {
-                this.fileIn(directory, entry, `${ project.shown }/fixture/${ entry }`);
+                this.fileIn(workingCopy, entry, `${ project.shown }/fixture/${ entry }`);
             }
-            this.filesystem.copy(project.fixture, directory);
+            this.filesystem.copy(project.fixture, workingCopy.root);
         }
         // resolved again, since the fixture may have put a link where a replacement's file is
         for (const { path, location } of resolved()) {
@@ -72,17 +77,17 @@ export class CaseProjects {
     }
 
     /**
-     * The project's directories in `directory`, each resolved through its links, to empty; it throws when one leads
-     * outside `directory`, or to `directory` itself
+     * The project's directories in the working copy, each resolved through its links, to empty; it throws when one
+     * leads outside the working copy, or to it
      */
-    directoriesIn(directory: string, project: Project): string[] {
+    directoriesIn(workingCopy: WorkingCopy, project: Project): string[] {
         return Object.entries(project.definition.directories ?? {}).map(([ variable, path ]) =>
-            this.paths.inside(directory, path, why => `${ project.shown }/project.json: directories.${ variable } is ${ path }, which ${ why }`));
+            workingCopy.inside(path, why => `${ project.shown }/project.json: directories.${ variable } is ${ path }, which ${ why }`));
     }
 
-    /** `path` in `directory`, resolved through its links, to write `shown`, the file it comes from, to; it throws when it leads outside */
-    fileIn(directory: string, path: string, shown: string): string {
-        return this.paths.inside(directory, path, why => `${ shown } ${ why }`);
+    /** `path` in the working copy, resolved through its links, to write `shown`, the file it comes from, to; it throws when it leads outside */
+    fileIn(workingCopy: WorkingCopy, path: string, shown: string): string {
+        return workingCopy.inside(path, why => `${ shown } ${ why }`);
     }
 }
 
@@ -176,14 +181,18 @@ export class CaseReferenceChecks {
             filesystem.remove(log(name));
         }
         copyProject(template, directory);
+        const workingCopy = projects.at(directory);
         try {
-            projects.layOver(directory, project, urls);
+            projects.layOver(workingCopy, project, urls);
         }
         catch (error) {
+            if (error instanceof RefusedPath) {
+                return CaseReferenceCheck.failed(found.name, error.message);
+            }
             return CaseReferenceCheck.failed(found.name, (error as Error).message);
         }
         try {
-            return this.checked(found, project, directory, files, wrong, log);
+            return this.checked(found, project, workingCopy, files, wrong, log);
         }
         catch (error) {
             if (error instanceof RefusedPath) {
@@ -194,10 +203,10 @@ export class CaseReferenceChecks {
     }
 
     /** The reference written over the working copy, checked, and checked again with its expected value made wrong, if it has one */
-    private checked(found: Case, project: Project, directory: string, files: ReadonlyMap<string, string>, wrong: ReadonlyMap<string, string> | undefined, log: (name: string) => string): CaseReferenceCheck {
-        this.write(directory, found, files);
+    private checked(found: Case, project: Project, workingCopy: WorkingCopy, files: ReadonlyMap<string, string>, wrong: ReadonlyMap<string, string> | undefined, log: (name: string) => string): CaseReferenceCheck {
+        this.write(workingCopy, found, files);
 
-        const right = this.checks(directory, project, log, '');
+        const right = this.checks(workingCopy, project, log, '');
         if (right.tsc !== 0) {
             return CaseReferenceCheck.failed(found.name, `tsc fails, see ${ log('tsc.log') }`);
         }
@@ -208,8 +217,8 @@ export class CaseReferenceChecks {
             return CaseReferenceCheck.passed(found.name, { madeWrong: false });
         }
 
-        this.write(directory, found, wrong);
-        const madeWrongChecks = this.checks(directory, project, log, '.wrong');
+        this.write(workingCopy, found, wrong);
+        const madeWrongChecks = this.checks(workingCopy, project, log, '.wrong');
         if (madeWrongChecks.tsc !== 0) {
             return CaseReferenceCheck.failed(found.name, `tsc fails with its expected value made wrong, see ${ log('tsc.wrong.log') }`);
         }
@@ -220,9 +229,9 @@ export class CaseReferenceChecks {
     }
 
     /** Writes the reference's files, refusing, before it writes any, one that leads outside the working copy through a link */
-    private write(directory: string, found: Case, files: ReadonlyMap<string, string>): void {
+    private write(workingCopy: WorkingCopy, found: Case, files: ReadonlyMap<string, string>): void {
         const { projects, filesystem } = this.dependencies;
-        const locations = [ ...files ].map(([ path, content ]) => ({ location: projects.fileIn(directory, path, `${ found.shown }/expected/${ path }`), content }));
+        const locations = [ ...files ].map(([ path, content ]) => ({ location: projects.fileIn(workingCopy, path, `${ found.shown }/expected/${ path }`), content }));
         for (const { location, content } of locations) {
             filesystem.writeFile(location, content);
         }
@@ -232,14 +241,14 @@ export class CaseReferenceChecks {
      * tsc, then npm test when tsc passes, with the project's directories emptied first, so that a file an earlier
      * npm test left can't make a scenario pass
      */
-    private checks(directory: string, project: Project, log: (name: string) => string, suffix: string): { tsc: number, test: number | undefined } {
+    private checks(workingCopy: WorkingCopy, project: Project, log: (name: string) => string, suffix: string): { tsc: number, test: number | undefined } {
         const { command, filesystem, projects, testTimeoutMinutes } = this.dependencies;
         const directories = project.definition.directories ?? {};
         // resolved each time, since an npm test may have put a link where one was
-        for (const location of projects.directoriesIn(directory, project)) {
+        for (const location of projects.directoriesIn(workingCopy, project)) {
             filesystem.remove(location);
         }
-        const options = (name: string) => ({ cwd: directory, logFile: log(`${ name }${ suffix }.log`), timeoutMinutes: testTimeoutMinutes, directories });
+        const options = (name: string) => ({ cwd: workingCopy.root, logFile: log(`${ name }${ suffix }.log`), timeoutMinutes: testTimeoutMinutes, directories });
         const tsc = command('npx', [ 'tsc', '--noEmit' ], options('tsc')).exitCode;
         return { tsc, test: tsc === 0 ? command('npm', [ 'test' ], options('test')).exitCode : undefined };
     }

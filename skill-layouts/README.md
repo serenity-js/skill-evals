@@ -447,7 +447,10 @@ any. A specs directory holds:
   The harness writes the replacements' files and empties the directories itself, outside the checks' sandbox, so each
   must be a relative path inside the project, and not the project itself. A directory's environment variable can't be
   one the checks or their sandbox rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`, `SHELL`, `LC_*`,
-  `NO_PROXY`, `no_proxy` or `npm_config_*`
+  `NO_PROXY`, `no_proxy` or `npm_config_*`, matched without regard to case
+
+A specs directory may not contain a symbolic link under `cases/` or `projects/`: the harness reads and copies those
+trees, and writes over them, outside the checks' sandbox, so `--validate` refuses any link in one, naming its path.
 - `rules/<rule>/`: `README.md`, whose frontmatter has the rule's `title`, its `source`, as
   `<package>/<skill>/<path>#<section>`, and optionally `followsTheProject`; and its examples. A pattern rule also has
   `rule.yml`, an ast-grep rule that finds violations, and `applies.yml`, one that finds the code the rule applies to.

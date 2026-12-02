@@ -4,7 +4,7 @@
 // rule applies to, without which it could never pass. A rule with the README alone is the judge's to score. Every rule has examples of each verdict it gives,
 // in pass/, fail/ and n-a/, which the same code that scores runs checks.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { Lang, type NapiConfig, parse, type SgNode } from '@ast-grep/napi';
 import { parse as parseYaml } from 'yaml';
@@ -14,6 +14,7 @@ import type { ChangedFile, SourceFile } from './conventions.ts';
 import { Verdict } from './judging/verdict.ts';
 import { addedLinesOf } from './project.ts';
 import { aString, type Check, expecting, Invalid, oneOf, onlyFields, problemsIn } from './records.ts';
+import { filesUnder } from './tree.ts';
 
 /** Where a violation doesn't count, because the project already did the same before the change */
 export type FollowsTheProject = 'file' | 'project';
@@ -168,11 +169,7 @@ export function filesIn(directory: string): SourceFile[] {
     if (! isDirectory(directory)) {
         return [];
     }
-    return readdirSync(directory, { recursive: true, withFileTypes: true })
-        .filter(entry => entry.isFile())
-        .map(entry => join(entry.parentPath, entry.name))
-        .sort()
-        .map(file => ({ path: relative(directory, file).split(sep).join('/'), content: readFileSync(file, 'utf8') }));
+    return filesUnder(directory).map(path => ({ path, content: readFileSync(join(directory, path), 'utf8') }));
 }
 
 /**

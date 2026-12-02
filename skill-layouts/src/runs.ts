@@ -210,7 +210,7 @@ const NO_PROXY = { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localho
  * which the sandbox reads.
  */
 export function isReservedVariable(name: string): boolean {
-    return [ ...ENVIRONMENT_BASICS, ...Object.keys(NO_PROXY), ...SANDBOX_VARIABLES ].includes(name) || name.startsWith('LC_') || name.startsWith('npm_config_');
+    return [ ...ENVIRONMENT_BASICS, ...Object.keys(NO_PROXY), ...SANDBOX_VARIABLES ].includes(name) || name.startsWith('LC_') || /^npm_config_/i.test(name);
 }
 
 /**

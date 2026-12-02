@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -278,6 +278,25 @@ describe("checking a specs directory's references", () => {
             symlinkSync(join(outside, 'spec'), join(templateProject, 'spec'));
 
             await refused(`cases/greet-a-visitor/expected/spec/greeting.spec.ts leads outside the working copy, to ${ join(realpathSync(join(outside, 'spec')), 'greeting.spec.ts') }`);
+        });
+
+        it('the working copy itself, replaced with a link by an npm test between the two checks', async () => {
+            let swapped = false;
+
+            const check = await checkOf((command, _args, { cwd, logFile }) => {
+                if (command === 'npm' && ! swapped) {
+                    swapped = true;
+                    renameSync(cwd, `${ cwd }.moved`);
+                    symlinkSync(outside, cwd);
+                }
+                writeFileSync(logFile, '');
+                return { exitCode: 0, log: '' };
+            });
+
+            expect(check.ok).toBe(false);
+            expect(String(check)).toContain('greet-a-visitor: FAILED:');
+            expect(String(check)).toContain('leads outside the working copy');
+            expect(existsSync(join(outside, 'spec', 'greeting.spec.ts'))).toBe(false);
         });
     });
 });

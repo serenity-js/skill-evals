@@ -31,6 +31,49 @@ export function isVariableName(name: string): boolean {
 /** A path the harness won't write or delete, since it leads outside the working copy it's in */
 export class RefusedPath extends Error {}
 
+/**
+ * A working copy, with its real path resolved once, when it's made. A path in it is resolved through its links and
+ * checked against that real path, so a sandboxed command that replaces the working copy, or a directory in it, with a
+ * link between two of the harness's checks can't make a later write or delete escape it.
+ */
+export class WorkingCopy {
+
+    private readonly filesystem: Pick<Filesystem, 'resolve'>;
+    /** Where it is, as its paths are joined onto */
+    readonly root: string;
+    /** Its real path, resolved when it was made, before any sandboxed command ran */
+    private readonly base: string;
+
+    constructor(filesystem: Pick<Filesystem, 'resolve'>, root: string, base: string) {
+        this.filesystem = filesystem;
+        this.root = root;
+        this.base = base;
+    }
+
+    /**
+     * `path` in the working copy, with every link along it resolved, to write or delete. It throws, with `problem`
+     * given why, when the path leads outside the working copy's real path, or to it, or through a link to nothing,
+     * which a write would create outside it.
+     */
+    inside(path: string, problem: (why: string) => string): string {
+        let target: string;
+        try {
+            target = this.filesystem.resolve(`${ this.root }${ sep }${ path }`);
+        }
+        catch (error) {
+            throw new RefusedPath(problem((error as Error).message));
+        }
+        const within = relative(this.base, target);
+        if (within === '') {
+            throw new RefusedPath(problem('leads to the working copy itself'));
+        }
+        if (within === '..' || within.startsWith(`..${ sep }`) || isAbsolute(within)) {
+            throw new RefusedPath(problem(`leads outside the working copy, to ${ target }`));
+        }
+        return target;
+    }
+}
+
 /** Resolves paths in a working copy through its links, and refuses those that lead outside it. */
 export class WorkingCopyPaths {
 
@@ -40,28 +83,8 @@ export class WorkingCopyPaths {
         this.filesystem = filesystem;
     }
 
-    /**
-     * `path`, in the working copy `root`, with every link along it resolved, to write or delete. It throws, with
-     * `problem` given why, when the path leads outside `root`, or to `root` itself, or through a link to nothing,
-     * which a write would create outside it.
-     */
-    inside(root: string, path: string, problem: (why: string) => string): string {
-        let base: string;
-        let target: string;
-        try {
-            base = this.filesystem.resolve(root);
-            target = this.filesystem.resolve(`${ root }${ sep }${ path }`);
-        }
-        catch (error) {
-            throw new RefusedPath(problem((error as Error).message));
-        }
-        const within = relative(base, target);
-        if (within === '') {
-            throw new RefusedPath(problem('leads to the working copy itself'));
-        }
-        if (within === '..' || within.startsWith(`..${ sep }`) || isAbsolute(within)) {
-            throw new RefusedPath(problem(`leads outside the working copy, to ${ target }`));
-        }
-        return target;
+    /** The working copy at `root`, with its real path resolved now, before any sandboxed command runs */
+    of(root: string): WorkingCopy {
+        return new WorkingCopy(this.filesystem, root, this.filesystem.resolve(root));
     }
 }
