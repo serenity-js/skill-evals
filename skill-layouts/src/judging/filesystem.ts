@@ -1,8 +1,8 @@
 // The filesystem operations judging/ uses, as one interface, so each class is given the ones it needs at construction,
 // and the command line chooses the real ones. Every path is absolute, or relative to the process's directory.
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 export interface Filesystem {
     /** A file's contents, or undefined when there's no such file */
@@ -18,11 +18,29 @@ export interface Filesystem {
     copy(from: string, to: string, include?: (path: string) => boolean): void;
     /** A new, empty directory of its own, in the system's temporary directory, whose name starts with `prefix` */
     makeTemporaryDirectory(prefix: string): string;
+    /**
+     * The absolute path, with every link along it resolved, as far as it exists, and the rest as it is. It throws,
+     * saying so, when a link along it leads to nothing
+     */
+    resolve(path: string): string;
+    /** The paths of the files and links in a directory, at any depth, relative to it, with `/` between directories, in order */
+    entriesUnder(directory: string): string[];
 }
 
 /** Writes `value` as the harness writes every JSON file: indented by two spaces, with a final newline. */
 export function writeJsonTo(filesystem: Pick<Filesystem, 'writeFile'>, path: string, value: unknown): void {
     filesystem.writeFile(path, `${ JSON.stringify(value, null, 2) }\n`);
+}
+
+/** Whether there's anything at `path`, a link to nothing included */
+function entryExists(path: string): boolean {
+    try {
+        lstatSync(path);
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 
 /** The filesystem, as Node.js has it */
@@ -40,5 +58,23 @@ export function nodeFilesystem(): Filesystem {
         exists: path => existsSync(path),
         copy: (from, to, include) => cpSync(from, to, { recursive: true, ...(include ? { filter: include } : {}) }),
         makeTemporaryDirectory: prefix => mkdtempSync(join(tmpdir(), prefix)),
+        resolve: path => {
+            const rest: string[] = [];
+            let existing = resolve(path);
+            while (! entryExists(existing) && dirname(existing) !== existing) {
+                rest.unshift(basename(existing));
+                existing = dirname(existing);
+            }
+            try {
+                return join(realpathSync(existing), ...rest);
+            }
+            catch {
+                throw new Error(`is a link to ${ readlinkSync(existing) }, which doesn't exist`);
+            }
+        },
+        entriesUnder: directory => readdirSync(directory, { recursive: true, withFileTypes: true })
+            .filter(entry => ! entry.isDirectory())
+            .map(entry => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/'))
+            .sort(),
     };
 }

@@ -1,5 +1,7 @@
 // A filesystem in memory, for the specs of the classes that only read and write files through the operations they're
 // given: files by their paths, with a directory as a path its files' paths start with.
+import { posix } from 'node:path';
+
 import type { Filesystem } from '../src/judging/filesystem.ts';
 
 export class MemoryFilesystem implements Filesystem {
@@ -43,6 +45,15 @@ export class MemoryFilesystem implements Filesystem {
         for (const [ file, content ] of [ ...this.files ].filter(([ file ]) => isIn(file))) {
             this.files.set(copied(file), content);
         }
+    }
+
+    /** It has no links, so a path resolves to itself */
+    resolve(path: string): string {
+        return posix.resolve(path);
+    }
+
+    entriesUnder(directory: string): string[] {
+        return [ ...this.files.keys() ].filter(file => file.startsWith(`${ directory }/`)).map(file => file.slice(directory.length + 1)).sort();
     }
 
     makeTemporaryDirectory(prefix: string): string {

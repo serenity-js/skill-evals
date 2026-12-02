@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,6 +12,7 @@ import { Results } from '../src/results.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
 import { Work } from '../src/work.ts';
+import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
 const urls = { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' };
@@ -35,10 +36,6 @@ describe("a project's replacements", () => {
         expect(() => greeter.replaced('package.json', '{}', urls))
             .toThrow("projects/greeter/project.json: replacements[0]'s text, https://api.example.com, isn't in package.json");
     });
-
-    it('name the files they change', () => {
-        expect(greeter.replacedFiles).toEqual([ 'package.json' ]);
-    });
 });
 
 describe("checking a specs directory's references", () => {
@@ -52,7 +49,7 @@ describe("checking a specs directory's references", () => {
     const filesystem = nodeFilesystem();
     const specs = () => Specs.read(specsDirectory, gitDirectoryDiff(run));
     const checksWith = (command: CheckCommand) => new CaseReferenceChecks({
-        projects: new CaseProjects(filesystem),
+        projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
         filesystem,
         copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
         filesIn,
@@ -217,6 +214,71 @@ describe("checking a specs directory's references", () => {
         await checkOf(failingWhenWrong);
 
         expect(existsSync(join(directory(), 'left-over.ts'))).toBe(false);
+    });
+
+    describe("refuses, before it writes or deletes anything, a path that leads outside the case's working copy through a link", () => {
+
+        let outside: string;
+        const PROJECT_JSON = 'projects/greeter/project.json';
+
+        beforeEach(() => {
+            outside = join(root, 'outside');
+            mkdirSync(join(outside, 'src'), { recursive: true });
+            writeFileSync(join(outside, 'kept.txt'), 'kept\n');
+            writeFileSync(join(outside, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
+        });
+
+        const refused = async (problem: string) => {
+            const calls: string[] = [];
+
+            const check = await checkOf(passingWhileRight(calls));
+
+            expect(String(check)).toBe(`greet-a-visitor: FAILED: ${ problem }`);
+            expect(calls).toEqual([]);
+            expect(readFileSync(join(outside, 'kept.txt'), 'utf8')).toBe('kept\n');
+            expect(JSON.parse(readFileSync(join(outside, 'package.json'), 'utf8'))).toEqual(template);
+            expect(existsSync(join(outside, 'src', 'greeting.ts'))).toBe(false);
+            expect(existsSync(join(outside, 'src', 'visitors.ts'))).toBe(false);
+            expect(existsSync(join(outside, 'spec', 'greeting.spec.ts'))).toBe(false);
+        };
+
+        it("a project's directory, which would be emptied", async () => {
+            symlinkSync(outside, join(templateProject, 'visitors'));
+
+            await refused(`${ PROJECT_JSON }: directories.VISITORS_DIR is visitors, which leads outside the working copy, to ${ realpathSync(outside) }`);
+        });
+
+        it("a project's directory that's the working copy itself", async () => {
+            symlinkSync('.', join(templateProject, 'visitors'));
+
+            await refused(`${ PROJECT_JSON }: directories.VISITORS_DIR is visitors, which leads to the working copy itself`);
+        });
+
+        it('a link that leads nowhere, which a write would create the target of', async () => {
+            symlinkSync(join(root, 'nowhere', 'visitors'), join(templateProject, 'visitors'));
+
+            await refused(`${ PROJECT_JSON }: directories.VISITORS_DIR is visitors, which is a link to ${ join(root, 'nowhere', 'visitors') }, which doesn't exist`);
+        });
+
+        it("a replacement's file", async () => {
+            rmSync(join(templateProject, 'package.json'));
+            symlinkSync(join(outside, 'package.json'), join(templateProject, 'package.json'));
+
+            await refused(`${ PROJECT_JSON }: replacements[0].file is package.json, which leads outside the working copy, to ${ realpathSync(join(outside, 'package.json')) }`);
+        });
+
+        it("a file of the project's fixture, which would be copied", async () => {
+            symlinkSync(join(outside, 'src'), join(templateProject, 'src'));
+
+            await refused(`projects/greeter/fixture/src/visitors.ts leads outside the working copy, to ${ join(realpathSync(join(outside, 'src')), 'visitors.ts') }`);
+        });
+
+        it("a file of the case's reference, which would be written", async () => {
+            mkdirSync(join(outside, 'spec'));
+            symlinkSync(join(outside, 'spec'), join(templateProject, 'spec'));
+
+            await refused(`cases/greet-a-visitor/expected/spec/greeting.spec.ts leads outside the working copy, to ${ join(realpathSync(join(outside, 'spec')), 'greeting.spec.ts') }`);
+        });
     });
 });
 

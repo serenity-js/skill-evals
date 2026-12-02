@@ -12,6 +12,8 @@ import { aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, p
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
 import { fillInUrls } from './requests.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
+import { isReservedVariable } from './runs.ts';
+import { isVariableName, projectPathProblem } from './working-copy-paths.ts';
 
 /** cases/<case>/case.json. The prompt is cases/<case>/prompt.md, and the reference solution is cases/<case>/expected/ */
 export interface CaseDefinition {
@@ -146,9 +148,38 @@ export class Project {
             problems.push(`${ shown }/project.json ${ existsSync(file) ? 'is a directory, not a file' : 'is missing' }`);
             return undefined;
         }
-        const definition = readJson<ProjectDefinition>(file, `${ shown }/project.json`, PROJECT, problems);
+        const read = readJson<ProjectDefinition>(file, `${ shown }/project.json`, PROJECT, problems);
+        const pathProblems = read ? Project.pathProblems(read, `${ shown }/project.json`) : [];
+        problems.push(...pathProblems);
+        const definition = pathProblems.length === 0 ? read : undefined;
         const fixture = join(directory, 'fixture');
         return definition ? new Project(name, shown, definition, isDirectory(fixture) ? fixture : undefined) : undefined;
+    }
+
+    /**
+     * What's wrong with the paths and variables the project names, which the harness writes, deletes and sets outside
+     * the checks' sandbox: each path must be inside the project, and each directory's variable one the checks don't
+     * rely on
+     */
+    private static pathProblems(definition: ProjectDefinition, file: string): string[] {
+        const shownPath = (path: string) => path === '' ? '""' : path;
+        const pathProblem = (field: string, path: string, kind: string) => ({
+            outside: [ `${ file }: ${ field } is ${ shownPath(path) }, which isn't a path inside the project` ],
+            itself: [ `${ file }: ${ field } is ${ shownPath(path) }, which is the project itself, not a ${ kind } inside it` ],
+            none: [],
+        })[projectPathProblem(path) ?? 'none'];
+        return [
+            ...(definition.replacements ?? []).flatMap((replacement, index) => pathProblem(`replacements[${ index }].file`, replacement.file, 'file')),
+            ...Object.entries(definition.directories ?? {}).flatMap(([ variable, path ]) => {
+                if (! isVariableName(variable)) {
+                    return [ `${ file }: directories.${ variable } isn't an environment variable's name: letters, digits and _, not starting with a digit` ];
+                }
+                if (isReservedVariable(variable)) {
+                    return [ `${ file }: directories.${ variable } names ${ variable }, which the harness's checks and their sandbox rely on` ];
+                }
+                return pathProblem(`directories.${ variable }`, path, 'directory');
+            }),
+        ];
     }
 
     readonly name: string;
@@ -163,11 +194,6 @@ export class Project {
         this.shown = shown;
         this.definition = definition;
         this.fixture = fixture;
-    }
-
-    /** The files its replacements change, by their paths in the project, each once */
-    get replacedFiles(): string[] {
-        return [ ...new Set((this.definition.replacements ?? []).map(replacement => replacement.file)) ];
     }
 
     /**

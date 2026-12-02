@@ -43,6 +43,7 @@ import { renderSmoke, SMOKE_REQUEST, smokeChecks, smokeProblem } from './smoke.t
 import { Specs } from './specs.ts';
 import { decideWhenComplete, renderSummary, type RunResult, summarise } from './summary.ts';
 import { Work } from './work.ts';
+import { WorkingCopyPaths } from './working-copy-paths.ts';
 
 export interface Arguments {
     mode: Mode;
@@ -693,7 +694,7 @@ async function checkCaseReferences(args: Arguments, directory: string, { checks:
 
     const filesystem = nodeFilesystem();
     const references = new CaseReferenceChecks({
-        projects: new CaseProjects(filesystem),
+        projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
         filesystem,
         copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
         filesIn,

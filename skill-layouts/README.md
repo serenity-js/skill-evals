@@ -278,7 +278,9 @@ the commit its `project.json` pins, with layout None's packages installed, its `
 `replacements` made, with the local API server's URLs filled in. A replacement whose text isn't in its file fails the
 case, rather than leave the project calling a public API. `tsc` and `npm test` get the project's `directories`, each
 in the case's working copy, and the directories are emptied before each `npm test`. A case without a `// wrong:` marker
-is only checked to pass, as the control is. The specs must pass `--validate` first, and their projects must all start
+is only checked to pass, as the control is. Before it writes or deletes anything, it refuses a case whose project's
+paths, fixture files or reference files lead outside its working copy, or to the working copy itself, through a
+link, and the case fails, saying where. The specs must pass `--validate` first, and their projects must all start
 from the same template and commit, which `--template` is a clone of. Its logs go in `<out>/check-references/<case>/`,
 and its working copies in `<work>/references/<case>/`.
 
@@ -441,7 +443,11 @@ any. A specs directory holds:
   `skills` files an agent has to read, as `<package>/<skill>/<path>`, and the `apis` its scenarios call; and
   `expected/`, its reference solution, with at most one `// wrong:` marker
 - `projects/<project>/`: `project.json`, with the `template`'s repository and commit, and optionally the
-  `replacements`, `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template
+  `replacements`, `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template.
+  The harness writes the replacements' files and empties the directories itself, outside the checks' sandbox, so each
+  must be a relative path inside the project, and not the project itself. A directory's environment variable can't be
+  one the checks or their sandbox rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`, `SHELL`, `LC_*`,
+  `NO_PROXY`, `no_proxy` or `npm_config_*`
 - `rules/<rule>/`: `README.md`, whose frontmatter has the rule's `title`, its `source`, as
   `<package>/<skill>/<path>#<section>`, and optionally `followsTheProject`; and its examples. A pattern rule also has
   `rule.yml`, an ast-grep rule that finds violations, and `applies.yml`, one that finds the code the rule applies to.
