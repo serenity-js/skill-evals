@@ -137,6 +137,7 @@ describe('parseArguments', () => {
             rounds: [],
             validateOnly: false,
             specs: undefined,
+            replayOnly: false,
         });
     });
 

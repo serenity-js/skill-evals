@@ -1,0 +1,352 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { CaseProjects } from '../src/case-references.ts';
+import { run, runBuffer } from '../src/child-processes.ts';
+import { parseArguments, replayRounds } from '../src/cli.ts';
+import type { ChangedFile, Check } from '../src/conventions.ts';
+import { nodeFilesystem } from '../src/judging/filesystem.ts';
+import { fileHashesIn, Replay, type ReplayDependencies, ReplayFiles, StartingProjects, type WorkingCopy } from '../src/replay.ts';
+import type { Request } from '../src/requests.ts';
+import type { PlannedRun } from '../src/review.ts';
+import { gitDirectoryDiff } from '../src/rules.ts';
+import { pointAtLocalApi } from '../src/runs.ts';
+import { Specs } from '../src/specs.ts';
+
+const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
+
+const git = (directory: string, ...args: string[]) =>
+    execFileSync('git', [ '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args ], { cwd: directory, encoding: 'utf8', stdio: 'pipe' }).trim();
+
+const request: Request = { id: 'greet-a-visitor', kind: 'new feature', prompt: 'Greet each visitor by name.', needs: [ 'tests' ], fixture: 'greeter', apis: [ 'mathjs' ] };
+const manifest = { name: 'greeter', scripts: { test: 'cross-env BASE_API_URL=https://api.example.com mocha' } };
+const runs: PlannedRun[] = [
+    { id: 'aaaa0001', agent: 'kiro', layout: 'b', request: request.id, repeat: 1 },
+    { id: 'aaaa0002', agent: 'kiro', layout: 'b', request: request.id, repeat: 2 },
+    { id: 'aaaa0003', agent: 'copilot', layout: 'b', request: request.id, repeat: 1 },
+];
+
+/** A line strict-equality fails, and const-over-let has nothing to say about */
+const LOOSE = "export function isAda(name: string) { return name == 'Ada'; }\n";
+
+/** A file the run added, every line of it */
+const added = (path: string, content: string): ChangedFile =>
+    ({ path, content, addedLines: new Set(content.split('\n').map((_, index) => index + 1)) });
+
+describe('the migration check', () => {
+
+    let root: string;
+    let specsDirectory: string;
+    let template: string;
+    let fixtures: string;
+    let round: string;
+    let work: string;
+    let commit: string;
+
+    const filesystem = nodeFilesystem();
+    const specs = () => Specs.read(specsDirectory, gitDirectoryDiff(run));
+    const startingProjects = () => new StartingProjects({ commands: { run, runBuffer }, template, commit, fixtures, cases: new CaseProjects(filesystem), pointAtLocalApi, filesystem });
+    // a run without a diff.patch or a stream.jsonl is given them as null
+    const writeRun = (id: string, { checks = [], skillReads = [], diff = 'a diff', stream = 'a stream' }: { checks?: Check[], skillReads?: string[], diff?: string | null, stream?: string | null } = {}) => {
+        const directory = join(round, 'runs', id);
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(join(directory, 'result.json'), JSON.stringify({
+            id, outcome: 'correct', checks, skillReads: skillReads.map(file => ({ file, via: 'read' })),
+            tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, durationMs: 1, timedOut: false, modelUnreported: false, testAttempts: 1,
+        }));
+        if (diff !== null) {
+            writeFileSync(join(directory, 'diff.patch'), diff);
+        }
+        if (stream !== null) {
+            writeFileSync(join(directory, 'stream.jsonl'), stream);
+        }
+    };
+    const replayWith = (overrides: Partial<ReplayDependencies> = {}) => new Replay({
+        specs: specs(),
+        requests: new Map([ [ request.id, request ] ]),
+        startingProjects: startingProjects(),
+        fileHashes: fileHashesIn,
+        workingCopy: () => ({ files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } }),
+        conventions: () => [],
+        skillReadsOf: () => [],
+        today: { directories: { VISITORS_DIR: 'visitors' }, ignored: [ 'reports/', 'visitors/' ] },
+        port: 4170,
+        work,
+        filesystem,
+        log: () => undefined,
+        ...overrides,
+    });
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-replay-'));
+        work = join(root, 'work');
+
+        // the template, as a repository, with a test script that calls a public API
+        template = join(root, 'template');
+        mkdirSync(join(template, 'src'), { recursive: true });
+        writeFileSync(join(template, 'package.json'), `${ JSON.stringify(manifest, null, 2) }\n`);
+        writeFileSync(join(template, 'src', 'visitors.ts'), 'export const visitors = [];\n');
+        git(template, 'init', '--quiet');
+        git(template, 'add', '--all');
+        git(template, 'commit', '--quiet', '--message', 'the template');
+        commit = git(template, 'rev-parse', 'HEAD');
+
+        // the specs, whose project starts from that template, and replaces the public API's URL as pointAtLocalApi does
+        specsDirectory = join(root, 'specs');
+        cpSync(FIXTURE, specsDirectory, { recursive: true });
+        const projectJson = join(specsDirectory, 'projects', 'greeter', 'project.json');
+        writeFileSync(projectJson, readFileSync(projectJson, 'utf8')
+            .replace('0123456789abcdef0123456789abcdef01234567', commit)
+            .replace('"text": "https://api.example.com", "with": "{{mathjs}}"', '"text": "BASE_API_URL=https://api.example.com", "with": "BASE_API_URL={{mathjs}}"'));
+
+        // the request's fixture, as fixtures/ has it: the same as the project's
+        fixtures = join(root, 'fixtures');
+        cpSync(join(FIXTURE, 'projects', 'greeter', 'fixture'), join(fixtures, 'greeter'), { recursive: true });
+
+        round = join(root, 'rounds', 'focus', 'pilot');
+        mkdirSync(round, { recursive: true });
+        writeFileSync(join(round, 'mapping.json'), JSON.stringify(runs));
+        writeFileSync(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit } }, agents: {} }));
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    describe("compares each case's starting project with its request's", () => {
+
+        it('and finds them the same when the specs describe the project the harness builds today', () => {
+            const report = replayWith().run([]);
+
+            expect(report.projects.map(project => project.toJSON())).toEqual([ { case: 'greet-a-visitor', differences: [] } ]);
+            expect(report.passes()).toBe(true);
+        });
+
+        it("builds the request's project from config.json's commit, its fixture and the local API server's URL, and the case's from the project's commit, fixture/ and replacements", () => {
+            const projects = startingProjects();
+            const specsRead = specs();
+
+            projects.ofRequest(join(root, 'request'), request, { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' });
+            projects.ofCase(join(root, 'case'), specsRead.projects.get('greeter')!, { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' });
+
+            for (const side of [ 'request', 'case' ]) {
+                expect(JSON.parse(readFileSync(join(root, side, 'package.json'), 'utf8')).scripts.test, side).toBe('cross-env BASE_API_URL=http://127.0.0.1:4170/v4/ mocha');
+                expect(readFileSync(join(root, side, 'src', 'visitors.ts'), 'utf8'), side).toBe(readFileSync(join(FIXTURE, 'projects', 'greeter', 'fixture', 'src', 'visitors.ts'), 'utf8'));
+            }
+        });
+
+        it('names each file that differs, and each that only one of them has', () => {
+            writeFileSync(join(fixtures, 'greeter', 'src', 'visitors.ts'), 'export const visitors = [ \'Ada\' ];\n');
+            writeFileSync(join(fixtures, 'greeter', 'src', 'only-today.ts'), '');
+            mkdirSync(join(specsDirectory, 'projects', 'greeter', 'fixture', 'spec'), { recursive: true });
+            writeFileSync(join(specsDirectory, 'projects', 'greeter', 'fixture', 'spec', 'only-in-the-specs.ts'), '');
+
+            const report = replayWith().run([]);
+
+            expect(report.projects[0].differences).toEqual([
+                "src/only-today.ts is only in the request's project",
+                "spec/only-in-the-specs.ts is only in the case's project",
+                'src/visitors.ts differs',
+            ]);
+            expect(report.passes()).toBe(false);
+        });
+
+        it("names the project's directories and ignored paths, where they aren't the ones the harness uses today", () => {
+            const report = replayWith({ today: { directories: { JOBS_DIR: 'jobs', RESULTS_DIR: 'job-results' }, ignored: [ 'reports/', 'target/', 'jobs/', 'job-results/' ] } }).run([]);
+
+            expect(report.projects[0].differences).toEqual([
+                'projects/greeter/project.json: directories are {"VISITORS_DIR":"visitors"}, not today\'s {"JOBS_DIR":"jobs","RESULTS_DIR":"job-results"}',
+                "projects/greeter/project.json: ignored and directories leave out reports/, visitors/ from a run's diff, not today's job-results/, jobs/, reports/, target/",
+            ]);
+        });
+
+        it('says why a project that can\'t be built is different', () => {
+            const report = replayWith({ startingProjects: { ofRequest: () => undefined, ofCase: () => {
+                throw new Error('no such commit');
+            } } }).run([]);
+
+            expect(report.projects[0].differences).toEqual([ "its projects can't be built: no such commit" ]);
+        });
+
+        it('lists the requests without a case, and the cases without a request', () => {
+            const report = replayWith({ requests: new Map([ [ '1-other', { ...request, id: '1-other' } ] ]) }).run([]);
+
+            expect(report.unmatched).toEqual([ 'request 1-other has no case', 'case greet-a-visitor has no request' ]);
+            expect(report.passes()).toBe(false);
+        });
+    });
+
+    describe("compares each recorded run's pattern verdicts", () => {
+
+        it("on the same working copy and added lines, for every pattern rule of the specs, as conventions.ts's checklist item of the same name", () => {
+            writeRun('aaaa0001', { checks: [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ] });
+            const given: Array<{ directory: string, commit: string, fixture: string | undefined, diff: string }> = [];
+
+            const report = replayWith({
+                workingCopy: (directory, project, diff): WorkingCopy => {
+                    given.push({ directory, ...project, diff });
+                    return { files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } };
+                },
+                conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [ "src/greeting.ts:1: name == 'Ada'" ] } ],
+            }).run([ round ]);
+
+            expect(given).toEqual([ { directory: join(work, 'replay', 'runs', 'focus', 'aaaa0001'), commit, fixture: 'greeter', diff: 'a diff' } ]);
+            expect(report.runs.map(each => each.toJSON())).toEqual([ {
+                round: 'focus', run: 'aaaa0001', request: request.id, agent: 'kiro', rules: 2, differences: [], earlier: [],
+                skillReads: { recorded: [], reparsed: [], match: true },
+            } ]);
+            expect(report.passes()).toBe(true);
+        });
+
+        it('lists each rule whose verdicts differ, with the evidence of each', () => {
+            writeRun('aaaa0001');
+
+            const report = replayWith({ conventions: () => [ { item: 'strict-equality' as never, verdict: 'pass', evidence: [ 'src/greeting.ts:1: a' ] } ] }).run([ round ]);
+
+            expect(report.runs[0].differences).toEqual([ {
+                rule: 'strict-equality',
+                conventions: 'pass',
+                specs: 'fail',
+                evidence: { conventions: [ 'src/greeting.ts:1: a' ], specs: [ "src/greeting.ts:1: name == 'Ada'" ] },
+            } ]);
+            expect(report.passes()).toBe(false);
+            expect(report.toMarkdown()).toContain("- aaaa0001, strict-equality: conventions.ts says pass, from src/greeting.ts:1: a; the specs say fail, from src/greeting.ts:1: name == 'Ada'");
+        });
+
+        it("counts a rule conventions.ts doesn't score as n/a there", () => {
+            writeRun('aaaa0001');
+
+            const report = replayWith().run([ round ]);
+
+            expect(report.runs[0].differences.map(difference => [ difference.rule, difference.conventions, difference.specs ])).toEqual([ [ 'strict-equality', 'n/a', 'fail' ] ]);
+        });
+
+        it("lists the runs whose diff doesn't apply, with why, and doesn't count them against the check", () => {
+            writeRun('aaaa0001');
+
+            const report = replayWith({
+                workingCopy: () => {
+                    throw new Error('patch failed: src/visitors.ts:2');
+                },
+                conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ],
+            }).run([ round ]);
+
+            expect(report.runs[0].isComparable()).toBe(false);
+            expect(report.runs[0].incomparable).toBe('patch failed: src/visitors.ts:2');
+            expect(report.passes()).toBe(true);
+            expect(report.toMarkdown()).toContain(`- aaaa0001 (${ request.id }): patch failed: src/visitors.ts:2`);
+        });
+
+        it('lists apart the verdicts the run recorded that conventions.ts no longer gives, which came before the migration', () => {
+            writeRun('aaaa0001', { checks: [ { item: 'strict-equality' as never, verdict: 'pass', evidence: [] } ] });
+
+            const report = replayWith({ conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ] }).run([ round ]);
+
+            expect(report.runs[0].earlier).toEqual([ { rule: 'strict-equality', recorded: 'pass', today: 'fail' } ]);
+            expect(report.passes()).toBe(true);
+            expect(report.toMarkdown()).toContain('- aaaa0001, strict-equality: recorded pass, today fail');
+        });
+
+        it('replays only the runs with a result, and removes their working copies', () => {
+            writeRun('aaaa0002');
+
+            const report = replayWith().run([ round ]);
+
+            expect(report.runs.map(each => each.id)).toEqual([ 'aaaa0002' ]);
+            expect(existsSync(join(work, 'replay', 'runs', 'focus', 'aaaa0002'))).toBe(false);
+        });
+    });
+
+    describe("compares each run's skill reads with its stream's, parsed again", () => {
+
+        it("with the run's agent, as <skill>/<file>, each once, in order", () => {
+            writeRun('aaaa0003', { skillReads: [ 'greetings/SKILL.md', 'greetings/references/names.md', 'greetings/SKILL.md' ], stream: 'copilot stream' });
+            const given: string[] = [];
+
+            const report = replayWith({ skillReadsOf: (agent, stream, timedOut) => {
+                given.push(`${ agent } ${ stream } ${ timedOut }`);
+                return [ 'greetings/references/names.md', 'greetings/SKILL.md' ];
+            } }).run([ round ]);
+
+            expect(given).toEqual([ 'copilot copilot stream false' ]);
+            expect(report.runs[0].skillReadsMatch()).toBe(true);
+        });
+
+        it('lists a run whose reads differ', () => {
+            writeRun('aaaa0001', { skillReads: [ 'greetings/SKILL.md' ] });
+
+            const report = replayWith({ conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ] }).run([ round ]);
+
+            expect(report.runs[0].skillReadsMatch()).toBe(false);
+            expect(report.passes()).toBe(false);
+            expect(report.toMarkdown()).toContain('- aaaa0001, skill reads: recorded greetings/SKILL.md; reparsed none');
+        });
+
+        it('says which runs have no stream, and still compares their verdicts', () => {
+            writeRun('aaaa0001', { stream: null });
+
+            const report = replayWith({ conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ] }).run([ round ]);
+
+            expect(report.runs[0].noStream).toBe('it has no stream.jsonl');
+            expect(report.runs[0].rules).toBe(2);
+            expect(report.passes()).toBe(true);
+        });
+    });
+
+    it('writes its report, with a table per round, in <out>/replay', () => {
+        writeRun('aaaa0001');
+        const report = replayWith().run([ round ]);
+        const files = new ReplayFiles(join(root, 'out'), filesystem);
+
+        files.save(report);
+
+        expect(JSON.parse(readFileSync(files.json, 'utf8'))).toMatchObject({ passes: false, unmatched: [] });
+        expect(readFileSync(files.markdown, 'utf8')).toContain([
+            '## focus',
+            '',
+            '| Run | Request | Pattern verdicts | Skill reads |',
+            '|---|---|---|---|',
+            `| aaaa0001 | ${ request.id } | 1 of 2 rules differ | same |`,
+        ].join('\n'));
+        expect(report.summary()).toBe('fails: 1 starting project of 1 match, 0 runs of 1 comparable get the same pattern verdicts, 1 of 1 streams read the same skill files');
+    });
+});
+
+describe('--replay', () => {
+
+    it('takes the recorded rounds, the specs, the template and where its report goes', () => {
+        expect(parseArguments([ '--replay', '--rounds', 'one/pilot,two/pilot', '--specs', 'specs', '--template', 'template', '--out', 'out' ], '/work'))
+            .toMatchObject({ replayOnly: true, rounds: [ '/work/one/pilot', '/work/two/pilot' ], specs: '/work/specs', template: '/work/template', out: '/work/out' });
+    });
+
+    it('needs both the rounds and the specs', () => {
+        expect(() => parseArguments([ '--replay', '--specs', 'specs', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
+        expect(() => parseArguments([ '--replay', '--rounds', 'one', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
+    });
+
+    it("doesn't combine with another action, or an agent", () => {
+        for (const other of [ '--calibrate', '--validate', '--pilot', '--check-references' ]) {
+            expect(() => parseArguments([ '--replay', other, '--rounds', 'one', '--specs', 'specs', '--out', 'out' ], '/work'), other).toThrow(/usage/);
+        }
+        expect(() => parseArguments([ '--replay', '--agent', 'kiro', '--rounds', 'one', '--specs', 'specs', '--out', 'out' ], '/work')).toThrow(/usage/);
+    });
+
+    it("refuses a round that isn't one, and specs that aren't valid, before it builds anything", () => {
+        const root = mkdtempSync(join(tmpdir(), 'skill-layouts-replay-'));
+        try {
+            cpSync(FIXTURE, join(root, 'specs'), { recursive: true });
+            rmSync(join(root, 'specs', 'cases', 'greet-a-visitor', 'prompt.md'));
+            mkdirSync(join(root, 'round'));
+            const args = { rounds: [ join(root, 'round') ], specs: join(root, 'specs'), template: join(root, 'template'), out: join(root, 'out'), work: join(root, 'work') };
+
+            expect(() => replayRounds(args)).toThrow(`${ join(root, 'round') } isn't a round's results: it has no mapping.json`);
+            writeFileSync(join(root, 'round', 'mapping.json'), '[]');
+            expect(() => replayRounds(args)).toThrow(`${ join(root, 'specs') } has 1 problem:\n  cases/greet-a-visitor/prompt.md is missing`);
+            expect(existsSync(join(root, 'out'))).toBe(false);
+        }
+        finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

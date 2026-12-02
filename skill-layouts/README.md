@@ -430,8 +430,9 @@ focus round took 0.7 to 1.3 credits and 30 to 50 seconds each. A judge's session
 ## Specs directories
 
 The requests, the fixtures and the conventions are to move out of the harness, into a specs directory it's given.
-`--validate` checks one, and `--check-references --specs` checks its cases' references. Nothing else reads a specs
-directory yet: the runs still read `requests.json`, `fixtures/` and `conventions.ts`.
+`--validate` checks one, `--check-references --specs` checks its cases' references, and `--replay` compares it with
+what the harness does today. Nothing else reads a specs directory yet: the runs still read `requests.json`,
+`fixtures/` and `conventions.ts`.
 
 ```bash
 pnpm run eval:skill-layouts -- --validate --specs ~/Projects/my-specs
@@ -478,6 +479,41 @@ that isn't its directory's, with the code it came from. It doesn't judge the jud
 they're there.
 
 `spec/fixtures/specs/` is a made-up specs directory, which the specs check.
+
+### The migration check
+
+`--replay` checks that a specs directory describes what the harness does today, before the runs read one. It's
+temporary: it goes once they do. It runs no agent, and neither `tsc` nor `npm test`:
+
+```bash
+pnpm run eval:skill-layouts -- --replay --rounds "$HOME/rounds/focus/pilot,$HOME/rounds/copilot-check/pilot,$HOME/rounds/regression/pilot" \
+    --specs ~/Projects/my-specs --template ~/Projects/serenity-js-mocha-template --out ~/skill-layouts-replay
+```
+
+A case's name is its request's ID, and a rule's name is its checklist item's ID. It makes three comparisons:
+
+- **Starting projects, case by case.** It builds each case's project twice, as the harness starts a run today, from
+  the template at `config.json`'s commit, the request's fixture and the test script pointed at the local API server,
+  and from the specs, from the template at `project.json`'s commit, the project's `fixture/` and its `replacements`.
+  Both get the local API server on `config.json`'s port. It compares the two, file by file and byte for byte. The
+  project's `directories` must be today's `JOBS_DIR` and `RESULTS_DIR`, and its `ignored` paths and directories
+  must be the paths the harness leaves out of a run's diff for being the project's: `reports/`, `target/`, `jobs/` and
+  `job-results/`. A request without a case, or a case without a request, is a difference too
+- **Pattern verdicts, run by run.** For each run of the rounds with a result, it rebuilds the run's working copy, as
+  `--rescore-checks` does, and on that working copy, with the same added lines, compares the verdict
+  `conventions.ts` gives each item with the verdict of the specs' pattern rule of the same name. An item
+  `conventions.ts` doesn't score counts as n/a there. The baseline is today's `conventions.ts`, not the recorded
+  `result.json`, so a difference can only come from the specs. Where the recorded verdicts differ from today's, it
+  lists them apart, as differences from before the migration. A run whose diff applies to no version of its project
+  can't be compared, and it lists them, with why: 11 of the focus round's request 9 runs were made before
+  `CalculationJobs` moved to `system-under-test/`
+- **Skill reads, run by run.** It parses each run's stream again, with the run's agent's adapter, and compares the
+  skill files it reads with the `skillReads` its `result.json` recorded, as `<skill>/<file>`
+
+It passes when every case has its request and the same starting project, and every run gets the same verdicts on
+what it could compare, and reads the same skill files. It writes `<out>/replay/replay.md`, with a table per round and
+every difference, and `replay.json`, and exits non-zero when it fails. The specs must pass `--validate` first.
+`--check-references --specs` checks the other half of the migration, the cases' references.
 
 ## Options
 

@@ -4,6 +4,7 @@
 // pnpm run eval:skill-layouts -- --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
 // pnpm run eval:skill-layouts -- --calibrate --rounds <dir>,<dir> --template <dir> --out <dir> [--work <dir>]
 // pnpm run eval:skill-layouts -- --validate --specs <dir>
+// pnpm run eval:skill-layouts -- --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]
 //
 // Evaluates how a package's skills should be laid out: packs the Serenity/JS packages, gives them each layout's
 // skills, installs them into copies of the Mocha template, runs Kiro and GitHub Copilot on each request, and scores the
@@ -19,7 +20,7 @@ import { CaseProjects, type CaseReferenceCheck, CaseReferenceChecks } from './ca
 import { run, runBuffer, spawnWithTimeout } from './child-processes.ts';
 import { compareResults } from './compare.ts';
 import { type AgentConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles } from './conditions.ts';
-import { type Check, CHECKLIST, type ChecklistItem, conventionsScore, exercises } from './conventions.ts';
+import { type Check, checkConventions, CHECKLIST, type ChecklistItem, conventionsScore, exercises } from './conventions.ts';
 import { harnessBlinding, harnessSkillDirectories } from './harness-skills.ts';
 import { Calibration, CalibrationFiles } from './judging/calibration.ts';
 import { type Filesystem, nodeFilesystem } from './judging/filesystem.ts';
@@ -33,11 +34,12 @@ import { JudgeWorkspace } from './judging/workspace.ts';
 import { evalRoot, isLayout, type Layout, LAYOUTS } from './layouts.ts';
 import { checkExamples, checkTemplateCommit, layoutTarballs, packPackages, prepareProject } from './project.ts';
 import { checkReference, type ReferenceCheck, referenceFilesOf, renderReferenceCheck, withoutMarkers } from './references.ts';
+import { fileHashesIn, Replay, ReplayFiles, type ReplayReport, StartingProjects } from './replay.ts';
 import { loadRequests, type Request } from './requests.ts';
 import { Results } from './results.ts';
 import { type Agent, AGENTS, combineVerdicts, disagreements, type PlannedRun, planRuns, REVIEW_GUIDE, type RunKey, scoresTemplate } from './review.ts';
 import { filesIn, gitDirectoryDiff } from './rules.ts';
-import { agentsToRun, type CheckOptions, checksOf, type Config, loadConfig, type Mode, modelsOf, performRun, preflightProblems, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
+import { agentsToRun, changedFilesOf, type CheckOptions, checksOf, type Config, JOBS_DIRECTORY, loadConfig, type Mode, modelsOf, performRun, pointAtLocalApi, preflightProblems, PROJECT_EXCLUSIONS, projectFilesOf, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, RESULTS_DIRECTORY, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
 import { checksSandbox, sandboxProblems } from './sandbox.ts';
 import { renderSmoke, SMOKE_REQUEST, smokeChecks, smokeProblem } from './smoke.ts';
 import { Specs } from './specs.ts';
@@ -78,21 +80,24 @@ export interface Arguments {
     rules: string[] | undefined;
     /** Only check the specs directory, and list everything that's wrong with it */
     validateOnly: boolean;
-    /** The specs directory --validate checks, or whose cases' references --check-references checks */
+    /** The specs directory --validate checks, whose cases' references --check-references checks, or --replay compares with today's */
     specs: string | undefined;
+    /** Only compare the starting projects, the recorded rounds' pattern verdicts and their skill reads with what the specs directory gives */
+    replayOnly: boolean;
 }
 
 const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
-    + '       eval:skill-layouts --validate --specs <dir>';
+    + '       eval:skill-layouts --validate --specs <dir>\n'
+    + '       eval:skill-layouts --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]';
 
 export function parseArguments(argv: string[], cwd: string): Arguments {
     const options = new Map<string, string>();
     const flags = new Set<string>();
     for (let index = 0; index < argv.length; index++) {
         const argument = argv[index];
-        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate' ].includes(argument)) {
+        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate', '--replay' ].includes(argument)) {
             flags.add(argument);
         }
         else if ([ '--serenity-js', '--template', '--out', '--work', '--held-back', '--agent', '--layouts', '--requests', '--repeats', '--rounds', '--rules', '--specs' ].includes(argument) && argv[index + 1] && ! argv[index + 1].startsWith('--')) {
@@ -164,7 +169,15 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (calibrateOnly && ([ ...flags ].length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
         throw new Error(USAGE);
     }
-    if (calibrateOnly !== (rounds !== undefined)) {
+    // it runs no agent and no check: it reads the rounds and the specs, and rebuilds projects from the template
+    const replayOnly = flags.has('--replay');
+    if (replayOnly && ([ ...flags ].length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
+        throw new Error(USAGE);
+    }
+    if (replayOnly && (rounds === undefined || ! options.has('--specs'))) {
+        throw new Error(`--replay takes --rounds <dir>,<dir>, the recorded rounds' results, and --specs <dir>, the specs directory to compare them with\n${ USAGE }`);
+    }
+    if (! replayOnly && calibrateOnly !== (rounds !== undefined)) {
         throw new Error(`--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results, each a mode's directory, such as <round>/pilot\n${ USAGE }`);
     }
     const rules = listOf('--rules', 'rule');
@@ -181,14 +194,14 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (validateOnly && specs === undefined) {
         throw new Error(`--validate and --specs <dir> go together: the specs directory to check, with its cases/, rules/ and projects/\n${ USAGE }`);
     }
-    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly) {
-        throw new Error(`--specs <dir> goes with --validate, or with --check-references: the specs directory, with its cases/, rules/ and projects/\n${ USAGE }`);
+    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly && ! replayOnly) {
+        throw new Error(`--specs <dir> goes with --validate, --check-references or --replay: the specs directory, with its cases/, rules/ and projects/\n${ USAGE }`);
     }
     if (validateOnly && (flags.size > 1 || options.size > 1)) {
         throw new Error(USAGE);
     }
     const serenityJs = options.get('--serenity-js');
-    if (! serenityJs && ! validateOnly && ! calibrateOnly && ! summariseOnly && ! rescoreOnly && ! reparseOnly && ! compareOnly && ! rescoreChecksOnly) {
+    if (! serenityJs && ! validateOnly && ! calibrateOnly && ! replayOnly && ! summariseOnly && ! rescoreOnly && ! reparseOnly && ! compareOnly && ! rescoreChecksOnly) {
         throw new Error(`--serenity-js <clone> is required: a compiled clone of serenity-js/serenity-js on the branch with the skills\n${ USAGE }`);
     }
     const out = options.get('--out');
@@ -218,6 +231,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         rules,
         validateOnly,
         specs: specs === undefined ? undefined : resolve(cwd, specs),
+        replayOnly,
     };
 }
 
@@ -798,6 +812,47 @@ export function validateSpecs(directory: string, logged: (message: string) => vo
     logged(`${ directory } is valid: ${ counted(specs.cases.size, 'case') }, ${ counted(specs.projects.size, 'project') } and ${ counted(specs.rules.size, 'rule') }, with the patterns' ${ counted(examples, 'example') } checked`);
 }
 
+/**
+ * The migration check: compares each case's starting project with its request's, each recorded run's pattern verdicts
+ * from conventions.ts with the specs' pattern rules', and each run's skill reads with its stream's, parsed again. It
+ * writes <out>/replay/replay.md and replay.json, and fails when anything it could compare differs.
+ */
+export function replayRounds(args: Pick<Arguments, 'rounds' | 'specs' | 'template' | 'out' | 'work'>, { config = loadConfig(), logged = log }: { config?: Config, logged?: (message: string) => void } = {}): ReplayReport {
+    for (const round of args.rounds) {
+        if (! existsSync(join(round, 'mapping.json'))) {
+            throw new Error(`${ round } isn't a round's results: it has no mapping.json`);
+        }
+    }
+    const specs = validSpecs(args.specs!);
+    const filesystem = nodeFilesystem();
+    const commands = { run, runBuffer };
+    const replay = new Replay({
+        specs,
+        requests: requestsOf(),
+        startingProjects: new StartingProjects({ commands, template: args.template, commit: config.template.commit, fixtures: join(evalRoot, 'fixtures'), cases: new CaseProjects(filesystem), pointAtLocalApi, filesystem }),
+        fileHashes: fileHashesIn,
+        workingCopy: (directory, { commit, fixture }, diff) => {
+            rebuildWorkingCopy(directory, { template: args.template, commit, fixture }, diff);
+            return { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) };
+        },
+        conventions: checkConventions,
+        skillReadsOf: (agent, stream, timedOut) => adapterOf(agent).parseStream(stream, { timedOut, skills: harnessSkillDirectories() }).skillReads.map(read => read.file),
+        today: { directories: { JOBS_DIR: JOBS_DIRECTORY, RESULTS_DIR: RESULTS_DIRECTORY }, ignored: PROJECT_EXCLUSIONS },
+        port: config.apiServer.port,
+        work: args.work,
+        filesystem,
+        log: logged,
+    });
+    const report = replay.run(args.rounds);
+    const files = new ReplayFiles(args.out, filesystem);
+    files.save(report);
+    if (! report.passes()) {
+        throw new Error(`the migration check ${ report.summary() }: see ${ files.markdown }`);
+    }
+    logged(`the migration check ${ report.summary() }: ${ files.markdown }`);
+    return report;
+}
+
 /** The specs directory, read; it throws with every problem, each with its file, when there's any. */
 function validSpecs(directory: string): Specs {
     const specs = Specs.read(directory, gitDirectoryDiff(run));
@@ -816,6 +871,9 @@ if (import.meta.main) {
         const store = Results.of(args.out, args.mode);
         if (args.validateOnly) {
             validateSpecs(args.specs!);
+        }
+        else if (args.replayOnly) {
+            replayRounds(args);
         }
         else if (args.calibrateOnly) {
             await calibrateJudge(args);

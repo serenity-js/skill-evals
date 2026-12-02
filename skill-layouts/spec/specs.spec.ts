@@ -333,7 +333,7 @@ describe('a specs directory', () => {
         it('takes the specs directory, and nothing else: no results, template or checkout', () => {
             expect(parseArguments([ '--validate', '--specs', 'specs' ], '/work')).toMatchObject({ validateOnly: true, specs: '/work/specs' });
             expect(() => parseArguments([ '--validate' ], '/work')).toThrow('--validate and --specs <dir> go together');
-            expect(() => parseArguments([ '--specs', 'specs', '--out', '/out' ], '/work')).toThrow('--specs <dir> goes with --validate, or with --check-references');
+            expect(() => parseArguments([ '--specs', 'specs', '--out', '/out' ], '/work')).toThrow('--specs <dir> goes with --validate, --check-references or --replay');
             expect(() => parseArguments([ '--validate', '--specs', 'specs', '--pilot' ], '/work')).toThrow(/usage/);
         });
 
