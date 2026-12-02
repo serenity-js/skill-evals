@@ -395,7 +395,9 @@ directory holds:
 
 - `before/`, the example's `before/`, or an empty project when it has none, as for a single-file example
 - `after/`, the example's `after/`, or, for a single-file example, the file at its name, such as `after/names-the-greeting.ts`
-- `change.diff`, the difference, as a run's diff shows it, with the paths in the project
+- `change.diff`, the difference, as a run's diff shows it, with the paths in the project. It's built regardless of any
+  `.gitignore` in the example or the developer's global git ignore, so it holds every file the change added, as `after/`
+  does
 - `request.md` and `reply.md`, the example's, or a line that says it has none
 - `rules/<rule>/README.md` and `rules.md`, with the example's rule alone
 

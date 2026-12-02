@@ -427,6 +427,15 @@ describe('calibrating the judge', () => {
             expect(change.diff).toContain('+++ b/src/a.ts\n@@ -0,0 +1 @@\n+export const answer = 42;\n');
         });
 
+        it("keeps a file the example's .gitignore would exclude in the diff, so the judge scores the whole change", () => {
+            write(join(root, 'specs', 'pass', 'adds', 'after', '.gitignore'), 'ignored.ts\n');
+            write(join(root, 'specs', 'pass', 'adds', 'after', 'ignored.ts'), 'export const answer = 42;\n');
+            const change = examples.build(join(root, 'example'), Example.at(join(root, 'specs', 'pass', 'adds'), 'rules/a-rule/pass/adds', Verdict.pass));
+
+            expect(filesIn(change.project.after)).toEqual([ '.gitignore', 'ignored.ts' ]);
+            expect(change.diff).toContain('+++ b/ignored.ts\n@@ -0,0 +1 @@\n+export const answer = 42;\n');
+        });
+
         it('hashes the projects, so a session of an example is reused only while the example is the same, and leaves only them behind', () => {
             const one = examples.build(join(root, 'one'), exampleOf('rules/descriptive-names/fail/one-letter-names'));
             const same = examples.build(join(root, 'same'), exampleOf('rules/descriptive-names/fail/one-letter-names'));

@@ -90,12 +90,14 @@ export class ExampleProjects {
      */
     private diffOf(directory: string): string {
         const repository = join(directory, 'change.git');
-        const git = (args: string[]) => this.commands.run('git', [ '-c', 'core.quotePath=false', `--git-dir=${ repository }`, ...args ], { cwd: directory, stdio: 'pipe' });
+        // core.excludesFile=/dev/null and --force ignore any .gitignore, global excludes or info/exclude, so the diff
+        // holds every file the change added, whatever a developer's git is set up to ignore; the judge sees them in after/
+        const git = (args: string[]) => this.commands.run('git', [ '-c', 'core.quotePath=false', '-c', 'core.excludesFile=/dev/null', `--git-dir=${ repository }`, ...args ], { cwd: directory, stdio: 'pipe' });
         try {
             git([ 'init', '--quiet' ]);
-            git([ `--work-tree=${ join(directory, 'before') }`, 'add', '--all' ]);
+            git([ `--work-tree=${ join(directory, 'before') }`, 'add', '--all', '--force' ]);
             const tree = git([ 'write-tree' ]).trim();
-            git([ `--work-tree=${ join(directory, 'after') }`, 'add', '--all' ]);
+            git([ `--work-tree=${ join(directory, 'after') }`, 'add', '--all', '--force' ]);
             return git([ 'diff', '--cached', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', tree ]);
         }
         finally {
