@@ -403,7 +403,8 @@ directory holds:
 
 It has no `reference/`, and the prompt for an example doesn't mention one. It says that `request.md` and `reply.md`
 may say there's none, and that the change is then scored against the rules alone. The diff and the reply are blinded,
-as a run's are. An example's sessions are kept, and reused by fingerprint, as a run's are, in
+as a run's are; the request and the projects aren't, as a run's aren't, so a rule's example shouldn't name a skill it
+wants kept from the judge. An example's sessions are kept, and reused by fingerprint, as a run's are, in
 `<out>/calibration/sessions/examples/<rule>/<verdict>/<example>/<n>/`.
 
 ### The protocol
@@ -508,8 +509,8 @@ any. A specs directory holds:
   A rule the judge scores has the README alone. `--validate` refuses a rule with one of `rule.yml` and `applies.yml`
   but not the other
 
-A specs directory may not contain a symbolic link under `cases/` or `projects/`: the harness reads and copies those
-trees, and writes over them, outside the checks' sandbox, so `--validate` refuses any link in one, naming its path.
+A specs directory may not contain a symbolic link under `cases/`, `projects/` or `rules/`: the harness reads and copies
+those trees, and writes over them, outside the checks' sandbox, so `--validate` refuses any link in one, naming its path.
 Nor may it contain a `.git`, a directory or a file, in any case, anywhere under `cases/`, `projects/` or `rules/`: git
 would take it for a repository's, and run the commands its configuration names, such as a diff driver's. `--validate`,
 `--check-references --specs` and `--replay` refuse one, naming its path, before they read anything else, and the
@@ -622,7 +623,7 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   judge scores, and `--rules` names rules of the specs directory: see [With a specs directory](#with-a-specs-directory).
   Give it an `--out` of its own too
 - `--validate --specs <dir>` checks a specs directory, and takes nothing else: see [Specs directories](#specs-directories).
-  `--specs` goes with `--validate` or `--calibrate` only
+  `--specs` goes with `--validate`, `--check-references`, `--calibrate` or `--replay` only
 - `--prepare-only` builds and checks everything up to the runs
 - `--summarise` only reads the results, and writes `summary.md` and `summary.json`. It never changes a run's
   `result.json`, so it's safe anywhere, including inside a sandbox. It honours `--agent`, as do the summaries

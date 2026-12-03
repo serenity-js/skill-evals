@@ -248,12 +248,17 @@ describe('a specs directory', () => {
             }), [
                 'projects/greeter/project.json: template.commit is "--output=/tmp/x", not a commit SHA, as hexadecimal',
             ] ],
-            [ 'a case or a project has a symbolic link in it', () => {
+            [ 'a case, a project or a rule has a symbolic link in it', () => {
                 symlinkSync('/etc', path('cases/greet-a-visitor/expected/secrets'));
                 symlinkSync('../../../outside', path('projects/greeter/fixture/escape'));
+                // an example is read and copied too, into what the judge is given
+                symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/leak.ts'));
+                symlinkSync('/etc', path('rules/descriptive-names/fail/one-letter-names/after/secrets'));
             }, [
                 'cases/greet-a-visitor/expected/secrets is a symbolic link, which a specs directory may not have',
                 'projects/greeter/fixture/escape is a symbolic link, which a specs directory may not have',
+                'rules/descriptive-names/fail/one-letter-names/after/secrets is a symbolic link, which a specs directory may not have',
+                'rules/descriptive-names/pass/leak.ts is a symbolic link, which a specs directory may not have',
             ] ],
             [ 'a project has no project.json', () => rmSync(path('projects/greeter/project.json')), [
                 'projects/greeter/project.json is missing',

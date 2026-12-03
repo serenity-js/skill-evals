@@ -225,9 +225,11 @@ const CASE_ENTRIES: Entries = { 'prompt.md': 'file', 'case.json': 'file', expect
 const TOP_LEVEL = [ 'cases', 'rules', 'projects' ] as const;
 
 /**
- * Every symbolic link under `cases/` and `projects/`, each as a problem naming its path. The harness copies and reads
- * those trees, and writes over them, outside the checks' sandbox, so a link in one could read or write a file outside
- * the specs directory. Refusing them keeps the trees to real files and directories, whatever a link points at.
+ * Every symbolic link under `cases/`, `projects/` and `rules/`, each as a problem naming its path. The harness copies
+ * and reads those trees, and writes over them, outside the checks' sandbox, so a link in one could read or write a
+ * file outside the specs directory: a rule's examples are read and copied into what the judge is given, as a case's
+ * reference and a project's fixture are copied into a working copy. Refusing them keeps the trees to real files and
+ * directories, whatever a link points at.
  */
 function linkProblems(directory: string): string[] {
     const links: string[] = [];
@@ -245,7 +247,7 @@ function linkProblems(directory: string): string[] {
             }
         }
     };
-    for (const top of [ 'cases', 'projects' ] as const) {
+    for (const top of [ 'cases', 'projects', 'rules' ] as const) {
         if (isDirectory(join(directory, top))) {
             walk(join(directory, top));
         }

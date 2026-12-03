@@ -186,7 +186,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     }
     const rules = listOf('--rules', 'rule');
     if (rules && ! calibrateOnly) {
-        throw new Error(`--rules goes with --calibrate: the rules of the checklist to judge and report\n${ USAGE }`);
+        throw new Error(`--rules goes with --calibrate: the rules to judge and report, of the checklist's items, or of the specs directory's rules with --specs\n${ USAGE }`);
     }
     const validateOnly = flags.has('--validate');
     const specs = options.get('--specs');
