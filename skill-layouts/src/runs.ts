@@ -350,6 +350,13 @@ export function startRun(run: PlannedRun, request: Request, project: string, wor
 }
 
 /**
+ * A run's saved diff that doesn't apply to the project it's rebuilt over, which is the run's own history rather than a
+ * failure of the harness: --rescore-checks reports it, and the migration check counts the run as incomparable. Every
+ * other failure of a rebuild, such as a template commit that isn't in the clone, is the harness's to stop for.
+ */
+export class DiffDidNotApply extends Error {}
+
+/**
  * Rebuilds a run's working copy where it's gone: the template at the commit the run started from, with the request's
  * fixture, committed, as startRun commits them, and the TypeScript files of the run's saved diff applied. The patterns
  * only read TypeScript files, and the harness's own changes, such as the test script's URL, are in package.json.
@@ -375,7 +382,7 @@ export function rebuildWorkingCopy(directory: string, { template, commit, fixtur
     }
     catch (error) {
         const reason = String((error as { stderr?: Buffer }).stderr ?? '').trim().split('\n')[0];
-        throw new Error(`its diff doesn't apply to the template at ${ commit }${ fixture ? ` with the ${ fixture } fixture` : '' }: ${ reason }`);
+        throw new DiffDidNotApply(`its diff doesn't apply to the template at ${ commit }${ fixture ? ` with the ${ fixture } fixture` : '' }: ${ reason }`);
     }
 }
 

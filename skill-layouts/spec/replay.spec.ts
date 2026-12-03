@@ -10,11 +10,11 @@ import { run, runBuffer } from '../src/child-processes.ts';
 import { parseArguments, replayRounds } from '../src/cli.ts';
 import type { ChangedFile, Check } from '../src/conventions.ts';
 import { nodeFilesystem } from '../src/judging/filesystem.ts';
-import { fileHashesIn, Replay, type ReplayDependencies, ReplayFiles, StartingProjects, type WorkingCopy } from '../src/replay.ts';
+import { fileHashesIn, Replay, type ReplayDependencies, ReplayFiles, StartingProjects, type WorkingCopyRebuild } from '../src/replay.ts';
 import type { Request } from '../src/requests.ts';
 import type { PlannedRun } from '../src/review.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
-import { pointAtLocalApi } from '../src/runs.ts';
+import { loadConfig, pointAtLocalApi } from '../src/runs.ts';
 import { Specs } from '../src/specs.ts';
 import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
@@ -71,7 +71,7 @@ describe('the migration check', () => {
         requests: new Map([ [ request.id, request ] ]),
         startingProjects: startingProjects(),
         fileHashes: fileHashesIn,
-        workingCopy: () => ({ files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } }),
+        workingCopy: () => ({ copy: { files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } } }),
         conventions: () => [],
         patternItems: [ { id: 'strict-equality', judge: false }, { id: 'const-over-let', judge: false }, { id: 'descriptive-names', judge: true } ],
         skillReadsOf: () => [],
@@ -215,9 +215,9 @@ describe('the migration check', () => {
             const given: Array<{ directory: string, commit: string, fixture: string | undefined, diff: string }> = [];
 
             const report = replayWith({
-                workingCopy: (directory, project, diff): WorkingCopy => {
+                workingCopy: (directory, project, diff): WorkingCopyRebuild => {
                     given.push({ directory, ...project, diff });
-                    return { files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } };
+                    return { copy: { files: [ added('src/greeting.ts', LOOSE) ], project: { before: [], after: [] } } };
                 },
                 conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [ "src/greeting.ts:1: name == 'Ada'" ] } ],
             }).run([ round ]);
@@ -257,9 +257,7 @@ describe('the migration check', () => {
             writeRun('aaaa0001');
 
             const report = replayWith({
-                workingCopy: () => {
-                    throw new Error('patch failed: src/visitors.ts:2');
-                },
+                workingCopy: () => ({ diffDidNotApply: 'patch failed: src/visitors.ts:2' }),
                 conventions: () => [ { item: 'strict-equality' as never, verdict: 'fail', evidence: [] } ],
             }).run([ round ]);
 
@@ -267,6 +265,29 @@ describe('the migration check', () => {
             expect(report.runs[0].incomparable).toBe('patch failed: src/visitors.ts:2');
             expect(report.passes()).toBe(true);
             expect(report.toMarkdown()).toContain(`- aaaa0001 (${ request.id }): patch failed: src/visitors.ts:2`);
+        });
+
+        it("stops the check when a run's working copy can't be built for any other reason, rather than reporting it as incomparable", () => {
+            writeRun('aaaa0001');
+
+            expect(() => replayWith({
+                workingCopy: () => {
+                    throw new Error("fatal: not a valid object name: 'deadbeef'");
+                },
+            }).run([ round ])).toThrow("run aaaa0001, in focus: its working copy couldn't be built: fatal: not a valid object name: 'deadbeef'");
+        });
+
+        it("removes the scratch directory of a run whose working copy couldn't be built", () => {
+            writeRun('aaaa0001');
+
+            expect(() => replayWith({
+                workingCopy: (directory: string) => {
+                    mkdirSync(directory, { recursive: true });
+                    writeFileSync(join(directory, 'half-built.ts'), '');
+                    throw new Error('no such fixture');
+                },
+            }).run([ round ])).toThrow('no such fixture');
+            expect(existsSync(join(work, 'replay', 'runs', 'focus', 'aaaa0001'))).toBe(false);
         });
 
         it('lists apart the verdicts the run recorded that conventions.ts no longer gives, which came before the migration', () => {
@@ -332,8 +353,19 @@ describe('the migration check', () => {
         });
     });
 
-    it('writes its report, with a table per round, in <out>/replay', () => {
-        writeRun('aaaa0001');
+    it('stops the check, rather than reporting a run as incomparable, when the round names a template commit the clone doesn\'t have', () => {
+        // a request requests.json has, so the run is replayed rather than listed as having none
+        writeFileSync(join(round, 'mapping.json'), JSON.stringify([ { id: 'aaaa0001', agent: 'kiro', layout: 'b', request: '8-control', repeat: 1 } ]));
+        writeFileSync(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' } }, agents: {} }));
+        writeRun('aaaa0001', { diff: 'a diff that never gets applied', stream: null });
+
+        expect(() => replayRounds(
+            { rounds: [ round ], specs: specsDirectory, template, out: join(root, 'out'), work },
+            { config: { ...loadConfig(), template: { commit } }, logged: () => undefined },
+        )).toThrow(/run aaaa0001, in focus: its working copy couldn't be built: /);
+    });
+
+    it('writes its report, with a table per round, in <out>/replay', () => {        writeRun('aaaa0001');
         const report = replayWith().run([ round ]);
         const files = new ReplayFiles(join(root, 'out'), filesystem);
 

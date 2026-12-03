@@ -344,10 +344,20 @@ export class ReplayReport {
 }
 
 /** A run's working copy, rebuilt: the files its diff added lines to, as it left them, and the project's files before and after it. */
-export interface WorkingCopy {
+export interface RebuiltWorkingCopy {
     files: ChangedFile[];
     project: ProjectFiles;
 }
+
+/**
+ * What rebuilding a run's working copy gives: the copy, or the reason its saved diff doesn't apply to its project,
+ * which is the run's own history and leaves it incomparable. Every other failure of a rebuild is the harness's to stop
+ * for, so it's thrown rather than returned: a check that couldn't rebuild anything would otherwise report that it
+ * passes, with every run listed as incomparable.
+ */
+export type WorkingCopyRebuild =
+    | { copy: RebuiltWorkingCopy, diffDidNotApply?: undefined }
+    | { diffDidNotApply: string, copy?: undefined };
 
 /** What a Replay works with. */
 export interface ReplayDependencies {
@@ -356,8 +366,11 @@ export interface ReplayDependencies {
     requests: ReadonlyMap<string, Request>;
     startingProjects: Pick<StartingProjects, 'ofRequest' | 'ofCase'>;
     fileHashes: (directory: string) => ReadonlyMap<string, string>;
-    /** Rebuilds a run's working copy in `directory`, as --rescore-checks does; it throws when the diff doesn't apply */
-    workingCopy: (directory: string, project: { commit: string, fixture: string | undefined }, diff: string) => WorkingCopy;
+    /**
+     * Rebuilds a run's working copy in `directory`, as --rescore-checks does. It gives the reason when the run's saved
+     * diff doesn't apply, and throws for anything else that stops the rebuild
+     */
+    workingCopy: (directory: string, project: { commit: string, fixture: string | undefined }, diff: string) => WorkingCopyRebuild;
     /** conventions.ts's verdicts */
     conventions: (files: ChangedFile[], project: ProjectFiles) => Check[];
     /**
@@ -501,14 +514,20 @@ export class Replay {
     private compareVerdicts(round: string, run: PlannedRun, request: Request, commit: string, diff: string, recorded: readonly Check[]): { rules?: number, differences?: VerdictDifference[], earlier?: EarlierDifference[], incomparable?: string } {
         const { specs, workingCopy, conventions, work, filesystem } = this.dependencies;
         const directory = join(work, 'replay', 'runs', round, run.id);
-        let copy: WorkingCopy;
+        let rebuilt: WorkingCopyRebuild;
         try {
-            copy = workingCopy(directory, { commit, fixture: request.fixture }, diff);
+            rebuilt = workingCopy(directory, { commit, fixture: request.fixture }, diff);
         }
         catch (error) {
+            // anything but a diff that doesn't apply stops the check: a run it can't rebuild is a run it hasn't compared
             filesystem.remove(directory);
-            return { incomparable: (error as Error).message };
+            throw new Error(`run ${ run.id }, in ${ round }: its working copy couldn't be built: ${ (error as Error).message }`);
         }
+        if (rebuilt.diffDidNotApply !== undefined) {
+            filesystem.remove(directory);
+            return { incomparable: rebuilt.diffDidNotApply };
+        }
+        const copy = rebuilt.copy;
         try {
             const today = conventions(copy.files, copy.project);
             const change = Change.of(copy.files, copy.project.before);

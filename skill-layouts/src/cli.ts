@@ -39,7 +39,7 @@ import { loadRequests, type Request } from './requests.ts';
 import { Results } from './results.ts';
 import { type Agent, AGENTS, combineVerdicts, disagreements, type PlannedRun, planRuns, REVIEW_GUIDE, type RunKey, scoresTemplate } from './review.ts';
 import { filesIn, gitDirectoryDiff } from './rules.ts';
-import { agentsToRun, changedFilesOf, type CheckOptions, checksOf, type Config, JOBS_DIRECTORY, loadConfig, type Mode, modelsOf, performRun, pointAtLocalApi, preflightProblems, PROJECT_EXCLUSIONS, projectFilesOf, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, RESULTS_DIRECTORY, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
+import { agentsToRun, changedFilesOf, type CheckOptions, checksOf, type Config, DiffDidNotApply, JOBS_DIRECTORY, loadConfig, type Mode, modelsOf, performRun, pointAtLocalApi, preflightProblems, PROJECT_EXCLUSIONS, projectFilesOf, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, RESULTS_DIRECTORY, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
 import { checksSandbox, sandboxProblems } from './sandbox.ts';
 import { renderSmoke, SMOKE_REQUEST, smokeChecks, smokeProblem } from './smoke.ts';
 import { Specs } from './specs.ts';
@@ -839,8 +839,17 @@ export function replayRounds(args: Pick<Arguments, 'rounds' | 'specs' | 'templat
         startingProjects: new StartingProjects({ commands, template: args.template, commit: config.template.commit, fixtures: join(evalRoot, 'fixtures'), cases: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }), pointAtLocalApi, filesystem }),
         fileHashes: fileHashesIn,
         workingCopy: (directory, { commit, fixture }, diff) => {
-            rebuildWorkingCopy(directory, { template: args.template, commit, fixture }, diff);
-            return { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) };
+            try {
+                rebuildWorkingCopy(directory, { template: args.template, commit, fixture }, diff);
+            }
+            catch (error) {
+                // the run's own history, which leaves it incomparable; anything else stops the check
+                if (error instanceof DiffDidNotApply) {
+                    return { diffDidNotApply: error.message };
+                }
+                throw error;
+            }
+            return { copy: { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) } };
         },
         conventions: checkConventions,
         patternItems: CHECKLIST.filter(item => item.scoredBy === 'patterns').map(item => ({ id: item.id, judge: PATTERN_ITEMS_THE_JUDGE_SCORES.includes(item.id) })),

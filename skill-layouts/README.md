@@ -512,7 +512,9 @@ A case's name is its request's ID, and a rule's name is its checklist item's ID.
   `result.json`, so a difference can only come from the specs. Where the recorded verdicts differ from today's, it
   lists them apart, as differences from before the migration. A run whose diff applies to no version of its project
   can't be compared, and it lists them, with why: 11 of the focus round's request 9 runs were made before
-  `CalculationJobs` moved to `system-under-test/`
+  `CalculationJobs` moved to `system-under-test/`. A diff that doesn't apply is the only rebuild failure it tolerates:
+  anything else, such as a template commit the clone doesn't have, stops the check with an error, since a run it
+  couldn't rebuild is a run it hasn't compared
 - **Skill reads, run by run.** It parses each run's stream again, with the run's agent's adapter, and compares the
   skill files it reads with the `skillReads` its `result.json` recorded, as `<skill>/<file>`
 
