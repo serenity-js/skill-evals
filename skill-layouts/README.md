@@ -509,8 +509,9 @@ any. A specs directory holds:
   A rule the judge scores has the README alone. `--validate` refuses a rule with one of `rule.yml` and `applies.yml`
   but not the other
 
-A specs directory may not contain a symbolic link under `cases/`, `projects/` or `rules/`: the harness reads and copies
-those trees, and writes over them, outside the checks' sandbox, so `--validate` refuses any link in one, naming its path.
+A specs directory may not contain a symbolic link under `cases/`, `projects/` or `rules/`, hidden ones included:
+the harness reads and copies those trees, and writes over them, outside the checks' sandbox, so `--validate` refuses
+any link in one, naming its path.
 Nor may it contain a `.git`, a directory or a file, in any case, anywhere under `cases/`, `projects/` or `rules/`: git
 would take it for a repository's, and run the commands its configuration names, such as a diff driver's. `--validate`,
 `--check-references --specs` and `--replay` refuse one, naming its path, before they read anything else, and the

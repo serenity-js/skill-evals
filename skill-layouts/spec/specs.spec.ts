@@ -248,6 +248,12 @@ describe('a specs directory', () => {
             }), [
                 'projects/greeter/project.json: template.commit is "--output=/tmp/x", not a commit SHA, as hexadecimal',
             ] ],
+            [ "a rule has a hidden symbolic link in an example, which the judge's copy would keep", () => {
+                write('rules/descriptive-names/pass/dotfiles/after/greeting.ts', 'export const greeting = () => `Hello!`;\n');
+                symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/dotfiles/after/.env'));
+            }, [
+                'rules/descriptive-names/pass/dotfiles/after/.env is a symbolic link, which a specs directory may not have',
+            ] ],
             [ 'a case, a project or a rule has a symbolic link in it', () => {
                 symlinkSync('/etc', path('cases/greet-a-visitor/expected/secrets'));
                 symlinkSync('../../../outside', path('projects/greeter/fixture/escape'));
