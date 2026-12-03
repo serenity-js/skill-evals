@@ -6,7 +6,7 @@
 // recorded. It knows nothing of any specs directory: a case's name is its request's ID, and a rule's name is its
 // checklist item's ID. It's temporary: it goes once the runs read a specs directory.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
@@ -41,7 +41,9 @@ export function fileHashesIn(directory: string): ReadonlyMap<string, string> {
                 walk(path);
             }
             else if (entry.isFile()) {
-                hashes.set(relative_, createHash('sha256').update(readFileSync(path)).digest('hex'));
+                // the mode too, so a file that's executable on one side and not the other is a difference
+                const mode = (lstatSync(path).mode & 0o777).toString(8);
+                hashes.set(relative_, `${ mode }:${ createHash('sha256').update(readFileSync(path)).digest('hex') }`);
             }
         }
     };
@@ -293,7 +295,7 @@ export class ReplayReport {
             '',
             `It ${ this.summary() }.`,
             '',
-            '## Pattern rules',
+            '## Pattern coverage',
             '',
             ...listed(this.coverage),
             '',
@@ -402,6 +404,17 @@ export class Replay {
 
     run(roundDirectories: readonly string[]): ReplayReport {
         const { specs, requests } = this.dependencies;
+        // a round's name is a section of the report and a directory the runs are rebuilt in, so two of a name would
+        // merge in one and share the other
+        const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
+        const repeated = names.find((name, index) => names.indexOf(name) !== index);
+        if (repeated !== undefined) {
+            throw new Error(`two rounds are named ${ repeated }: give each round's results a directory of its own name`);
+        }
+        const unsafe = names.find(name => ! isSafeName(name));
+        if (unsafe !== undefined) {
+            throw new Error(`a round is named ${ JSON.stringify(unsafe) }, which isn't a name of its own: give its results a directory of its own name`);
+        }
         const coverage = this.patternCoverageProblems();
         const unmatched = [
             ...[ ...requests.keys() ].filter(id => ! specs.cases.has(id)).map(id => `request ${ id } has no case`),
@@ -431,6 +444,12 @@ export class Replay {
         });
     }
 
+    /**
+     * A case's two starting projects, compared. Unlike a run, a project it can't build is a difference rather than a
+     * stop: the specs name the project, so failing to build one is something the specs got wrong, which is what this
+     * check is for. `name` needs no check as a path: it's a directory of the specs' `cases/`, which readdirSync gives,
+     * and which Replay.run has matched against a request's id.
+     */
     private compareProjects(name: string, project: Project): ProjectComparison {
         const { requests, startingProjects, fileHashes, port, work, filesystem, today, log } = this.dependencies;
         const urls = urlsOf(port);
@@ -482,14 +501,19 @@ export class Replay {
         if (! commit) {
             throw new Error(`${ name }'s conditions.json doesn't record the template's commit, which the runs started from`);
         }
+        // a run's id names the directory it's rebuilt and deleted in; records.ts refuses an id that isn't a name of its
+        // own, so a crafted mapping.json can't carry a path that escapes <work> into a recursive delete
         const planned = results.plan();
-        // a run's id names the directory it's rebuilt and deleted in, so a crafted mapping.json can't carry a path
-        // that escapes <work>, as `..` or an absolute path would, into a recursive delete
-        const unsafe = planned.find(run => ! isSafeName(run.id));
-        if (unsafe) {
-            throw new Error(`${ name }'s mapping.json has a run whose id isn't a safe name: ${ JSON.stringify(unsafe.id) }`);
+        if (planned.length === 0) {
+            throw new Error(`${ name }'s mapping.json plans no runs`);
         }
-        const runs = planned.filter(run => results.hasResult(run.id)).map(run => this.replayRun(name, results, run, commit));
+        // a planned run without a result never ran, which is ordinary for a round stopped part way, or run with
+        // --agent; a round where none of them ran has nothing to compare, and would otherwise pass having done nothing
+        const withResults = planned.filter(run => results.hasResult(run.id));
+        if (withResults.length === 0) {
+            throw new Error(`no run of ${ name } has a result.json, so the round was never compared`);
+        }
+        const runs = withResults.map(run => this.replayRun(name, results, run, commit));
         log(`${ name }: ${ plural(runs.length, 'run') } replayed, ${ runs.filter(run => ! run.agrees()).length } with differences, ${ runs.filter(run => ! run.isComparable()).length } whose verdicts can't be compared`);
         return runs;
     }
@@ -504,8 +528,14 @@ export class Replay {
             : { skillReads: { recorded: [ ...new Set(record.skillReads.map(read => read.file)) ].sort(), reparsed: [ ...new Set(skillReadsOf(run.agent, stream, record.timedOut)) ].sort() } };
         const request = requests.get(run.request);
         const diff = files.read('diff');
-        if (request === undefined || diff === undefined) {
-            return RunReplay.of({ round, run, incomparable: request === undefined ? `requests.json has no ${ run.request }` : 'it has no diff.patch', ...skillReads });
+        // only a diff that doesn't apply leaves a run incomparable. A result.json without its diff.patch is a
+        // truncated record, and a request requests.json doesn't have is a round the specs don't cover: either way the
+        // run's verdicts go unchecked, which the check has to stop for rather than report as a run it skipped
+        if (request === undefined) {
+            throw new Error(`run ${ run.id }, in ${ round }: requests.json has no ${ run.request }, so its verdicts were never compared`);
+        }
+        if (diff === undefined) {
+            throw new Error(`run ${ run.id }, in ${ round }: it has a result.json, but no diff.patch, so its verdicts were never compared`);
         }
         return RunReplay.of({ round, run, ...this.compareVerdicts(round, run, request, commit, diff, record.checks), ...skillReads });
     }

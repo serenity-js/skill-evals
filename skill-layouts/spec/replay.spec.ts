@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -309,11 +309,40 @@ describe('the migration check', () => {
             expect(existsSync(join(work, 'replay', 'runs', 'focus', 'aaaa0002'))).toBe(false);
         });
 
-        it("refuses a run whose id isn't a safe name, before it builds or deletes a scratch directory for it", () => {
+        it("refuses a run whose id isn't a name of its own, before it builds or deletes a scratch directory for it", () => {
             writeFileSync(join(round, 'mapping.json'), JSON.stringify([ { id: '../../escape', agent: 'kiro', layout: 'b', request: request.id, repeat: 1 } ]));
 
-            expect(() => replayWith().run([ round ])).toThrow("focus's mapping.json has a run whose id isn't a safe name: \"../../escape\"");
+            expect(() => replayWith().run([ round ])).toThrow('[0].id is "../../escape", not a name of its own, without a path separator');
             expect(existsSync(join(work, 'replay', 'runs', 'focus'))).toBe(false);
+        });
+
+        it("stops the check when a reviewed run's diff.patch is gone, rather than reporting it as incomparable", () => {
+            writeRun('aaaa0001', { diff: null });
+
+            expect(() => replayWith().run([ round ]))
+                .toThrow('run aaaa0001, in focus: it has a result.json, but no diff.patch, so its verdicts were never compared');
+        });
+
+        it("stops the check when a run is of a request requests.json doesn't have", () => {
+            writeRun('aaaa0001');
+
+            expect(() => replayWith({ requests: new Map() }).run([ round ]))
+                .toThrow(`run aaaa0001, in focus: requests.json has no ${ request.id }, so its verdicts were never compared`);
+        });
+
+        it('stops the check when a round has no runs to replay at all', () => {
+            expect(() => replayWith().run([ round ])).toThrow('no run of focus has a result.json, so the round was never compared');
+            writeFileSync(join(round, 'mapping.json'), '[]');
+            expect(() => replayWith().run([ round ])).toThrow("focus's mapping.json plans no runs");
+        });
+
+        it('refuses two rounds of the same name, which would share a scratch directory and one section of the report', () => {
+            writeRun('aaaa0001');
+            const other = join(root, 'elsewhere', 'focus', 'pilot');
+            mkdirSync(other, { recursive: true });
+            cpSync(round, other, { recursive: true });
+
+            expect(() => replayWith().run([ round, other ])).toThrow('two rounds are named focus: give each round\'s results a directory of its own name');
         });
     });
 
@@ -365,6 +394,30 @@ describe('the migration check', () => {
         )).toThrow(/run aaaa0001, in focus: its working copy couldn't be built: /);
     });
 
+    it("lists a run whose saved diff git apply rejects as incomparable, with git's reason", () => {
+        writeFileSync(join(round, 'mapping.json'), JSON.stringify([ { id: 'aaaa0001', agent: 'kiro', layout: 'b', request: '8-control', repeat: 1 } ]));
+        writeRun('aaaa0001', { stream: null, diff: [
+            'diff --git a/src/missing.ts b/src/missing.ts',
+            '--- a/src/missing.ts',
+            '+++ b/src/missing.ts',
+            '@@ -1 +1 @@',
+            '-the old line',
+            '+the new line',
+            '',
+        ].join('\n') });
+        const out = join(root, 'out');
+
+        // the made-up specs cover two of the checklist's pattern items, so the check fails on its coverage either way
+        expect(() => replayRounds(
+            { rounds: [ round ], specs: specsDirectory, template, out, work },
+            { config: { ...loadConfig(), template: { commit } }, logged: () => undefined },
+        )).toThrow(/the migration check fails/);
+
+        const report = JSON.parse(readFileSync(join(out, 'replay', 'replay.json'), 'utf8')) as { runs: Array<{ incomparable?: string }> };
+        expect(report.runs[0].incomparable).toMatch(/^its diff doesn't apply to the template at /);
+        expect(report.runs[0].incomparable).toContain('src/missing.ts');
+    });
+
     it('writes its report, with a table per round, in <out>/replay', () => {        writeRun('aaaa0001');
         const report = replayWith().run([ round ]);
         const files = new ReplayFiles(join(root, 'out'), filesystem);
@@ -390,16 +443,18 @@ describe('--replay', () => {
             .toMatchObject({ replayOnly: true, rounds: [ '/work/one/pilot', '/work/two/pilot' ], specs: '/work/specs', template: '/work/template', out: '/work/out' });
     });
 
-    it('needs both the rounds and the specs', () => {
-        expect(() => parseArguments([ '--replay', '--specs', 'specs', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
-        expect(() => parseArguments([ '--replay', '--rounds', 'one', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
+    it('needs the rounds, the specs and the template', () => {
+        expect(() => parseArguments([ '--replay', '--specs', 'specs', '--template', 't', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
+        expect(() => parseArguments([ '--replay', '--rounds', 'one', '--template', 't', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
+        // without it the template would be guessed from the current directory, and every run would fail to rebuild
+        expect(() => parseArguments([ '--replay', '--rounds', 'one', '--specs', 'specs', '--out', 'out' ], '/work')).toThrow('--replay takes --rounds <dir>,<dir>');
     });
 
     it("doesn't combine with another action, or an agent", () => {
         for (const other of [ '--calibrate', '--validate', '--pilot', '--check-references' ]) {
-            expect(() => parseArguments([ '--replay', other, '--rounds', 'one', '--specs', 'specs', '--out', 'out' ], '/work'), other).toThrow(/usage/);
+            expect(() => parseArguments([ '--replay', other, '--rounds', 'one', '--specs', 'specs', '--template', 't', '--out', 'out' ], '/work'), other).toThrow(/usage/);
         }
-        expect(() => parseArguments([ '--replay', '--agent', 'kiro', '--rounds', 'one', '--specs', 'specs', '--out', 'out' ], '/work')).toThrow(/usage/);
+        expect(() => parseArguments([ '--replay', '--agent', 'kiro', '--rounds', 'one', '--specs', 'specs', '--template', 't', '--out', 'out' ], '/work')).toThrow(/usage/);
     });
 
     it("refuses a round that isn't one, and specs that aren't valid, before it builds anything", () => {
@@ -442,6 +497,17 @@ describe('fileHashesIn', () => {
         expect(one.get('link')).toBe('link:../one');
         expect(other.get('link')).toBe('link:../another');
         expect(one.get('a.ts')).toBe(other.get('a.ts'));
+    });
+
+    it("tells a file that's executable from the same file that isn't", () => {
+        writeFileSync(join(root, 'run.sh'), '#!/bin/sh\necho hi\n');
+        const plain = fileHashesIn(root);
+
+        chmodSync(join(root, 'run.sh'), 0o755);
+        const executable = fileHashesIn(root);
+
+        expect(plain.get('run.sh')).not.toBe(executable.get('run.sh'));
+        expect(executable.get('run.sh')).toMatch(/^755:/);
     });
 
     it("doesn't follow a linked directory, so it can't read or loop outside the tree", () => {

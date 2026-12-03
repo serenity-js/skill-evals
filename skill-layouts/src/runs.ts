@@ -381,6 +381,12 @@ export function rebuildWorkingCopy(directory: string, { template, commit, fixtur
         runBuffer('git', [ 'apply', '--include=*.ts', patch ], { cwd: directory, stdio: 'pipe' });
     }
     catch (error) {
+        // only git's own refusal of the patch, which it reports by exiting non-zero; a process stopped by a signal, or
+        // output that overran the buffer, says nothing about the diff, so it's the harness's to stop for
+        const { status, signal } = error as { status?: number | null, signal?: string | null };
+        if (signal || typeof status !== 'number') {
+            throw error;
+        }
         const reason = String((error as { stderr?: Buffer }).stderr ?? '').trim().split('\n')[0];
         throw new DiffDidNotApply(`its diff doesn't apply to the template at ${ commit }${ fixture ? ` with the ${ fixture } fixture` : '' }: ${ reason }`);
     }

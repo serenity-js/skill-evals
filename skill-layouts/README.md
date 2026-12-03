@@ -490,7 +490,7 @@ pnpm run eval:skill-layouts -- --replay --rounds "$HOME/rounds/focus/pilot,$HOME
     --specs ~/Projects/my-specs --template ~/Projects/serenity-js-mocha-template --out ~/skill-layouts-replay
 ```
 
-A case's name is its request's ID, and a rule's name is its checklist item's ID. It makes three comparisons:
+A case's name is its request's ID, and a rule's name is its checklist item's ID. It checks four things:
 
 - **Starting projects, case by case.** It builds each case's project twice, as the harness starts a run today, from
   the template at `config.json`'s commit, the request's fixture and the test script pointed at the local API server,
@@ -512,16 +512,20 @@ A case's name is its request's ID, and a rule's name is its checklist item's ID.
   `result.json`, so a difference can only come from the specs. Where the recorded verdicts differ from today's, it
   lists them apart, as differences from before the migration. A run whose diff applies to no version of its project
   can't be compared, and it lists them, with why: 11 of the focus round's request 9 runs were made before
-  `CalculationJobs` moved to `system-under-test/`. A diff that doesn't apply is the only rebuild failure it tolerates:
-  anything else, such as a template commit the clone doesn't have, stops the check with an error, since a run it
-  couldn't rebuild is a run it hasn't compared
+  `CalculationJobs` moved to `system-under-test/`. That's the only reason a run is listed rather than compared: a
+  template commit the clone doesn't have, or any other failure to rebuild, stops the check instead
 - **Skill reads, run by run.** It parses each run's stream again, with the run's agent's adapter, and compares the
   skill files it reads with the `skillReads` its `result.json` recorded, as `<skill>/<file>`
 
 It passes when every pattern item is covered, every case has its request and the same starting project, and every run
-gets the same verdicts on
-what it could compare, and reads the same skill files. It writes `<out>/replay/replay.md`, with a table per round and
-every difference, and `replay.json`, and exits non-zero when it fails. The specs must pass `--validate` first.
+gets the same verdicts on what it could compare and reads the same skill files. It writes `<out>/replay/replay.md`,
+with a table per round and every difference, and `replay.json`, and exits non-zero when it fails. The specs must pass
+`--validate` first.
+
+A run it couldn't compare at all is a failure, not a line in the report: a missing `diff.patch`, a request
+`requests.json` doesn't have, a round whose runs have no results, and any rebuild failure other than a diff that
+doesn't apply all stop the check, naming the run. Otherwise a check that compared nothing would report that it passes.
+
 `--check-references --specs` checks the other half of the migration, the cases' references.
 
 ## Options

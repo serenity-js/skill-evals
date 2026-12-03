@@ -174,8 +174,8 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (replayOnly && ([ ...flags ].length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
         throw new Error(USAGE);
     }
-    if (replayOnly && (rounds === undefined || ! options.has('--specs'))) {
-        throw new Error(`--replay takes --rounds <dir>,<dir>, the recorded rounds' results, and --specs <dir>, the specs directory to compare them with\n${ USAGE }`);
+    if (replayOnly && (rounds === undefined || ! options.has('--specs') || ! options.has('--template'))) {
+        throw new Error(`--replay takes --rounds <dir>,<dir>, the recorded rounds' results, --specs <dir>, the specs directory to compare them with, and --template <clone>, a clone of the template with the rounds' commits\n${ USAGE }`);
     }
     if (! replayOnly && calibrateOnly !== (rounds !== undefined)) {
         throw new Error(`--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results, each a mode's directory, such as <round>/pilot\n${ USAGE }`);
@@ -819,6 +819,15 @@ export function validateSpecs(directory: string, logged: (message: string) => vo
  */
 const PATTERN_ITEMS_THE_JUDGE_SCORES = [ 'answerable-parameters', 'consistent-actor-names' ];
 
+/** The pattern items, with the two the specs score with the judge marked; it refuses a name the checklist doesn't have, so a renamed item can't quietly stop being checked. */
+function patternItemsOf(checklist: typeof CHECKLIST): Array<{ id: string, judge: boolean }> {
+    const unknown = PATTERN_ITEMS_THE_JUDGE_SCORES.filter(id => ! checklist.some(item => item.id === id));
+    if (unknown.length > 0) {
+        throw new Error(`${ unknown.join(', ') } isn't an item of the checklist, so the migration check can't say how the specs should score it`);
+    }
+    return checklist.filter(item => item.scoredBy === 'patterns').map(item => ({ id: item.id, judge: PATTERN_ITEMS_THE_JUDGE_SCORES.includes(item.id) }));
+}
+
 /**
  * The migration check: compares each case's starting project with its request's, each recorded run's pattern verdicts
  * from conventions.ts with the specs' pattern rules', and each run's skill reads with its stream's, parsed again. It
@@ -852,7 +861,7 @@ export function replayRounds(args: Pick<Arguments, 'rounds' | 'specs' | 'templat
             return { copy: { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) } };
         },
         conventions: checkConventions,
-        patternItems: CHECKLIST.filter(item => item.scoredBy === 'patterns').map(item => ({ id: item.id, judge: PATTERN_ITEMS_THE_JUDGE_SCORES.includes(item.id) })),
+        patternItems: patternItemsOf(CHECKLIST),
         skillReadsOf: (agent, stream, timedOut) => adapterOf(agent).parseStream(stream, { timedOut, skills: harnessSkillDirectories() }).skillReads.map(read => read.file),
         today: { directories: { JOBS_DIR: JOBS_DIRECTORY, RESULTS_DIR: RESULTS_DIRECTORY }, ignored: PROJECT_EXCLUSIONS },
         port: config.apiServer.port,
