@@ -38,16 +38,19 @@ const allRight = (evidence: ItemEvidence, verdict: VerdictName) => {
 
 /**
  * Why a calibrated item is calibrated: its agreement, then what settled each dimension. Where there were enough
- * held-out fails, that it caught them; where too few, that its fail examples are all right. The pass clause is added
- * only where there were too few held-out passes, so an item settled by held-out verdicts alone reads as it did before
- * examples existed.
+ * held-out fails, that it caught them; where too few, that its fail examples are all right, and that it caught the few
+ * there were. The pass clause is added only where there were too few held-out passes, so an item settled by held-out
+ * verdicts alone reads as it did before examples existed.
  */
 const calibratedWhy = (minFails: number, minPasses: number) => (evidence: ItemEvidence): string => {
+    const caught = `fails ${ evidence.heldOutFailsCaught } of the held-out runs the reviewer failed`;
+    const failExamples = evidence.examples?.fail.of ?? 0;
     const fails = evidence.heldOutFailsCaught.of < minFails
-        ? `gets every one of its ${ plural(evidence.examples!.fail.of, 'fail example') } right`
-        : `fails ${ evidence.heldOutFailsCaught } of the held-out runs the reviewer failed`;
+        ? `gets every one of its ${ plural(failExamples, 'fail example') } right${ evidence.heldOutFailsCaught.of > 0 ? `, and ${ caught }` : '' }`
+        : caught;
+    const passExamples = evidence.examples?.pass.of ?? 0;
     const passes = evidence.heldOutPassesKept.of < minPasses
-        ? `, and gets every one of its ${ plural(evidence.examples!.pass.of, 'pass example') } right`
+        ? `, and gets every one of its ${ plural(passExamples, 'pass example') } right`
         : '';
     return `agrees with ${ evidence.heldOut } held-out verdicts, and ${ fails }${ passes }`;
 };
@@ -100,10 +103,12 @@ export class CalibrationProtocol {
                 why: ({ heldOutFailsCaught }) => `fails ${ heldOutFailsCaught } of the held-out runs the reviewer failed, under ${ caught.words }`,
             },
             {
-                // too few held-out fails to show it tells a failure, and the fail examples don't make up for it
+                // too few held-out fails to show it tells a failure, and the fail examples don't make up for it: either
+                // it gets them wrong, or it missed the few held-out fails there were, which no example can excuse
                 status: 'calibrated against false alarms only',
-                isMet: evidence => evidence.heldOutFailsCaught.of < minFails && ! allRight(evidence, 'fail'),
-                why: ({ heldOutFailsCaught }) => `the reviewer failed it in ${ plural(heldOutFailsCaught.of, 'held-out verdict') }, fewer than ${ minFails }, so the agreement can't show that the judge tells a failure`,
+                isMet: evidence => evidence.heldOutFailsCaught.of < minFails && ! (allRight(evidence, 'fail') && evidence.heldOutFailsCaught.isAtLeast(caught.fraction)),
+                why: evidence => `the reviewer failed it in ${ plural(evidence.heldOutFailsCaught.of, 'held-out verdict') }, fewer than ${ minFails }, so the agreement can't show that the judge tells a failure`
+                    + (allRight(evidence, 'fail') ? `, and it fails ${ evidence.heldOutFailsCaught } of them` : ''),
             },
             {
                 // too few held-out passes to show it tells a pass, and the pass examples don't make up for it

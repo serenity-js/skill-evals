@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
@@ -427,6 +427,41 @@ describe('calibrating the judge', () => {
             expect(change.diff).toContain('+++ b/src/a.ts\n@@ -0,0 +1 @@\n+export const answer = 42;\n');
         });
 
+        it('builds the same diff whatever the git the harness runs is configured to do', () => {
+            // a global config of the kind a developer may have: it would exclude the added file, rewrite its line
+            // endings, and run a hook on every git add
+            const config = join(root, 'gitconfig');
+            const hook = join(root, 'hooks', 'post-index-change');
+            write(join(root, 'ignore'), '*.ts\n');
+            write(hook, '#!/bin/sh\nprintf ran >> "$0.log"\n');
+            chmodSync(hook, 0o755);
+            write(config, [
+                '[core]', `  excludesFile = ${ join(root, 'ignore') }`, '  autocrlf = true', `  hooksPath = ${ join(root, 'hooks') }`, '  fsmonitor = true',
+            ].join('\n'));
+            write(join(root, 'specs', 'pass', 'adds', 'after', 'src', 'a.ts'), 'export const answer = 42;\n');
+            const example = Example.at(join(root, 'specs', 'pass', 'adds'), 'rules/a-rule/pass/adds', Verdict.pass);
+            const expected = examples.build(join(root, 'plain'), example).diff;
+
+            const previous = { ...process.env };
+            let configured: string;
+            try {
+                process.env.GIT_CONFIG_GLOBAL = config;
+                process.env.GIT_CONFIG_SYSTEM = config;
+                configured = examples.build(join(root, 'configured'), example).diff;
+            }
+            finally {
+                for (const name of Object.keys(process.env)) {
+                    if (! (name in previous)) {
+                        delete process.env[name];
+                    }
+                }
+            }
+
+            expect(configured).toBe(expected);
+            expect(configured).toContain('+++ b/src/a.ts\n@@ -0,0 +1 @@\n+export const answer = 42;\n');
+            expect(existsSync(`${ hook }.log`)).toBe(false);
+        });
+
         it("keeps a file the example's .gitignore would exclude in the diff, so the judge scores the whole change", () => {
             write(join(root, 'specs', 'pass', 'adds', 'after', '.gitignore'), 'ignored.ts\n');
             write(join(root, 'specs', 'pass', 'adds', 'after', 'ignored.ts'), 'export const answer = 42;\n');
@@ -688,9 +723,13 @@ describe('calibrating the judge', () => {
                 [ 'calibrated against false alarms only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(0, 0)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3' ],
                 [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(3, 3), Share.of(0, 1)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and fails 18 of 18 (100%) of the held-out runs the reviewer failed, and gets every one of its 3 pass examples right' ],
                 [ 'calibrated against misses only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(18, 18), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(2, 3), Share.of(1, 1)) }, 'the reviewer passed it in 2 held-out verdicts, fewer than 3' ],
+                // the judge missed both held-out fails the reviewer did record, so its fail examples can't stand in for them
+                [ 'calibrated against false alarms only', { heldOut: Share.of(18, 20), heldOutFailsCaught: Share.of(0, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(2, 2)) }, 'the reviewer failed it in 2 held-out verdicts, fewer than 3, so the agreement can\'t show that the judge tells a failure, and it fails 0 of 2 (0%) of them' ],
+                // where it caught the few there were, the fail examples decide
+                [ 'calibrated', { heldOut: Share.of(18, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(18, 18), examples: examples(Share.of(1, 1), Share.of(2, 2)) }, 'and gets every one of its 2 fail examples right, and fails 2 of 2 (100%) of the held-out runs the reviewer failed' ],
                 // short on both held-out fails and held-out passes: all fail examples right isn't enough on its own; the pass examples must be right too
                 [ 'calibrated against misses only', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(0, 1), Share.of(2, 2)) }, "the reviewer passed it in 2 held-out verdicts, fewer than 3, so the agreement can't show that the judge tells a pass" ],
-                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(1, 1), Share.of(2, 2)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and gets every one of its 2 fail examples right, and gets every one of its 1 pass example right' ],
+                [ 'calibrated', { heldOut: Share.of(20, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(2, 2), examples: examples(Share.of(1, 1), Share.of(2, 2)) }, 'agrees with 20 of 20 (100%) held-out verdicts, and gets every one of its 2 fail examples right, and fails 2 of 2 (100%) of the held-out runs the reviewer failed, and gets every one of its 1 pass example right' ],
                 [ 'not calibrated', { heldOut: Share.of(16, 20), heldOutFailsCaught: Share.of(2, 2), heldOutPassesKept: Share.of(14, 18), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, 'agrees with 16 of 20 (80%) held-out verdicts, under 85%' ],
                 [ 'too few held-out verdicts', { heldOut: Share.of(9, 9), heldOutFailsCaught: Share.of(1, 1), heldOutPassesKept: Share.of(8, 8), examples: examples(Share.of(1, 1), Share.of(1, 1)) }, '9 held-out verdicts, of the 10 it needs' ],
             ])('decides an item with examples is %s, as the protocol says', (status, evidence, why) => {
