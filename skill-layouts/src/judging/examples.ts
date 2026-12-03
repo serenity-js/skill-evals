@@ -37,6 +37,29 @@ export class ExampleChange {
     }
 }
 
+/** What the git that builds an example's diff is told, so that no configuration of it changes the diff */
+const GIT_SETTINGS = [
+    '-c', 'core.quotePath=false',
+    '-c', 'core.excludesFile=/dev/null',
+    '-c', 'core.attributesFile=/dev/null',
+    '-c', 'core.autocrlf=false',
+    '-c', 'core.safecrlf=false',
+    '-c', 'core.hooksPath=/dev/null',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'init.templateDir=',
+];
+
+/**
+ * The environment that git gets: the harness's, without the GIT_* variables, which would otherwise name an index, an
+ * object directory, a configuration file or more `-c` settings of their own, and with git's own configuration files
+ * left out, so only the settings above apply. `/dev/null` is an empty configuration file on every system the harness
+ * runs on.
+ */
+function gitEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    const harness = Object.fromEntries(Object.entries(env).filter(([ name ]) => ! name.startsWith('GIT_')));
+    return { ...harness, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+}
+
 /** The filesystem operations ExampleProjects needs */
 export type ExampleFilesystem = Pick<Filesystem, 'readFile' | 'exists' | 'makeDirectory' | 'copy' | 'writeFile' | 'remove'>;
 
@@ -74,7 +97,11 @@ export class ExampleProjects {
             }
         }
         else {
-            filesystem.writeFile(join(after, basename(location)), filesystem.readFile(location) ?? '');
+            const content = filesystem.readFile(location);
+            if (content === undefined) {
+                throw new Error(`${ example.path } is gone: there's nothing to judge it on`);
+            }
+            filesystem.writeFile(join(after, basename(location)), content);
         }
         return ExampleChange.of({
             project: StartingProject.of(directory, `the example ${ example.path }`, { before: this.hashOf(before), after: this.hashOf(after) }),
@@ -86,19 +113,26 @@ export class ExampleProjects {
 
     /**
      * The difference between `<directory>/before` and `<directory>/after`, as `git diff --cached HEAD` shows a run's: each
-     * side staged in a repository of its own, which nothing else sees, and is removed afterwards
+     * side staged in a repository of its own, which nothing else sees, and is removed afterwards.
+     *
+     * The git it runs is given neither the configuration nor the environment of whoever runs the harness, so the diff
+     * is the same on every machine: a developer's `core.autocrlf` would rewrite the change's line endings, their
+     * `core.excludesFile` or an example's own .gitignore would leave a file out of it, `core.hooksPath` would run a
+     * hook on every `git add`, `core.fsmonitor` would start a daemon per example on macOS, and `GIT_INDEX_FILE`, which
+     * every git hook exports, would stage the example into somebody else's index. The judge reads this diff, and a
+     * session is reused by a fingerprint taken over it, so a difference here is both a wrong brief and a session paid
+     * for twice.
      */
     private diffOf(directory: string): string {
         const repository = join(directory, 'change.git');
-        // core.excludesFile=/dev/null and --force ignore any .gitignore, global excludes or info/exclude, so the diff
-        // holds every file the change added, whatever a developer's git is set up to ignore; the judge sees them in after/
-        const git = (args: string[]) => this.commands.run('git', [ '-c', 'core.quotePath=false', '-c', 'core.excludesFile=/dev/null', `--git-dir=${ repository }`, ...args ], { cwd: directory, stdio: 'pipe' });
+        const git = (args: string[]) => this.commands.run('git', [ ...GIT_SETTINGS, `--git-dir=${ repository }`, ...args ], { cwd: directory, env: gitEnvironment(), stdio: 'pipe' });
         try {
             git([ 'init', '--quiet' ]);
+            // --force as well as core.excludesFile, so an example's own .gitignore can't leave a file out either
             git([ `--work-tree=${ join(directory, 'before') }`, 'add', '--all', '--force' ]);
             const tree = git([ 'write-tree' ]).trim();
             git([ `--work-tree=${ join(directory, 'after') }`, 'add', '--all', '--force' ]);
-            return git([ 'diff', '--cached', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', tree ]);
+            return git([ 'diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', tree ]);
         }
         finally {
             this.filesystem.remove(repository);

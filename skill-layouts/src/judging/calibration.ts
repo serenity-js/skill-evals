@@ -186,10 +186,15 @@ export class Calibration {
             const scratch = join(work, 'calibration', 'examples', run);
             const brief = specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding);
             const ofExample: JudgeSession[] = [];
-            for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
-                ofExample.push(await this.session({ round: Calibration.examplesRound, run, repeat }, judgeOfExamples, brief));
+            try {
+                for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
+                    ofExample.push(await this.session({ round: Calibration.examplesRound, run, repeat }, judgeOfExamples, brief));
+                }
             }
-            filesystem.remove(scratch);
+            finally {
+                // whatever the session did, the example's projects go: a stopped calibration resumes from its sessions
+                filesystem.remove(scratch);
+            }
             sessions.push(...ofExample);
             judged.push(JudgedExample.of({ rule, path: example.path, expected: example.expected, ballot: Ballot.of(ofExample.map(session => session.verdictOn(rule))) }));
         }
