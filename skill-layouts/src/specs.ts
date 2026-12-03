@@ -201,8 +201,10 @@ export class Project {
 
     /**
      * `content`, the file at `file` in the project, with the replacements of that file made, each wherever its text
-     * is, with the local API server's URLs filled in. It refuses a file without a replacement's text, which would leave
-     * the project as the template has it, such as calling a public API.
+     * is, with the local API server's URLs filled in. They're made in order, so each sees what the one before it
+     * wrote. The text each puts in goes in as it is: it's given as a callback, so that `$&`, `$$`, `` $` `` and `$'`
+     * stand for themselves rather than for the text replaced or what surrounds it. It refuses a file without a
+     * replacement's text, which would leave the project as the template has it, such as calling a public API.
      */
     replaced(file: string, content: string, urls: ApiServerUrls): string {
         return (this.definition.replacements ?? []).reduce((replaced, { file: path, text, with: replacement }, index) => {
@@ -212,7 +214,7 @@ export class Project {
             if (! replaced.includes(text)) {
                 throw new Error(`${ this.shown }/project.json: replacements[${ index }]'s text, ${ text }, isn't in ${ file }`);
             }
-            return replaced.replaceAll(text, fillInUrls(replacement, urls));
+            return replaced.replaceAll(text, () => fillInUrls(replacement, urls));
         }, content);
     }
 }

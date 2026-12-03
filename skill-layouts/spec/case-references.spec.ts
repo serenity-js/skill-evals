@@ -36,6 +36,36 @@ describe("a project's replacements", () => {
         expect(() => greeter.replaced('package.json', '{}', urls))
             .toThrow("projects/greeter/project.json: replacements[0]'s text, https://api.example.com, isn't in package.json");
     });
+
+    describe('with a $ token in the text they put in', () => {
+
+        let root: string;
+
+        beforeEach(() => {
+            root = mkdtempSync(join(tmpdir(), 'skill-layouts-replacements-'));
+            cpSync(FIXTURE, root, { recursive: true });
+        });
+        afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+        /** The made-up specs' project, with `replacement` as the text its one replacement puts in */
+        const projectPutting = (replacement: string) => {
+            const file = join(root, 'projects', 'greeter', 'project.json');
+            const json = JSON.parse(readFileSync(file, 'utf8')) as { replacements: unknown };
+            json.replacements = [ { file: 'package.json', text: 'https://api.example.com', with: replacement } ];
+            writeFileSync(file, `${ JSON.stringify(json, undefined, 4) }\n`);
+            return Specs.read(root, gitDirectoryDiff(run)).projects.get('greeter')!;
+        };
+
+        // $& stands for the text replaced, $$ for one $, and $` for what came before it, when a replacement is a
+        // string rather than a callback, so each would write something other than what project.json says
+        it.each([
+            [ '{{mathjs}}?q=$&', 'GREETINGS_API=http://127.0.0.1:4170/v4/?q=$& mocha' ],
+            [ 'price=$$5', 'GREETINGS_API=price=$$5 mocha' ],
+            [ 'x$`y', 'GREETINGS_API=x$`y mocha' ],
+        ])('put %s in as it is, rather than letting its $ tokens stand for the text around the match', (replacement, expected) => {
+            expect(projectPutting(replacement).replaced('package.json', 'GREETINGS_API=https://api.example.com mocha', urls)).toBe(expected);
+        });
+    });
 });
 
 describe("checking a specs directory's references", () => {
