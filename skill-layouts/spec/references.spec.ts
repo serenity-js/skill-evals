@@ -64,6 +64,18 @@ describe('making a reference wrong', () => {
         expect(() => madeWrong(files('equals(1)')))
             .toThrow('the reference solution has 0 markers of its expected value; it needs exactly one');
     });
+
+    // $& stands for the value made wrong, $$ for one $, and $` for what came before it, when a replacement is a
+    // string rather than a callback, so each would make the reference something other than what the marker says
+    it.each([
+        [ "'$&8'", "Ensure.that(Result(), equals('$&8')),    // wrong: '7' => '$&8'" ],
+        [ "'$$8'", "Ensure.that(Result(), equals('$$8')),    // wrong: '7' => '$$8'" ],
+        [ "'x$`y'", "Ensure.that(Result(), equals('x$`y')),    // wrong: '7' => 'x$`y'" ],
+    ])('puts a value with %s in it in as it is, rather than letting its $ tokens stand for the code around it', (to, expected) => {
+        const wrong = madeWrong(files(`Ensure.that(Result(), equals('7')),    // wrong: '7' => ${ to }`));
+
+        expect(wrong.get('spec/x.spec.ts')).toBe(expected);
+    });
 });
 
 describe('checking a reference solution', () => {

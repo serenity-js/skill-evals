@@ -63,7 +63,9 @@ export function madeWrong(files: Map<string, string>): Map<string, string> {
     if (! code.includes(from)) {
         throw new Error(`${ file }:${ line }: the marker makes ${ from } wrong, but the code on its line doesn't have ${ from }`);
     }
-    lines[line - 1] = `${ code.replace(from, to) }${ text.slice(code.length) }`;
+    // the value goes in through a callback, so that $& and the other replacement tokens stand for themselves rather
+    // than for the value made wrong or the code around it; replace, not replaceAll, so only the first value changes
+    lines[line - 1] = `${ code.replace(from, () => to) }${ text.slice(code.length) }`;
     return new Map([ ...files, [ file, lines.join('\n') ] ]);
 }
 
