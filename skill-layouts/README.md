@@ -277,7 +277,8 @@ Each case's reference is `cases/<case>/expected/`, and its project is the one it
 the commit its `project.json` pins, with layout None's packages installed, its `fixture/` copied over it, and its
 `replacements` made, with the local API server's URLs filled in. A replacement whose text isn't in its file fails the
 case, rather than leave the project calling a public API. `tsc` and `npm test` get the project's `directories`, each
-in the case's working copy, and the directories are emptied before each `npm test`. A case without a `// wrong:` marker
+in the case's working copy, and the directories are emptied before each `npm test`, together with a link that led to
+one, so that a project's tests can make the directory again. A case without a `// wrong:` marker
 is only checked to pass, as the control is. Before it writes or deletes anything, it refuses a case whose project's
 paths, fixture files or reference files lead outside its working copy, or to the working copy itself, through a
 link, and the case fails, saying where. The specs must pass `--validate` first, and their projects must all start

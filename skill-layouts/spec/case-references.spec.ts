@@ -216,6 +216,34 @@ describe("checking a specs directory's references", () => {
         expect(existsSync(join(directory(), 'left-over.ts'))).toBe(false);
     });
 
+    it("empties a directory the template reaches through a link of its own, and leaves no link dangling, so the project's tests can make it again", async () => {
+        mkdirSync(join(templateProject, 'data'));
+        writeFileSync(join(templateProject, 'data', 'stale'), 'Ada');
+        symlinkSync('data', join(templateProject, 'visitors'));
+        const usable: string[] = [];
+        const stale: boolean[] = [];
+
+        const check = await checkOf((command, _args, { logFile, directories }) => {
+            if (command === 'npm') {
+                stale.push(existsSync(join(directory(), 'visitors', 'stale')));
+                // as a project's tests do: make the directory it was given, then write in it
+                try {
+                    mkdirSync(join(directory(), directories.VISITORS_DIR), { recursive: true });
+                    writeFileSync(join(directory(), directories.VISITORS_DIR, 'stale'), 'Ada');
+                    usable.push('ok');
+                }
+                catch (error) {
+                    usable.push((error as NodeJS.ErrnoException).code ?? 'failed');
+                }
+            }
+            return failingWhenWrong(command, _args, { cwd: directory(), logFile, timeoutMinutes: 1, directories });
+        });
+
+        expect(usable).toEqual([ 'ok', 'ok' ]);
+        expect(stale).toEqual([ false, false ]);
+        expect(check.ok).toBe(true);
+    });
+
     describe("refuses, before it writes or deletes anything, a path that leads outside the case's working copy through a link", () => {
 
         let outside: string;

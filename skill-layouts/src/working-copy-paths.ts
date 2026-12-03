@@ -2,7 +2,7 @@
 // its fixture and its cases' references copy into a working copy. The harness writes and deletes them itself, outside
 // the checks' sandbox, so each one must lead inside the working copy: as project.json names it, which --validate
 // checks, and through whatever links the working copy has, which only the working copy can tell.
-import { isAbsolute, posix, relative, sep } from 'node:path';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 
 import type { Filesystem } from './judging/filesystem.ts';
 
@@ -48,6 +48,16 @@ export class WorkingCopy {
         this.filesystem = filesystem;
         this.root = root;
         this.base = base;
+    }
+
+    /**
+     * `path` in the working copy, as it's named, with no link resolved. Only safe to write or delete once `inside` has
+     * taken the same path: `inside` resolves every link along it, so when it passes, each of this path's parents leads
+     * inside the working copy, and removing this path removes an entry in it, a link itself rather than what it points
+     * at, since removing a path doesn't follow its last link.
+     */
+    named(path: string): string {
+        return join(this.root, path);
     }
 
     /**

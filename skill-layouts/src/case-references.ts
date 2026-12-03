@@ -23,6 +23,37 @@ export type CheckCommand = (
     options: { cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string> },
 ) => Pick<CommandResult, 'exitCode' | 'log'>;
 
+/**
+ * A directory the project's code reads and writes, in a working copy: the path as `project.json` names it, and the
+ * path it resolves to through the working copy's links, which `WorkingCopy` has checked stays inside.
+ */
+export class ProjectDirectory {
+
+    static of(named: string, resolved: string): ProjectDirectory {
+        return new ProjectDirectory(named, resolved);
+    }
+
+    /** As `project.json` names it, in the working copy: the path the project's code is given */
+    readonly named: string;
+    /** Where it leads through the working copy's links, which is what holds its files */
+    readonly resolved: string;
+
+    private constructor(named: string, resolved: string) {
+        this.named = named;
+        this.resolved = resolved;
+    }
+
+    /**
+     * Empties it, with `remove`: first what it holds, so nothing an earlier npm test left is anywhere in the working
+     * copy, and then the entry as named, so that a link that pointed at those files is removed with them, rather than
+     * left dangling, which would stop the project's tests making the directory again.
+     */
+    emptyWith(remove: (path: string) => void): void {
+        remove(this.resolved);
+        remove(this.named);
+    }
+}
+
 /** Lays a specs directory's project over its template: its fixture, then its replacements. */
 export class CaseProjects {
 
@@ -77,12 +108,14 @@ export class CaseProjects {
     }
 
     /**
-     * The project's directories in the working copy, each resolved through its links, to empty; it throws when one
-     * leads outside the working copy, or to it
+     * The project's directories in the working copy, to empty, each as the project names it and as it resolves through
+     * the working copy's links; it throws when one leads outside the working copy, or to it
      */
-    directoriesIn(workingCopy: WorkingCopy, project: Project): string[] {
-        return Object.entries(project.definition.directories ?? {}).map(([ variable, path ]) =>
-            workingCopy.inside(path, why => `${ project.shown }/project.json: directories.${ variable } is ${ path }, which ${ why }`));
+    directoriesIn(workingCopy: WorkingCopy, project: Project): ProjectDirectory[] {
+        return Object.entries(project.definition.directories ?? {}).map(([ variable, path ]) => ProjectDirectory.of(
+            workingCopy.named(path),
+            workingCopy.inside(path, why => `${ project.shown }/project.json: directories.${ variable } is ${ path }, which ${ why }`),
+        ));
     }
 
     /** `path` in the working copy, resolved through its links, to write `shown`, the file it comes from, to; it throws when it leads outside */
@@ -245,8 +278,8 @@ export class CaseReferenceChecks {
         const { command, filesystem, projects, testTimeoutMinutes } = this.dependencies;
         const directories = project.definition.directories ?? {};
         // resolved each time, since an npm test may have put a link where one was
-        for (const location of projects.directoriesIn(workingCopy, project)) {
-            filesystem.remove(location);
+        for (const directory of projects.directoriesIn(workingCopy, project)) {
+            directory.emptyWith(path => filesystem.remove(path));
         }
         const options = (name: string) => ({ cwd: workingCopy.root, logFile: log(`${ name }${ suffix }.log`), timeoutMinutes: testTimeoutMinutes, directories });
         const tsc = command('npx', [ 'tsc', '--noEmit' ], options('tsc')).exitCode;
