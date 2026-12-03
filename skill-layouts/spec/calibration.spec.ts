@@ -442,17 +442,23 @@ describe('calibrating the judge', () => {
             const example = Example.at(join(root, 'specs', 'pass', 'adds'), 'rules/a-rule/pass/adds', Verdict.pass);
             const expected = examples.build(join(root, 'plain'), example).diff;
 
-            const previous = { ...process.env };
+            const named = [ 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM' ] as const;
+            const previous = named.map(name => [ name, process.env[name] ] as const);
             let configured: string;
             try {
-                process.env.GIT_CONFIG_GLOBAL = config;
-                process.env.GIT_CONFIG_SYSTEM = config;
+                for (const name of named) {
+                    process.env[name] = config;
+                }
                 configured = examples.build(join(root, 'configured'), example).diff;
             }
             finally {
-                for (const name of Object.keys(process.env)) {
-                    if (! (name in previous)) {
+                // whatever they were, including set: this worker runs git again, in other specs
+                for (const [ name, value ] of previous) {
+                    if (value === undefined) {
                         delete process.env[name];
+                    }
+                    else {
+                        process.env[name] = value;
                     }
                 }
             }
