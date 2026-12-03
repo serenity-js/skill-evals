@@ -405,7 +405,9 @@ It has no `reference/`, and the prompt for an example doesn't mention one. It sa
 may say there's none, and that the change is then scored against the rules alone. The diff and the reply are blinded,
 as a run's are; the request and the projects aren't, as a run's aren't, so a rule's example shouldn't name a skill it
 wants kept from the judge. An example's sessions are kept, and reused by fingerprint, as a run's are, in
-`<out>/calibration/sessions/examples/<rule>/<verdict>/<example>/<n>/`.
+`<out>/calibration/sessions/examples/<rule>/<verdict>/<example>/<n>/`. So `--calibrate` refuses a round named
+`examples`, in any case, or a mode of one, such as `examples/pilot`, with or without `--specs`, since its sessions would
+be kept in the same directories.
 
 ### The protocol
 

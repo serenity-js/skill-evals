@@ -119,6 +119,10 @@ export class Calibration {
         if (repeated !== undefined) {
             throw new Error(`two rounds are named ${ repeated }: give each round's results a directory of its own name`);
         }
+        const namedExamples = roundDirectories.find(directory => RecordedRound.nameOf(directory).toLowerCase() === Calibration.examplesRound);
+        if (namedExamples !== undefined) {
+            throw new Error(`a round is named ${ Calibration.examplesRound }, which the sessions of the rules' examples are kept under: give ${ namedExamples } a directory of another name`);
+        }
         const comparisons: Comparison[] = [];
         const sessions: JudgeSession[] = [];
         const withoutProject: RunWithoutProject[] = [];

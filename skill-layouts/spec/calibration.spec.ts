@@ -905,6 +905,17 @@ describe('calibrating the judge', () => {
                 .rejects.toThrow('two rounds are named regression');
         });
 
+        it("refuses a round named examples, whose sessions would be the rules' examples', before it judges anything", async () => {
+            const judge = fakeJudge();
+
+            // in any case, since a filesystem that ignores case keeps Examples/ in the same directory
+            for (const named of [ join(root, 'examples'), join(root, 'examples', 'pilot'), join(root, 'Examples') ]) {
+                await expect(calibration(judge.spawn).run([ round, named ]))
+                    .rejects.toThrow(`a round is named examples, which the sessions of the rules' examples are kept under: give ${ named } a directory of another name`);
+            }
+            expect(judge.prompts).toHaveLength(0);
+        });
+
         describe('with a specs directory', () => {
 
             let specs: string;
