@@ -905,6 +905,14 @@ describe('calibrating the judge', () => {
                 .rejects.toThrow('two rounds are named regression');
         });
 
+        it('refuses two rounds whose names differ only in case, which a filesystem that ignores case keeps in one directory', async () => {
+            const judge = fakeJudge();
+
+            await expect(calibration(judge.spawn).run([ round, join(root, 'other', 'Regression') ]))
+                .rejects.toThrow('two rounds are named Regression: give each round\'s results a directory of its own name, whatever its case');
+            expect(judge.prompts).toHaveLength(0);
+        });
+
         it("refuses a round named examples, whose sessions would be the rules' examples', before it judges anything", async () => {
             const judge = fakeJudge();
 

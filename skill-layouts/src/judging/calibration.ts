@@ -114,10 +114,11 @@ export class Calibration {
     /** Judges every reviewed run of the rounds, resuming from the sessions done before, and saves the report. */
     async run(roundDirectories: readonly string[]): Promise<CalibrationReport> {
         const { protocol, files, identity, log } = this.dependencies;
+        // in any case: a filesystem that ignores it, as macOS's does by default, keeps both in one directory
         const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
-        const repeated = names.find((name, index) => names.indexOf(name) !== index);
+        const repeated = names.find((name, index) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== index);
         if (repeated !== undefined) {
-            throw new Error(`two rounds are named ${ repeated }: give each round's results a directory of its own name`);
+            throw new Error(`two rounds are named ${ repeated }: give each round's results a directory of its own name, whatever its case`);
         }
         const namedExamples = roundDirectories.find(directory => RecordedRound.nameOf(directory).toLowerCase() === Calibration.examplesRound);
         if (namedExamples !== undefined) {
