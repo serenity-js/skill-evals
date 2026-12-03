@@ -162,12 +162,12 @@ describe('the files the harness reads', () => {
             expect(readConditions(file)).toEqual({ shared, agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' } } });
         });
 
-        it('reads those of earlier versions of the harness: without fixtures, as the recorded rounds have, without the local API server, or without agents', () => {
+        it('reads those of earlier versions of the harness: with an abbreviated commit, without fixtures, as the recorded rounds have, without the local API server, or without agents', () => {
             const { fixtures: _fixtures, ...withoutFixtures } = shared;
 
             expect(readConditions(write('conditions.json', { shared: withoutFixtures, agents: {} }))).toEqual({ shared: withoutFixtures, agents: {} });
-            expect(readConditions(write('conditions.json', { shared: { template: { commit: 'abcd' }, requests: 'sha256:aaaa' }, agents: {} })))
-                .toEqual({ shared: { template: { commit: 'abcd' }, requests: 'sha256:aaaa' }, agents: {} });
+            expect(readConditions(write('conditions.json', { shared: { template: { commit: 'abc' }, requests: 'sha256:aaaa' }, agents: {} })))
+                .toEqual({ shared: { template: { commit: 'abc' }, requests: 'sha256:aaaa' }, agents: {} });
             expect(readConditions(write('conditions.json', { shared }))).toEqual({ shared });
         });
 
@@ -188,7 +188,7 @@ describe('the files the harness reads', () => {
 
     describe('loadConfig', () => {
 
-        const config = { models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' }, template: { commit: 'abcd' }, apiServer: { port: 4170 }, judge: { agent: 'kiro', model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 30, testTimeoutMinutes: 10 };
+        const config = { models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' }, template: { commit: 'abc' }, apiServer: { port: 4170 }, judge: { agent: 'kiro', model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 30, testTimeoutMinutes: 10 };
 
         it('reads config.json', () => {
             write('config.json', config);

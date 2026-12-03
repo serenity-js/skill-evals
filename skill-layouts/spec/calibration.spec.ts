@@ -198,7 +198,7 @@ describe('calibrating the judge', () => {
                 { id: 'bbbbbbbb', agent: 'kiro', layout: 'none', request: '6-duplication', repeat: 1 },
                 { id: 'cccccccc', agent: 'copilot', layout: 'b', request: '6-duplication', repeat: 1 },
             ]));
-            write(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abcdef0' }, apiServer: { port: 4171 } }, agents: {} }));
+            write(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abc' }, apiServer: { port: 4171 } }, agents: {} }));
             write(join(round, 'review', 'scores.json'), JSON.stringify({
                 aaaaaaaa: { 'structure': 'pass', 'grouping': 'n/a', 'cast': '' },
                 bbbbbbbb: { 'structure': '', 'grouping': '' },
@@ -243,9 +243,9 @@ describe('calibrating the judge', () => {
         });
 
         it("reads the template's commit and the local API server's port the round recorded, or the default port without one", () => {
-            expect(at(round)).toMatchObject({ name: 'focus', templateCommit: 'abcdef0', port: 4171 });
+            expect(at(round)).toMatchObject({ name: 'focus', templateCommit: 'abc', port: 4171 });
 
-            write(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abcdef0' } }, agents: {} }));
+            write(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abc' } }, agents: {} }));
             expect(at(round).port).toBe(4170);
         });
 

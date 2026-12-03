@@ -152,10 +152,13 @@ function read<T>(file: string, check: Check): T {
 }
 
 /**
- * A commit, as the files the harness reads name one: hexadecimal, so that it can't be an option where a command takes
- * a tree-ish. `git archive --output=<file>` would truncate that file before failing.
+ * A commit, as the files the harness reads name one: hexadecimal, and nothing else. That's what keeps it out of the
+ * syntax a command would read it as something other than an object: no `-` to make it an option, which
+ * `git archive --output=<file>` would answer by truncating that file before failing, and no `:`, `..` or `@{` to make
+ * it a path or another revision. It takes any length, since how far a commit is abbreviated says nothing about that,
+ * and the files the harness reads include conditions.json of rounds recorded before it pinned full ones.
  */
-export const aCommit = expecting('a commit SHA, as hexadecimal', value => typeof value === 'string' && /^[0-9a-f]{4,64}$/.test(value));
+export const aCommit = expecting('a commit SHA, as hexadecimal', value => typeof value === 'string' && /^[0-9a-f]+$/.test(value));
 
 /**
  * A name of its own, which the harness joins onto a directory it builds and deletes, such as a run's id. Without this,
