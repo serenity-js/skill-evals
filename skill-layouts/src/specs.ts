@@ -8,7 +8,7 @@ import { join, relative, sep } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
 import { type Api, APIS } from './outcome.ts';
-import { aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
+import { aCommit, aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
 import { fillInUrls } from './requests.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
@@ -57,8 +57,6 @@ const CASE = onlyFields({
     skills: listOf(expecting('a skill file, as <package>/<skill>/<path>', value => typeof value === 'string' && SKILL_FILE.test(value))),
     apis: listOf(oneOf(APIS)),
 });
-
-const aCommit = expecting('a commit SHA, as hexadecimal', value => typeof value === 'string' && /^[0-9a-f]{7,64}$/.test(value));
 
 const PROJECT = onlyFields(
     { template: onlyFields({ repository: aString, commit: aCommit }) },
