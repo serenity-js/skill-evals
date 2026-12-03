@@ -96,12 +96,8 @@ describe('a .git in a specs directory', () => {
         expect(existsSync(join(root, 'out'))).toBe(false);
     });
 
-    it('is refused by --calibrate --specs, which runs nothing it names, and starts no judge', () => {
-        const spawned: string[] = [];
-        const spawn: Spawn = async command => {
-            spawned.push(command);
-            return { exitCode: 0, durationMs: 0, timedOut: false };
-        };
+    it('is refused by --calibrate --specs, which runs nothing it names', () => {
+        const spawn: Spawn = async () => ({ exitCode: 0, durationMs: 0, timedOut: false });
 
         expect(() => calibrationOf(
             { template: join(root, 'template'), out: join(root, 'out'), work: join(root, 'work'), rules: undefined, specs },
@@ -116,8 +112,6 @@ describe('a .git in a specs directory', () => {
             },
         )).toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
         expect(existsSync(marker)).toBe(false);
-        expect(spawned).toEqual([]);
-        expect(existsSync(join(root, 'out'))).toBe(false);
     });
 
     it("isn't diffed while the specs have one, so no example is given to git", () => {

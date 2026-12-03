@@ -116,9 +116,10 @@ export class Calibration {
         const { protocol, files, identity, log } = this.dependencies;
         // in any case: a filesystem that ignores it, as macOS's does by default, keeps both in one directory
         const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
-        const repeated = names.find((name, index) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== index);
-        if (repeated !== undefined) {
-            throw new Error(`two rounds are named ${ repeated }: give each round's results a directory of its own name, whatever its case`);
+        const repeated = names.findIndex((name, index) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== index);
+        if (repeated !== -1) {
+            const first = names.findIndex(other => other.toLowerCase() === names[repeated].toLowerCase());
+            throw new Error(`two rounds are named ${ names[repeated] }, ${ roundDirectories[first] } and ${ roundDirectories[repeated] }: give each round's results a directory of its own name, whatever its case`);
         }
         const namedExamples = roundDirectories.find(directory => RecordedRound.nameOf(directory).toLowerCase() === Calibration.examplesRound);
         if (namedExamples !== undefined) {

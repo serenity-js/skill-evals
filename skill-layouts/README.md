@@ -407,7 +407,8 @@ as a run's are; the request and the projects aren't, as a run's aren't, so a rul
 wants kept from the judge. An example's sessions are kept, and reused by fingerprint, as a run's are, in
 `<out>/calibration/sessions/examples/<rule>/<verdict>/<example>/<n>/`. So `--calibrate` refuses a round named
 `examples`, in any case, or a mode of one, such as `examples/pilot`, with or without `--specs`, since its sessions would
-be kept in the same directories.
+be kept in the same directories. Nor does it take two rounds whose names differ only in case, which a filesystem that
+ignores case, as macOS's does by default, would keep in one directory.
 
 ### The protocol
 
@@ -516,10 +517,10 @@ the harness reads and copies those trees, and writes over them, outside the chec
 any link in one, naming its path.
 Nor may it contain a `.git`, a directory or a file, in any case, anywhere under `cases/`, `projects/` or `rules/`: git
 would take it for a repository's, and run the commands its configuration names, such as a diff driver's. `--validate`,
-`--check-references --specs` and `--replay` refuse one, naming its path, before they read anything else, and the
-harness's walks over those trees refuse one rather than read it as files. A `.git` beside them, where a specs directory
-that's a clone of its own has it, is fine. The git that diffs a rule's examples is given no repository, and neither
-the configuration nor the `GIT_*` variables of whoever runs the harness.
+`--check-references --specs`, `--replay` and `--calibrate --specs` refuse one, naming its path, before they read
+anything else, and the harness's walks over those trees refuse one rather than read it as files. A `.git` beside them,
+where a specs directory that's a clone of its own has it, is fine. The git that diffs a rule's examples is given no
+repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
 
 The patterns' verdict depends only on the lines a change added, as `conventions.ts` decides it: fail when a violation
 is on one, pass otherwise when code the rule applies to is, and n/a otherwise. Without `applies.yml`, a rule could

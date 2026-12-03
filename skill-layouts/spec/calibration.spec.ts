@@ -909,7 +909,7 @@ describe('calibrating the judge', () => {
             const judge = fakeJudge();
 
             await expect(calibration(judge.spawn).run([ round, join(root, 'other', 'Regression') ]))
-                .rejects.toThrow('two rounds are named Regression: give each round\'s results a directory of its own name, whatever its case');
+                .rejects.toThrow(`two rounds are named Regression, ${ round } and ${ join(root, 'other', 'Regression') }: give each round's results a directory of its own name, whatever its case`);
             expect(judge.prompts).toHaveLength(0);
         });
 
