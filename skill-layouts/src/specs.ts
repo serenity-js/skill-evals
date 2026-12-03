@@ -235,11 +235,8 @@ function linkProblems(directory: string): string[] {
     const links: string[] = [];
     const walk = (location: string): void => {
         for (const entry of readdirSync(location, { withFileTypes: true })) {
-            // a hidden entry is checked like any other: the copies the harness makes keep a link whatever it's called,
-            // and the judge's directory holds everything of an example but .git and node_modules
-            if (entry.name === '.git') {
-                continue;
-            }
+            // a hidden entry is checked like any other: the copies the harness makes keep a link whatever it's called.
+            // There's no .git to skip: Specs.read refuses one before it gets here
             const path = join(location, entry.name);
             if (entry.isSymbolicLink()) {
                 links.push(`${ relative(directory, path).split(sep).join('/') } is a symbolic link, which a specs directory may not have`);

@@ -3,6 +3,7 @@
 // its directory says.
 import { basename, join } from 'node:path';
 
+import { GIT_SETTINGS, gitEnvironment } from '../git.ts';
 import type { Blinding } from '../review.ts';
 import type { Example } from '../rules.ts';
 import type { Ballot, BallotResult } from './ballot.ts';
@@ -35,29 +36,6 @@ export class ExampleChange {
     brief(rule: JudgeRule, blinding: Blinding): JudgeBrief {
         return JudgeBrief.ofExample({ request: this.request, diff: this.diff, reply: this.reply, rule, project: this.project }, blinding);
     }
-}
-
-/** What the git that builds an example's diff is told, so that no configuration of it changes the diff */
-const GIT_SETTINGS = [
-    '-c', 'core.quotePath=false',
-    '-c', 'core.excludesFile=/dev/null',
-    '-c', 'core.attributesFile=/dev/null',
-    '-c', 'core.autocrlf=false',
-    '-c', 'core.safecrlf=false',
-    '-c', 'core.hooksPath=/dev/null',
-    '-c', 'core.fsmonitor=false',
-    '-c', 'init.templateDir=',
-];
-
-/**
- * The environment that git gets: the harness's, without the GIT_* variables, which would otherwise name an index, an
- * object directory, a configuration file or more `-c` settings of their own, and with git's own configuration files
- * left out, so only the settings above apply. `/dev/null` is an empty configuration file on every system the harness
- * runs on.
- */
-function gitEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    const harness = Object.fromEntries(Object.entries(env).filter(([ name ]) => ! name.startsWith('GIT_')));
-    return { ...harness, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
 }
 
 /** The filesystem operations ExampleProjects needs */
@@ -125,7 +103,7 @@ export class ExampleProjects {
      */
     private diffOf(directory: string): string {
         const repository = join(directory, 'change.git');
-        const git = (args: string[]) => this.commands.run('git', [ ...GIT_SETTINGS, `--git-dir=${ repository }`, ...args ], { cwd: directory, env: gitEnvironment(), stdio: 'pipe' });
+        const git = (args: string[]) => this.commands.run('git', [ ...GIT_SETTINGS, `--git-dir=${ repository }`, ...args ], { cwd: directory, env: gitEnvironment(process.env), stdio: 'pipe' });
         try {
             git([ 'init', '--quiet' ]);
             // --force as well as core.excludesFile, so an example's own .gitignore can't leave a file out either
