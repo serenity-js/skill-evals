@@ -11,6 +11,7 @@ import { parse as parseYaml } from 'yaml';
 
 import type { run as runCommand } from './child-processes.ts';
 import type { ChangedFile, SourceFile } from './conventions.ts';
+import { GIT_SETTINGS, gitEnvironment } from './git.ts';
 import { Verdict } from './judging/verdict.ts';
 import { addedLinesOf } from './project.ts';
 import { aString, type Check, expecting, Invalid, oneOf, onlyFields, problemsIn } from './records.ts';
@@ -148,11 +149,20 @@ export class RulePatterns {
 /** `git diff --no-index` between the before/ and after/ of the directory given, as `git diff` would show a run's change. */
 export type DirectoryDiff = (directory: string) => string;
 
-/** A DirectoryDiff that runs git, with the given runner. git exits with 1 when the directories differ, which is no failure. */
-export function gitDirectoryDiff(run: typeof runCommand): DirectoryDiff {
+/**
+ * A DirectoryDiff that runs git, with the given runner. git exits with 1 when the directories differ, which is no failure.
+ *
+ * The directory is a specs directory's example, which is untrusted, so git is given no repository, with --git-dir, to
+ * find one in it or around it; none of the configuration of whoever runs the harness, or of their GIT_* variables; and
+ * neither an external diff nor a textconv to run: only its arguments decide what it does.
+ */
+export function gitDirectoryDiff(run: typeof runCommand, env: NodeJS.ProcessEnv = process.env): DirectoryDiff {
     return directory => {
         try {
-            return run('git', [ '-c', 'core.quotePath=false', 'diff', '--no-index', '--no-renames', '--no-ext-diff', '--no-color', '--unified=0', '--src-prefix=a/', '--dst-prefix=b/', '--', 'before', 'after' ], { cwd: directory });
+            return run('git', [
+                ...GIT_SETTINGS, '--git-dir=/dev/null', `--work-tree=${ directory }`,
+                'diff', '--no-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--unified=0', '--src-prefix=a/', '--dst-prefix=b/', '--', 'before', 'after',
+            ], { cwd: directory, env: gitEnvironment(env) });
         }
         catch (error) {
             const { status, stdout } = error as { status?: number, stdout?: string };

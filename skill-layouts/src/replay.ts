@@ -13,6 +13,7 @@ import type { ApiServerUrls } from './api-server.ts';
 import { urlsOf } from './api-server.ts';
 import type { CaseProjects } from './case-references.ts';
 import type { ChangedFile, Check, ProjectFiles } from './conventions.ts';
+import { isGitEntry } from './git.ts';
 import type { Filesystem } from './judging/filesystem.ts';
 import { RecordedRound } from './judging/recorded-round.ts';
 import type { Commands } from './judging/starting-project.ts';
@@ -23,13 +24,16 @@ import { Change } from './rules.ts';
 import type { Project, Specs } from './specs.ts';
 import { isSafeName } from './working-copy-paths.ts';
 
-/** The hashes of a directory's files, by their paths in it, with `/` between directories, leaving out .git */
+/**
+ * The hashes of a directory's files, by their paths in it, with `/` between directories. It throws at a .git, which
+ * neither the template's archive nor a valid specs directory has, so one is a project built from something else.
+ */
 export function fileHashesIn(directory: string): ReadonlyMap<string, string> {
     const hashes = new Map<string, string>();
     const walk = (location: string): void => {
         for (const entry of readdirSync(location, { withFileTypes: true })) {
-            if (entry.name === '.git') {
-                continue;
+            if (isGitEntry(entry.name)) {
+                throw new Error(`${ join(location, entry.name) } is a .git, which neither the template's archive nor a valid specs directory gives a project`);
             }
             const path = join(location, entry.name);
             const relative_ = relative(directory, path).split(sep).join('/');

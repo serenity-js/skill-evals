@@ -1,0 +1,34 @@
+// What the git the harness runs on a specs directory's content is given, so that nothing but its arguments decides
+// what it does. git reads the configuration of whoever runs the harness, of the GIT_* variables in its environment,
+// and of any repository it finds from its working directory, and a configuration can name a command for git to run: a
+// diff driver's textconv, an fsmonitor, a hook. A specs directory is untrusted, and the harness runs git on it outside
+// the checks' sandbox, so none of those may apply.
+
+/** The settings git is given, which leave out the configuration that could change what it does, or run a command */
+export const GIT_SETTINGS: readonly string[] = [
+    '-c', 'core.quotePath=false',
+    '-c', 'core.excludesFile=/dev/null',
+    '-c', 'core.attributesFile=/dev/null',
+    '-c', 'core.autocrlf=false',
+    '-c', 'core.safecrlf=false',
+    '-c', 'core.hooksPath=/dev/null',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'init.templateDir=',
+];
+
+/**
+ * The environment git gets: `env`, without the GIT_* variables, which would otherwise name a repository, an index, an
+ * object directory, a configuration file or more `-c` settings of their own, and with git's own configuration files
+ * left out, so only GIT_SETTINGS apply. `/dev/null` is an empty configuration file on every system the harness runs on.
+ */
+export function gitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const harness = Object.fromEntries(Object.entries(env).filter(([ name ]) => ! name.startsWith('GIT_')));
+    return { ...harness, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+}
+
+/** Whether an entry of a directory is one git would take for a repository's, as a .git directory or file, in any case */
+export const isGitEntry = (name: string): boolean => name.toLowerCase() === '.git';
+
+/** Why a .git at `path` is refused */
+export const gitEntryProblem = (path: string): string =>
+    `${ path } is a .git, which a specs directory may not have: git would take it for a repository's, and run what its configuration names`;

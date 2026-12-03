@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import type { ApiServerUrls } from './api-server.ts';
+import { gitEntryProblem, isGitEntry } from './git.ts';
 import { type Api, APIS } from './outcome.ts';
 import { aCommit, aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
@@ -252,11 +253,46 @@ function linkProblems(directory: string): string[] {
     return links.sort();
 }
 
+/**
+ * Every .git under `cases/`, `projects/` and `rules/`, a directory or a file, in any case, hidden or not, each as a
+ * problem naming its path. git takes one for a repository's, and the harness runs git in those trees, outside the
+ * checks' sandbox, so a repository's configuration there could name a command for it to run. One beside them is the
+ * specs directory's own clone, which the harness never runs git in.
+ */
+function gitEntryProblems(directory: string): string[] {
+    const problems: string[] = [];
+    const walk = (location: string): void => {
+        for (const entry of readdirSync(location, { withFileTypes: true })) {
+            const path = join(location, entry.name);
+            if (isGitEntry(entry.name)) {
+                problems.push(gitEntryProblem(relative(directory, path).split(sep).join('/')));
+            }
+            // a link isn't followed, which linkProblems refuses where it matters
+            else if (entry.isDirectory()) {
+                walk(path);
+            }
+        }
+    };
+    for (const top of TOP_LEVEL) {
+        if (isDirectory(join(directory, top))) {
+            walk(join(directory, top));
+        }
+    }
+    return problems.sort();
+}
+
 /** A specs directory, with everything wrong with it. */
 export class Specs {
 
-    /** Reads the specs in `directory`; `diff` gives the added lines of the rules' directory examples */
+    /**
+     * Reads the specs in `directory`; `diff` gives the added lines of the rules' directory examples. Specs with a .git
+     * in them are read no further, so nothing in them is read, diffed or checked, and that's their only problem.
+     */
     static read(directory: string, diff: DirectoryDiff): Specs {
+        const repositories = gitEntryProblems(directory);
+        if (repositories.length > 0) {
+            return new Specs(directory, new Map(), new Map(), new Map(), repositories, diff);
+        }
         const problems: string[] = TOP_LEVEL
             .filter(name => ! isDirectory(join(directory, name)))
             .map(name => `${ name }/ is missing: a specs directory has cases/, rules/ and projects/`);
