@@ -10,7 +10,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
-import { checkReferences, parseArguments, replayRounds, validateSpecs } from '../src/cli.ts';
+import { calibrationOf, checkReferences, parseArguments, replayRounds, validateSpecs } from '../src/cli.ts';
+import { nodeFilesystem } from '../src/judging/filesystem.ts';
+import type { Spawn } from '../src/judging/judge.ts';
+import { CalibrationProtocol } from '../src/judging/protocol.ts';
 import { fileHashesIn } from '../src/replay.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
@@ -90,6 +93,30 @@ describe('a .git in a specs directory', () => {
 
         expect(() => replayRounds(args)).toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
         expect(existsSync(marker)).toBe(false);
+        expect(existsSync(join(root, 'out'))).toBe(false);
+    });
+
+    it('is refused by --calibrate --specs, which runs nothing it names, and starts no judge', () => {
+        const spawned: string[] = [];
+        const spawn: Spawn = async command => {
+            spawned.push(command);
+            return { exitCode: 0, durationMs: 0, timedOut: false };
+        };
+
+        expect(() => calibrationOf(
+            { template: join(root, 'template'), out: join(root, 'out'), work: join(root, 'work'), rules: undefined, specs },
+            {
+                config: { judge: { agent: 'kiro', model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 2, apiServer: { port: 4170 } },
+                env: { PATH: '/usr/bin', KIRO_API_KEY: 'k' },
+                spawn,
+                version: 'kiro-cli 3.5.0',
+                protocol: new CalibrationProtocol(),
+                filesystem: nodeFilesystem(),
+                log: () => undefined,
+            },
+        )).toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
+        expect(existsSync(marker)).toBe(false);
+        expect(spawned).toEqual([]);
         expect(existsSync(join(root, 'out'))).toBe(false);
     });
 
