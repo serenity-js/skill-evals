@@ -4,10 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { summariseResults, writeFixtures } from '../src/cli.ts';
-import { compareResults } from '../src/compare.ts';
 import { aString, fields, listOf, onlyFields, problemsIn, readConditions, readRecord, readScores } from '../src/records.ts';
-import { readPlan } from '../src/results.ts';
+import { readPlan, Results } from '../src/results.ts';
 import type { PlannedRun } from '../src/review.ts';
 import { loadConfig } from '../src/runs.ts';
 
@@ -212,31 +210,30 @@ describe('the files the harness reads', () => {
 
     describe('where the results are read', () => {
 
-        it('--compare names the field and the file of a result.json it cannot use', () => {
+        it('names the field and the file of a result.json the results cannot use', () => {
             write('mapping.json', [ kiroRun ]);
             const file = write(`runs/${ kiroRun.id }/result.json`, { ...record, skillReads: undefined });
+            const results = new Results(directory);
 
-            expect(() => compareResults(directory)).toThrow(`${ file }: skillReads is missing`);
+            expect(() => results.scored(results.plan())).toThrow(`${ file }: skillReads is missing`);
         });
 
-        it('--compare names the field and the file of a mapping.json it cannot use', () => {
+        it('names the field and the file of a mapping.json the results cannot use', () => {
             const file = write('mapping.json', [ { ...kiroRun, layout: undefined } ]);
 
-            expect(() => compareResults(directory)).toThrow(`${ file }: [0].layout is missing`);
+            expect(() => new Results(directory).plan()).toThrow(`${ file }: [0].layout is missing`);
         });
 
-        it('the evaluation names the field and the file of a conditions.json it cannot use, when it writes fixtures.json', () => {
+        it('names the field and the file of a conditions.json the results cannot use', () => {
             const file = write('conditions.json', { shared: {}, agents: { kiro: 'claude-sonnet-5.5' } });
 
-            expect(() => writeFixtures(directory, { examples: [] })).toThrow(`${ file }: agents.kiro is "claude-sonnet-5.5", not an object`);
+            expect(() => new Results(directory).conditions()).toThrow(`${ file }: agents.kiro is "claude-sonnet-5.5", not an object`);
         });
 
-        it('--summarise names the file of a scores.json it cannot use', () => {
-            write('mapping.json', [ kiroRun ]);
-            write(`runs/${ kiroRun.id }/result.json`, record);
+        it('names the file of a scores.json the results cannot use', () => {
             const file = write('review/scores.json', { [kiroRun.id]: 'pass' });
 
-            expect(() => summariseResults(directory)).toThrow(`${ file }: aaaa0001 is "pass", not an object`);
+            expect(() => new Results(directory).scores()).toThrow(`${ file }: aaaa0001 is "pass", not an object`);
         });
     });
 });

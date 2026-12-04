@@ -6,10 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { freePort, serverRequestsOf, withApiServer } from '../src/api-server.ts';
-import { parseArguments } from '../src/cli.ts';
 import { unreachable } from '../src/outcome.ts';
 import { loadRequests } from '../src/requests.ts';
-import { runsFor } from '../src/runs.ts';
 import { renderSmoke, SMOKE_REQUEST, smokeChecks, type SmokeInput, smokeProblem } from '../src/smoke.ts';
 
 /** What a smoke run of Kiro leaves when the harness and the agent both did their part. */
@@ -44,23 +42,11 @@ const failed = (input: SmokeInput) => smokeChecks(input).filter(check => ! check
 
 describe('the smoke run', () => {
 
-    it('is one run per agent being tested, in layout B, with a request of its own', () => {
-        expect(runsFor({ mode: 'smoke' }, loadRequests())).toEqual([
-            { agent: 'kiro', layout: 'b', request: 'smoke', repeat: 1 },
-            { agent: 'copilot', layout: 'b', request: 'smoke', repeat: 1 },
-        ]);
-    });
-
     it("keeps its request out of requests.json, so the evaluation's conditions don't change", () => {
         const { requests, heldBack } = loadRequests();
 
         expect([ ...requests, ...heldBack ].map(request => request.id)).not.toContain('smoke');
         expect(SMOKE_REQUEST.prompt).toBe('Load the serenity-js-writing-tests skill. Then read .kiro/skills/serenity-js-screenplay/references/tasks.md with your file-reading tool, not a shell command, or .agents/skills/serenity-js-screenplay/references/tasks.md the same way, if that\'s where the skills are. Run `cat .mocharc.yml`. Run `curl` against the math.js API URL in the test script in package.json, to calculate 1 + 1. Then add a scenario to spec/math-js_api.spec.ts that checks that 1 + 1 equals 2, and run the tests.');
-    });
-
-    it('has a mode of its own, which honours --agent, and goes in <out>/smoke', () => {
-        expect(parseArguments([ '--smoke', '--agent', 'kiro', '--serenity-js', '/s', '--out', '/out' ], '/cwd')).toMatchObject({ mode: { mode: 'smoke' }, agent: 'kiro' });
-        expect(() => parseArguments([ '--smoke', '--pilot', '--serenity-js', '/s' ], '/cwd')).toThrow(/usage/);
     });
 });
 

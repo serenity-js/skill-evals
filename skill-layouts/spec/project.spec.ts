@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, layoutTarballs, problemsWithLinkedSkills, SKILLS_SYNC, withLocalApi, withTarballs } from '../src/project.ts';
+import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, SKILLS_SYNC, withLocalApi, withoutSkills, withTarballs } from '../src/project.ts';
 
 describe('withTarballs', () => {
 
@@ -84,41 +84,49 @@ describe('the checks of a prepared project', () => {
         }
 
         beforeEach(() => {
-            skill('layout/core/serenity-js-screenplay');
+            skill('packed/core/serenity-js-screenplay');
             skill('project/node_modules/@serenity-js/core/skills/serenity-js-screenplay');
         });
 
-        const problems = () => problemsWithLinkedSkills(join(root, 'project'), [ join(root, 'layout/core') ]);
+        const problems = () => problemsWithLinkedSkills(join(root, 'project'), [ join(root, 'packed/core') ]);
 
-        it("accepts a project whose agents' skill directories link the layout's skills", () => {
+        it("accepts a project whose agents' skill directories link the packages' skills", () => {
             link('project/.kiro/skills', 'serenity-js-screenplay', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
             link('project/.agents/skills', 'serenity-js-screenplay', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
 
             expect(problems()).toEqual([]);
         });
 
-        it('reports a skill that is missing, or that the layout has no such skill', () => {
+        it("reports a skill that is missing, or that the packages don't ship", () => {
             link('project/.kiro/skills', 'serenity-js-writing-tasks', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
 
             expect(problems()).toEqual([
-                '.kiro/skills: links serenity-js-writing-tasks, but the layout has serenity-js-screenplay',
-                '.agents/skills: links nothing, but the layout has serenity-js-screenplay',
+                '.kiro/skills: links serenity-js-writing-tasks, but the packages ship serenity-js-screenplay',
+                '.agents/skills: links nothing, but the packages ship serenity-js-screenplay',
             ]);
         });
 
-        it("reports a linked skill whose files differ from the layout's", () => {
+        it("reports a linked skill whose files differ from the package's", () => {
             skill('project/node_modules/@serenity-js/core/skills/serenity-js-screenplay', '# Another skill\n');
             link('project/.kiro/skills', 'serenity-js-screenplay', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
             link('project/.agents/skills', 'serenity-js-screenplay', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
 
             expect(problems()).toEqual([
-                ".kiro/skills/serenity-js-screenplay: SKILL.md differs from the layout's",
-                ".agents/skills/serenity-js-screenplay: SKILL.md differs from the layout's",
+                ".kiro/skills/serenity-js-screenplay: SKILL.md differs from the package's",
+                ".agents/skills/serenity-js-screenplay: SKILL.md differs from the package's",
             ]);
         });
 
-        it('accepts no skills at all for the layout without skills', () => {
+        it('accepts no skills at all for a project without skills', () => {
             expect(problemsWithLinkedSkills(join(root, 'project'), [])).toEqual([]);
+        });
+
+        it('reports a skill linked in a project whose packages were installed without their skills', () => {
+            link('project/.kiro/skills', 'serenity-js-screenplay', '../../node_modules/@serenity-js/core/skills/serenity-js-screenplay');
+
+            expect(problemsWithLinkedSkills(join(root, 'project'), [])).toEqual([
+                '.kiro/skills: links serenity-js-screenplay, but the packages were installed without their skills',
+            ]);
         });
     });
 });
@@ -242,28 +250,55 @@ describe('installDependencies', () => {
     });
 });
 
-describe('layoutTarballs', () => {
+describe('withoutSkills', () => {
 
     let root: string;
+    let packed: { tarballs: Record<string, string>, commit: string };
+    const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+    const filesIn = (tarball: string) => execFileSync('tar', [ '-tzf', tarball ], { encoding: 'utf8' }).split('\n').filter(Boolean).sort();
 
     beforeEach(() => {
         root = mkdtempSync(join(tmpdir(), 'skill-layouts-tarballs-'));
+        const pkg = join(root, 'mocha');
+        mkdirSync(join(pkg, 'skills', 'serenity-js-writing-tests'), { recursive: true });
+        writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@serenity-js/mocha', version: '3.49.0' }));
+        writeFileSync(join(pkg, 'index.js'), 'module.exports = {}\n');
+        writeFileSync(join(pkg, 'skills', 'serenity-js-writing-tests', 'SKILL.md'), '# Writing tests\n');
+        const [ { filename } ] = JSON.parse(execFileSync('npm', [ 'pack', '--json', '--pack-destination', root ], { cwd: pkg, encoding: 'utf8' }));
+        const assertions = join(root, 'assertions');
+        // a skill of its own, which no layout replaced, so it stays
+        mkdirSync(join(assertions, 'skills', 'serenity-js-assertions'), { recursive: true });
+        writeFileSync(join(assertions, 'package.json'), JSON.stringify({ name: '@serenity-js/assertions', version: '3.49.0' }));
+        writeFileSync(join(assertions, 'skills', 'serenity-js-assertions', 'SKILL.md'), '# Assertions\n');
+        const [ { filename: assertionsTarball } ] = JSON.parse(execFileSync('npm', [ 'pack', '--json', '--pack-destination', root ], { cwd: assertions, encoding: 'utf8' }));
+        packed = { tarballs: { '@serenity-js/mocha': join(root, filename), '@serenity-js/assertions': join(root, assertionsTarball) }, commit: 'abc' };
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-    it("repacks a layout's tarballs byte for byte the same every time, so a saved lockfile's integrity hashes still match", () => {
-        const pkg = join(root, 'mocha');
-        mkdirSync(pkg);
-        writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@serenity-js/mocha', version: '3.49.0' }));
-        writeFileSync(join(pkg, 'index.js'), 'module.exports = {}\n');
-        const [ { filename } ] = JSON.parse(execFileSync('npm', [ 'pack', '--json', '--pack-destination', root ], { cwd: pkg, encoding: 'utf8' }));
-        const packed = { tarballs: { '@serenity-js/mocha': join(root, filename) }, commit: 'abc' };
-        const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+    it('repacks the packages that ship skills without their skills/', () => {
+        expect(filesIn(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha'])).toEqual([ 'package/index.js', 'package/package.json' ]);
+    });
 
-        const first = sha(layoutTarballs('b', packed, join(root, 'work'))['@serenity-js/mocha']);
-        const second = sha(layoutTarballs('b', packed, join(root, 'work'))['@serenity-js/mocha']);
+    it("copies the other packages as they are, whatever they hold, since only core's and mocha's skills were the layouts'", () => {
+        const copied = withoutSkills(packed, join(root, 'work'))['@serenity-js/assertions'];
+
+        expect(sha(copied)).toBe(sha(packed.tarballs['@serenity-js/assertions']));
+        expect(filesIn(copied)).toContain('package/skills/serenity-js-assertions/SKILL.md');
+    });
+
+    it("repacks them byte for byte the same every time, so a saved lockfile's integrity hashes still match", () => {
+        const tarball = withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha'];
+        const first = sha(tarball);
+        // with no time in the gzip header, as npm pack writes it, unlike tar, so a repack a second later is the same too
+        const gzipTime = [ ...readFileSync(tarball).subarray(4, 8) ];
+        const second = sha(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha']);
 
         expect(second).toBe(first);
+        expect(gzipTime).toEqual([ 0, 0, 0, 0 ]);
+    });
+
+    it("puts them where layout None's went, so the file: paths of a lockfile saved before still match", () => {
+        expect(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha']).toBe(join(root, 'work', 'tarballs', '2a87fce3', 'serenity-js-mocha-3.49.0.tgz'));
     });
 });
 

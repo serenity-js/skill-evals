@@ -9,10 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { versionOf } from '../src/agents/index.ts';
 import { spawnWithTimeout } from '../src/child-processes.ts';
 import { parseArguments } from '../src/cli.ts';
-import { LAYOUTS } from '../src/layouts.ts';
-import { agentCommand, agentEnvironment, agentsToRun, checksProcessOf, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, runsFor, testEnvironment } from '../src/runs.ts';
+import { agentCommand, agentEnvironment, checksProcessOf, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, testEnvironment } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
-import { RUNS_PER_LAYOUT_FOR_A_DECISION } from '../src/summary.ts';
 
 describe('loadConfig', () => {
     it('sets one port for the local API server, for the whole evaluation, so every run gets the same prompts and URLs', () => {
@@ -44,97 +42,23 @@ describe('agentCommand', () => {
     });
 });
 
-describe('runsFor', () => {
-
-    const requests = {
-        requests: Array.from({ length: 11 }, (_, index) => ({ id: `${ index + 1 }-request`, kind: '', prompt: '', needs: [], apis: [ 'mathjs' as const ] })),
-        heldBack: [ { id: '12-request', kind: '', prompt: '', needs: [], apis: [ 'mathjs' as const ] }, { id: '13-request', kind: '', prompt: '', needs: [], apis: [ 'mathjs' as const ] } ],
-    };
-
-    it('plans every request, with every layout, in both agents, 3 times', () => {
-        const runs = runsFor({ mode: 'full' }, requests);
-
-        // the full evaluation plans the sample the decision rule needs, for each layout and agent
-        for (const layout of LAYOUTS) {
-            for (const agent of [ 'kiro', 'copilot' ] as const) {
-                expect(runs.filter(run => run.layout === layout && run.agent === agent), `${ layout } with ${ agent }`).toHaveLength(RUNS_PER_LAYOUT_FOR_A_DECISION);
-            }
-        }
-
-        expect(runs).toHaveLength(264);
-        expect(new Set(runs.map(run => run.layout))).toEqual(new Set([ 'none', 'a', 'b', 'c' ]));
-        expect(new Set(runs.map(run => run.agent))).toEqual(new Set([ 'kiro', 'copilot' ]));
-        expect(runs.filter(run => run.layout === 'b' && run.agent === 'kiro')).toHaveLength(33);
-    });
-
-    it('plans the regression check by default: layouts None and B, once each, with requests 5, 6, 9 and 11, in both agents', () => {
-        expect(runsFor({ mode: 'pilot' }, requests).map(run => `${ run.agent } ${ run.layout } ${ run.request } ${ run.repeat }`)).toEqual([
-            'kiro none 5-request 1', 'kiro none 6-request 1', 'kiro none 9-request 1', 'kiro none 11-request 1',
-            'kiro b 5-request 1', 'kiro b 6-request 1', 'kiro b 9-request 1', 'kiro b 11-request 1',
-            'copilot none 5-request 1', 'copilot none 6-request 1', 'copilot none 9-request 1', 'copilot none 11-request 1',
-            'copilot b 5-request 1', 'copilot b 6-request 1', 'copilot b 9-request 1', 'copilot b 11-request 1',
-        ]);
-    });
-
-    it('plans a pilot of other layouts and requests, once each, in both agents, as --layouts and --requests ask', () => {
-        expect(runsFor({ mode: 'pilot', layouts: [ 'a', 'c' ], requests: [ '9', '11' ] }, requests).map(run => `${ run.agent } ${ run.layout } ${ run.request } ${ run.repeat }`)).toEqual([
-            'kiro a 9-request 1', 'kiro a 11-request 1',
-            'kiro c 9-request 1', 'kiro c 11-request 1',
-            'copilot a 9-request 1', 'copilot a 11-request 1',
-            'copilot c 9-request 1', 'copilot c 11-request 1',
-        ]);
-    });
-
-    it("plans the pilot's own requests with other layouts, and its own layouts with other requests", () => {
-        expect(new Set(runsFor({ mode: 'pilot', layouts: [ 'a' ] }, requests).map(run => run.request))).toEqual(new Set([ '5-request', '6-request', '9-request', '11-request' ]));
-        expect(new Set(runsFor({ mode: 'pilot', requests: [ '9' ] }, requests).map(run => run.layout))).toEqual(new Set([ 'none', 'b' ]));
-    });
-
-    it('repeats each run of a pilot as --repeats asks, once by default', () => {
-        const repeated = runsFor({ mode: 'pilot', layouts: [ 'a' ], requests: [ '9' ], repeats: 3 }, requests);
-
-        expect(repeated.map(run => `${ run.agent } ${ run.layout } ${ run.request } ${ run.repeat }`)).toEqual([
-            'kiro a 9-request 1', 'kiro a 9-request 2', 'kiro a 9-request 3',
-            'copilot a 9-request 1', 'copilot a 9-request 2', 'copilot a 9-request 3',
-        ]);
-        expect(runsFor({ mode: 'pilot', layouts: [ 'a' ], requests: [ '9' ] }, requests)).toHaveLength(2);
-    });
-
-    it("refuses a request that isn't one of the main requests, such as a held-back one", () => {
-        expect(() => runsFor({ mode: 'pilot', requests: [ '9', '12' ] }, requests)).toThrow('--requests takes the numbers of main requests, 1 to 11, not 12');
-    });
-
-    it('plans the held-back requests with the chosen layout, in both agents, 3 times', () => {
-        const runs = runsFor({ mode: 'held-back', layout: 'b' }, requests);
-
-        expect(runs).toHaveLength(12);
-        expect(new Set(runs.map(run => run.request))).toEqual(new Set([ '12-request', '13-request' ]));
-        expect(new Set(runs.map(run => run.layout))).toEqual(new Set([ 'b' ]));
-    });
-});
-
 describe('parseArguments', () => {
 
     const out = [ '--out', '/out' ];
 
     it('takes the serenity-js clone, and the directory the results go to', () => {
-        expect(parseArguments([ '--serenity-js', '/work/serenity-js', ...out ], '/cwd')).toEqual({
-            mode: { mode: 'full' },
+        expect(parseArguments([ '--check-references', '--specs', '/specs', '--serenity-js', '/work/serenity-js', ...out ], '/cwd')).toEqual({
             serenityJs: '/work/serenity-js',
             template: '/work/serenity-js-mocha-template',
             out: '/out',
             work: expect.stringContaining('skill-layouts'),
-            prepareOnly: false,
-            summariseOnly: false,
-            compareOnly: false,
-            agent: undefined,
-            checkReferencesOnly: false,
+            checkReferencesOnly: true,
             unsandboxed: false,
             calibrateOnly: false,
             dryRun: false,
             rounds: [],
             validateOnly: false,
-            specs: undefined,
+            specs: '/specs',
         });
     });
 
@@ -174,88 +98,49 @@ describe('parseArguments', () => {
     it.each([
         [ 'without its rounds', [ '--calibrate' ] ],
         [ 'rounds without --calibrate', [ '--rounds', 'focus/pilot', '--serenity-js', '/s' ] ],
-        [ 'with a mode', [ '--calibrate', '--rounds', 'focus/pilot', '--pilot' ] ],
-        [ 'with an agent', [ '--calibrate', '--rounds', 'focus/pilot', '--agent', 'kiro' ] ],
-        [ 'with another action', [ '--calibrate', '--rounds', 'focus/pilot', '--summarise' ] ],
-        [ 'with --dry-run and another action', [ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', '--summarise' ] ],
     ])('refuses --calibrate %s', (_, argv) => {
-        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(/usage|--calibrate and --rounds/);
-    });
-
-    it("takes --unsandboxed, for the checks where sandbox-exec isn't available, also with --check-references", () => {
-        expect(parseArguments([ '--pilot', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd').unsandboxed).toBe(true);
-        expect(parseArguments([ '--check-references', '--specs', '/specs', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
-    });
-
-    it('takes the layouts and the requests of a pilot, as lists', () => {
-        expect(parseArguments([ '--pilot', '--layouts', 'a,c', '--requests', '9,11', '--serenity-js', '/s', ...out ], '/cwd').mode)
-            .toEqual({ mode: 'pilot', layouts: [ 'a', 'c' ], requests: [ '9', '11' ] });
-    });
-
-    it("leaves a pilot's layouts and requests to their defaults when they aren't given", () => {
-        expect(parseArguments([ '--pilot', '--serenity-js', '/s', ...out ], '/cwd').mode).toEqual({ mode: 'pilot' });
-    });
-
-    it('refuses --layouts or --requests without --pilot, since only a pilot takes them', () => {
-        expect(() => parseArguments([ '--layouts', 'a,c', '--serenity-js', '/s', ...out ], '/cwd')).toThrow('--layouts, --requests and --repeats only go with --pilot');
-        expect(() => parseArguments([ '--held-back', 'b', '--requests', '9', '--serenity-js', '/s', ...out ], '/cwd')).toThrow('--layouts, --requests and --repeats only go with --pilot');
+        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow("--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results");
     });
 
     it.each([
-        [ 'an empty list of layouts',  [ '--layouts', ',' ],     '--layouts takes at least one layout' ],
-        [ 'an empty list of requests', [ '--requests', ', ,' ],  '--requests takes at least one request' ],
-        [ 'a layout named twice',      [ '--layouts', 'a,a' ],   '--layouts names a more than once' ],
-        [ 'a request named twice',     [ '--requests', '9,9' ],  '--requests names 9 more than once' ],
-    ])('refuses %s, since a pilot runs each combination once', (_, option, message) => {
-        expect(() => parseArguments([ '--pilot', ...option, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(message);
+        [ 'with another command', [ '--calibrate', '--rounds', 'focus/pilot', '--check-references', '--specs', '/specs' ] ],
+        [ 'with --unsandboxed, since it runs no checks', [ '--calibrate', '--rounds', 'focus/pilot', '--unsandboxed' ] ],
+        [ 'with --dry-run and --unsandboxed', [ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', '--unsandboxed' ] ],
+    ])('refuses --calibrate %s', (_, argv) => {
+        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(/^usage/);
     });
 
-    it('takes the number of times a pilot repeats each run', () => {
-        expect(parseArguments([ '--pilot', '--repeats', '3', '--serenity-js', '/s', ...out ], '/cwd').mode).toEqual({ mode: 'pilot', repeats: 3 });
-    });
-
-    it.each([ '0', '-1', '1.5', 'three' ])('refuses --repeats %s, which is not a whole number of times', repeats => {
-        expect(() => parseArguments([ '--pilot', '--repeats', repeats, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(`--repeats takes a whole number of times, 1 or more, not ${ repeats }`);
-    });
-
-    it('refuses --repeats without --pilot, since the full evaluation and the held-back requests repeat their runs 3 times', () => {
-        expect(() => parseArguments([ '--repeats', '2', '--serenity-js', '/s', ...out ], '/cwd')).toThrow('--layouts, --requests and --repeats only go with --pilot');
-    });
-
-    it("refuses a layout that isn't one", () => {
-        expect(() => parseArguments([ '--pilot', '--layouts', 'a,d', '--serenity-js', '/s', ...out ], '/cwd')).toThrow('--layouts takes layouts: none, a, b or c, not d');
+    it("takes --unsandboxed, for the checks where sandbox-exec isn't available, also with --check-references", () => {
+        expect(parseArguments([ '--check-references', '--specs', '/specs', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
     });
 
     it('resolves the directories it is given against the working directory', () => {
-        const parsed = parseArguments([ '--pilot', '--serenity-js', '../serenity-js', '--out', 'results', '--work', 'runs', '--template', 'template' ], '/cwd/here');
+        const parsed = parseArguments([ '--check-references', '--specs', 'specs', '--serenity-js', '../serenity-js', '--out', 'results', '--work', 'runs', '--template', 'template' ], '/cwd/here');
 
-        expect(parsed).toMatchObject({ mode: { mode: 'pilot' }, serenityJs: '/cwd/serenity-js', out: '/cwd/here/results', work: '/cwd/here/runs', template: '/cwd/here/template' });
-    });
-
-    it('takes the layout to run the held-back requests with', () => {
-        expect(parseArguments([ '--held-back', 'b', '--serenity-js', '/s', ...out ], '/cwd').mode).toEqual({ mode: 'held-back', layout: 'b' });
-        expect(() => parseArguments([ '--held-back', 'd', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/none, a, b or c/);
+        expect(parsed).toMatchObject({ specs: '/cwd/here/specs', serenityJs: '/cwd/serenity-js', out: '/cwd/here/results', work: '/cwd/here/runs', template: '/cwd/here/template' });
     });
 
     it('needs to be told where the results go, in every mode', () => {
-        expect(() => parseArguments([ '--serenity-js', '/s' ], '/cwd')).toThrow(/^--out <dir> is required/);
-        expect(() => parseArguments([ '--pilot', '--summarise' ], '/cwd')).toThrow(/^--out <dir> is required/);
+        expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--serenity-js', '/s' ], '/cwd')).toThrow(/^--out <dir> is required/);
+        expect(() => parseArguments([ '--calibrate', '--rounds', 'focus/pilot' ], '/cwd')).toThrow(/^--out <dir> is required/);
     });
 
-    it('needs the serenity-js clone, except to summarise the results', () => {
-        expect(() => parseArguments([ ...out ], '/cwd')).toThrow(/--serenity-js/);
-        expect(parseArguments([ '--summarise', ...out ], '/cwd').summariseOnly).toBe(true);
+    it('needs the serenity-js clone to check the references, and not to calibrate the judge', () => {
+        expect(() => parseArguments([ '--check-references', '--specs', '/specs', ...out ], '/cwd')).toThrow(/^--serenity-js <clone> is required/);
+        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').calibrateOnly).toBe(true);
     });
 
-    it.each([ '--rescore', '--reparse', '--rescore-checks', '--replay' ])('refuses %s, which no longer exists', flag => {
-        expect(() => parseArguments([ flag, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
+    it('refuses to run without a command, or with two, since there\'s no evaluation to run any more', () => {
+        expect(() => parseArguments([ '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
+        expect(() => parseArguments([ '--validate', '--calibrate', '--specs', '/specs', '--rounds', 'focus/pilot', ...out ], '/cwd')).toThrow(/^usage/);
     });
 
-    it('takes the one agent to run, or runs every agent without it', () => {
-        expect(parseArguments([ '--pilot', '--agent', 'kiro', '--serenity-js', '/s', ...out ], '/cwd').agent).toBe('kiro');
-        expect(parseArguments([ '--summarise', '--agent', 'copilot', ...out ], '/cwd').agent).toBe('copilot');
-        expect(parseArguments([ '--pilot', '--serenity-js', '/s', ...out ], '/cwd').agent).toBeUndefined();
-        expect(() => parseArguments([ '--agent', 'claude', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/kiro or copilot/);
+    it.each([ '--rescore', '--reparse', '--rescore-checks', '--replay', '--pilot', '--smoke', '--prepare-only', '--summarise', '--compare' ])('refuses %s, which no longer exists', flag => {
+        expect(() => parseArguments([ '--check-references', '--specs', '/specs', flag, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
+    });
+
+    it.each([ '--held-back', '--agent', '--layouts', '--requests', '--repeats' ])('refuses %s, an option of the layouts evaluation, which no longer exists', option => {
+        expect(() => parseArguments([ '--check-references', '--specs', '/specs', option, 'b', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
     });
 
     it('refuses arguments it does not know', () => {
@@ -451,19 +336,6 @@ describe('versionOf', () => {
 
         expect(versionOf({ executable: join(bin, 'no-such-agent') })).toBe('not installed');
         expect(versionOf({ executable: join(bin, 'failing') })).toBe('not installed');
-    });
-});
-
-describe('agentsToRun', () => {
-
-    const pilot = runsFor({ mode: 'pilot', requests: [ '1', '4' ] }, { requests: [ '1-a', '4-b' ].map(id => ({ id, kind: '', prompt: '', needs: [], apis: [ 'mathjs' as const ] })), heldBack: [] });
-
-    it("runs every agent of the mode's plan, without --agent", () => {
-        expect(agentsToRun(pilot, undefined)).toEqual([ 'kiro', 'copilot' ]);
-    });
-
-    it('runs only the agent --agent names', () => {
-        expect(agentsToRun(pilot, 'kiro')).toEqual([ 'kiro' ]);
     });
 });
 

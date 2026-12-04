@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { harnessBlinding, harnessSkillDirectories } from '../src/harness-skills.ts';
-import { Blinding } from '../src/review.ts';
+import { Blinding } from '../src/shell/blinding.ts';
 import { ShellCommand } from '../src/shell-command.ts';
 import { SkillDirectories } from '../src/skill-directories.ts';
 
@@ -80,8 +80,12 @@ describe('Blinding', () => {
         expect(Blinding.of(directories, []).blind('.kiro/skills/a/SKILL.md, serenity-js-screenplay')).toBe('[skill file], serenity-js-screenplay');
     });
 
-    it("hides, for the harness, the names of every layout's skills", () => {
-        expect(harnessBlinding().blind('serenity-js-screenplay serenity-js-screenplay-pattern serenity-js-writing-interactions-and-abilities serenity-js-writing-tests'))
-            .toBe('[skill] [skill] [skill] [skill]');
+    it("hides, for the harness, the names of every layout's skills, which the recorded rounds' diffs and replies name", () => {
+        const skills = [
+            'serenity-js-screenplay', 'serenity-js-screenplay-pattern', 'serenity-js-writing-abilities', 'serenity-js-writing-interactions',
+            'serenity-js-writing-interactions-and-abilities', 'serenity-js-writing-questions', 'serenity-js-writing-tasks', 'serenity-js-writing-tests',
+        ];
+
+        expect(harnessBlinding().blind(skills.join(' '))).toBe(skills.map(() => '[skill]').join(' '));
     });
 });

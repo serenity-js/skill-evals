@@ -1,23 +1,11 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
-import { evalRoot, FILES_FOR, PACKAGES_WITH_SKILLS } from '../src/layouts.ts';
 import { scoreLoading, scoreReads } from '../src/loading.ts';
 import type { SkillRead } from '../src/streams.ts';
 
 const read = (file: string): SkillRead => ({ file, via: 'read' });
 
 describe('scoreLoading', () => {
-
-    // nothing rebuilds layouts/ any more, so a file renamed or removed by hand would make the loading score drop silently
-    it.each(Object.keys(FILES_FOR) as Array<keyof typeof FILES_FOR>)('finds every file it needs in layout %s, in one of its packages', layout => {
-        const missing = Object.values(FILES_FOR[layout])
-            .filter(file => ! PACKAGES_WITH_SKILLS.some(pkg => existsSync(join(evalRoot, 'layouts', layout, pkg, file))));
-
-        expect(missing).toEqual([]);
-    });
 
     it('counts a run as loading the right skills when it read the file that holds each building block the request needs', () => {
         const score = scoreLoading('b', [ 'tasks', 'questions' ], [

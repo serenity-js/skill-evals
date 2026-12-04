@@ -1,5 +1,6 @@
-// Builds what the runs start from: tarballs of the Serenity/JS packages with each layout's skills, and a copy of the
-// Mocha template that installs them, with the skills linked for Kiro and Copilot as `npx skills` links them.
+// Builds what the references are checked in, and what the runs are to start from: tarballs of the Serenity/JS
+// packages, and a copy of the Mocha template that installs them, with the skills linked for Kiro and Copilot as
+// `npx skills` links them.
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,13 +8,15 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 
 import { adapterOf, AGENTS } from './agents/index.ts';
 import { run as runToCompletion } from './child-processes.ts';
-import { type Layout, PACKAGES_WITH_SKILLS, skillsDirectoryOf } from './layouts.ts';
 import { Work } from './work.ts';
 
 /** The packages the template depends on, all packed from the same build, so the template uses one build of the framework. */
 export const PACKAGES = [ 'assertions', 'console-reporter', 'core', 'html-reporter', 'mocha', 'rest' ] as const;
 
-/** The skills CLI, pinned, so every layout is linked the same way. */
+/** The packages that ship skills, which a project without skills gets repacked without them. */
+const PACKAGES_WITH_SKILLS = [ 'core', 'mocha' ] as const;
+
+/** The skills CLI, pinned, so every project is linked the same way. */
 export const SKILLS_CLI = 'skills@1.8.1';
 
 /**
@@ -121,17 +124,18 @@ function skillNamesIn(directory: string): string[] {
 }
 
 /**
- * Whether the agents' skill directories in a project link exactly the layout's skills, with the layout's files.
- * `layoutSkillDirectories` are the layout's directories of skills, one per package, e.g. `layouts/b/core`.
+ * Whether the agents' skill directories in a project link exactly the skills the packages ship, with their files.
+ * `skillDirectories` are the packages' directories of skills, one per package; none for a project without skills.
  */
-export function problemsWithLinkedSkills(project: string, layoutSkillDirectories: string[]): string[] {
-    const sources = new Map(layoutSkillDirectories.flatMap(directory => skillNamesIn(directory).map(name => [ name, join(directory, name) ])));
+export function problemsWithLinkedSkills(project: string, skillDirectories: string[]): string[] {
+    const sources = new Map(skillDirectories.flatMap(directory => skillNamesIn(directory).map(name => [ name, join(directory, name) ])));
     const expected = [ ...sources.keys() ].sort();
 
     return AGENT_SKILL_DIRECTORIES.flatMap(directory => {
         const linked = skillNamesIn(join(project, directory));
         if (linked.join() !== expected.join()) {
-            return [ `${ directory }: links ${ linked.join(', ') || 'nothing' }, but the layout has ${ expected.join(', ') || 'no skills' }` ];
+            const shipped = expected.length > 0 ? `the packages ship ${ expected.join(', ') }` : 'the packages were installed without their skills';
+            return [ `${ directory }: links ${ linked.join(', ') || 'nothing' }, but ${ shipped }` ];
         }
         return linked.flatMap(name => {
             const installed = realpathSync(join(project, directory, name));
@@ -140,7 +144,7 @@ export function problemsWithLinkedSkills(project: string, layoutSkillDirectories
             const different = files.find(file =>
                 ! existsSync(join(installed, file)) || ! existsSync(join(source, file))
                 || readFileSync(join(installed, file), 'utf8') !== readFileSync(join(source, file), 'utf8'));
-            return different ? [ `${ directory }/${ name }: ${ different } differs from the layout's` ] : [];
+            return different ? [ `${ directory }/${ name }: ${ different } differs from the package's` ] : [];
         });
     });
 }
@@ -229,21 +233,19 @@ export function packPackages(clone: string, out: string): Packed {
     return { tarballs, commit: run('git', [ 'rev-parse', 'HEAD' ], clone).trim() };
 }
 
-/** A name for a layout's tarballs that doesn't give the layout away in the package.json a reviewer may see in a diff. */
-function opaqueNameOf(layout: Layout): string {
-    return createHash('sha256').update(`skill-layouts:${ layout }`).digest('hex').slice(0, 8);
-}
-
-/** The packed tarballs, with the `skills/` of core and mocha replaced by the layout's. */
-export function layoutTarballs(layout: Layout, packed: Packed, out: string): Record<string, string> {
-    const destination = new Work(out).tarballs(opaqueNameOf(layout));
+/**
+ * The packed tarballs, with the packages that ship skills repacked without their skills/, for a project without
+ * skills, such as the one the references are checked in. They go where layout None's went, under the name that hid
+ * the layout, so that a lockfile a check of the references saved before still matches them.
+ */
+export function withoutSkills(packed: Packed, out: string): Record<string, string> {
+    const destination = new Work(out).tarballs(createHash('sha256').update('skill-layouts:none').digest('hex').slice(0, 8));
     rmSync(destination, { recursive: true, force: true });
     mkdirSync(destination, { recursive: true });
 
     return Object.fromEntries(Object.entries(packed.tarballs).map(([ name, tarball ]) => {
         const target = join(destination, basename(tarball));
-        const pkg = name.replace('@serenity-js/', '');
-        if (! (PACKAGES_WITH_SKILLS as readonly string[]).includes(pkg)) {
+        if (! (PACKAGES_WITH_SKILLS as readonly string[]).includes(name.replace('@serenity-js/', ''))) {
             cpSync(tarball, target);
             return [ name, target ];
         }
@@ -251,10 +253,6 @@ export function layoutTarballs(layout: Layout, packed: Packed, out: string): Rec
         try {
             run('tar', [ '-xzf', tarball, '-C', scratch ], scratch);
             rmSync(join(scratch, 'package', 'skills'), { recursive: true, force: true });
-            const skills = skillsDirectoryOf(layout, pkg as typeof PACKAGES_WITH_SKILLS[number]);
-            if (skills) {
-                cpSync(skills, join(scratch, 'package', 'skills'), { recursive: true });
-            }
             // npm pack writes the same bytes for the same files, unlike tar, so a saved lockfile's integrity hashes
             // still match the tarballs on a resume
             run('npm', [ 'pack', '--ignore-scripts', '--pack-destination', destination ], join(scratch, 'package'));
@@ -295,11 +293,12 @@ export function installDependencies(project: string, savedLockfile: string, npm:
 }
 
 /**
- * A copy of the template, at the pinned commit, with the layout's tarballs installed and its skills linked, checked:
- * one copy of `@serenity-js/core`, installed from the tarball, and the layout's skills linked for both agents.
+ * A copy of the template, at its commit, with tarballs without skills installed, and `npx skills` run as a user runs
+ * it, checked: one copy of `@serenity-js/core`, installed from its tarball, and no skill linked for either agent.
+ * It's where the references are checked, in the directory layout None's project had.
  */
-export function prepareProject(layout: Layout, template: { directory: string, commit: string }, tarballs: Record<string, string>, out: string, savedLockfile: string): string {
-    const { project, templateArchive: archive } = new Work(out).layout(layout);
+export function prepareProject(template: { directory: string, commit: string }, tarballs: Record<string, string>, out: string, savedLockfile: string): string {
+    const { project, templateArchive: archive } = new Work(out).layout('none');
     rmSync(project, { recursive: true, force: true });
     mkdirSync(project, { recursive: true });
 
@@ -319,10 +318,10 @@ export function prepareProject(layout: Layout, template: { directory: string, co
 
     const problems = [
         ...problemsWithCore(project),
-        ...problemsWithLinkedSkills(project, PACKAGES_WITH_SKILLS.flatMap(pkg => skillsDirectoryOf(layout, pkg) ?? [])),
+        ...problemsWithLinkedSkills(project, []),
     ];
     if (problems.length > 0) {
-        throw new Error(`the project for layout ${ layout } isn't set up as the evaluation needs:\n${ problems.map(problem => `  ${ problem }`).join('\n') }`);
+        throw new Error(`the project the references are checked in isn't set up as they need:\n${ problems.map(problem => `  ${ problem }`).join('\n') }`);
     }
     return project;
 }
@@ -335,35 +334,4 @@ function problemsWithCore(project: string): string[] {
         ...(copies.length === 1 ? [] : [ `node_modules holds ${ copies.length } copies of @serenity-js/core: ${ copies.join(', ') }` ]),
         ...(resolved.startsWith('file:') ? [] : [ `@serenity-js/core was installed from ${ resolved || 'an unknown source' }, not from its tarball` ]),
     ];
-}
-
-/**
- * Type-checks the `typescript` examples of the layout's skills with the serenity-js clone's `bin/test-skills.ts`, as
- * installed in a copy of the project, so the examples compile against the packed packages and the template's own
- * dependencies, like `@serenity-js/rest` and Mocha. The copy is thrown away, so the runs' projects stay as installed.
- */
-export function checkExamples(layout: Layout, project: string, clone: string, out: string): string[] {
-    const copy = new Work(out).layout(layout).examples;
-    rmSync(copy, { recursive: true, force: true });
-    cpSync(project, copy, { recursive: true, verbatimSymlinks: true });
-
-    const tsx = join(clone, 'node_modules', 'tsx', 'dist', 'loader.mjs');
-    const script = join(clone, 'bin', 'test-skills.ts');
-    if (! existsSync(script)) {
-        throw new Error(`${ script } doesn't exist: check out the branch of serenity-js/serenity-js#3616, or one that includes it`);
-    }
-
-    return PACKAGES_WITH_SKILLS.filter(pkg => skillsDirectoryOf(layout, pkg)).map(pkg => {
-        const installed = join(copy, 'node_modules', '@serenity-js', pkg);
-        // the compiler options the package's own test:skills uses, without the files of the clone
-        const { compilerOptions } = JSON.parse(run('npx', [ 'tsc', '--showConfig', '--project', join(clone, 'packages', pkg, 'tsconfig.json') ], clone)) as { compilerOptions: unknown };
-        writeFileSync(join(installed, 'tsconfig.json'), JSON.stringify({ compilerOptions }, null, 2));
-        try {
-            return `@serenity-js/${ pkg }: ${ run(process.execPath, [ '--import', `file://${ posix(tsx) }`, script ], installed).trim() }`;
-        }
-        catch (error) {
-            const { stdout = '', stderr = '' } = error as { stdout?: string, stderr?: string };
-            throw new Error(`the examples of layout ${ layout } in @serenity-js/${ pkg } don't compile:\n${ stdout }${ stderr }`);
-        }
-    });
 }

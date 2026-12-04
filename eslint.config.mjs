@@ -18,7 +18,6 @@ export default defineConfig(
             // the projects runs work in, and what they're compared with: the agents' code, and the templates', as they wrote it
             '*/fixtures/**',
             '*/spec/fixtures/**',
-            '*/layouts/**',
         ],
     },
 

@@ -652,8 +652,8 @@ export function checkConventions(files: ChangedFile[], project: ProjectFiles = {
 }
 
 /**
- * Whether a request's right answer exercises an item of the checklist: what the brief's table, the review packets and
- * --compare group the items by. The checks don't depend on it: every item that applies to the code a run added is scored.
+ * Whether a request's right answer exercises an item of the checklist: what the judge's brief groups the items by, as
+ * the review packets did. The checks don't depend on it: every item that applies to the code a run added is scored.
  */
 export function exercises(request: string, item: ChecklistItem): boolean {
     return CHECKLIST.some(definition => definition.id === item && definition.requests.includes(request));

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { writeFixtures } from '../src/cli.ts';
 import { changedConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles, type SharedConditions } from '../src/conditions.ts';
 import { evalRoot } from '../src/layouts.ts';
 
@@ -74,21 +73,24 @@ describe('hashOf', () => {
 
     beforeEach(() => {
         copy = mkdtempSync(join(tmpdir(), 'skill-layouts-hash-'));
-        cpSync(join(evalRoot, 'layouts', 'b'), copy, { recursive: true });
+        // a project's files, as the calibration's examples have them before and after
+        mkdirSync(join(copy, 'spec', 'screenplay'), { recursive: true });
+        writeFileSync(join(copy, 'package.json'), '{}\n');
+        writeFileSync(join(copy, 'spec', 'screenplay', 'tasks.ts'), 'export const Add = 1;\n');
     });
     afterEach(() => rmSync(copy, { recursive: true, force: true }));
 
-    it("changes when any file of a layout's skills changes", () => {
+    it('changes when any file of a directory changes, however deep', () => {
         const before = hashOf(copy);
-        writeFileSync(join(copy, 'core', 'serenity-js-screenplay', 'references', 'tasks.md'), 'changed\n');
+        writeFileSync(join(copy, 'spec', 'screenplay', 'tasks.ts'), 'changed\n');
 
         expect(hashOf(copy)).not.toBe(before);
     });
 
     it("changes when a file is renamed, though its contents don't", () => {
         const before = hashOf(copy);
-        cpSync(join(copy, 'core', 'serenity-js-screenplay', 'references', 'tasks.md'), join(copy, 'core', 'serenity-js-screenplay', 'references', 'renamed.md'));
-        rmSync(join(copy, 'core', 'serenity-js-screenplay', 'references', 'tasks.md'));
+        cpSync(join(copy, 'spec', 'screenplay', 'tasks.ts'), join(copy, 'spec', 'screenplay', 'renamed.ts'));
+        rmSync(join(copy, 'spec', 'screenplay', 'tasks.ts'));
 
         expect(hashOf(copy)).not.toBe(before);
     });
@@ -235,36 +237,5 @@ describe('the lockfiles of an evaluation', () => {
         recordLockfiles(file, lockfileHashes(results, [ 'none', 'b' ]));
 
         expect(() => checkConditions(file, { ...shared, lockfiles: lockfileHashes(results, [ 'none', 'b' ]) }, { copilot })).not.toThrow();
-    });
-});
-
-describe('fixtures.json', () => {
-
-    let results: string;
-
-    beforeEach(() => {
-        results = mkdtempSync(join(tmpdir(), 'skill-layouts-fixtures-'));
-    });
-    afterEach(() => rmSync(results, { recursive: true, force: true }));
-
-    it('keeps every agent that has run, with its recorded model and version, after --agent kiro, then --agent copilot', () => {
-        const file = join(results, 'conditions.json');
-        const fixtures = { serenityJs: { clone: '/s', commit: 'abc' }, template: { directory: '/t', commit: 'def' }, examples: [] };
-
-        checkConditions(file, shared, { kiro });
-        recordAgentConditions(file, 'kiro', kiro);
-        writeFixtures(results, fixtures);
-        checkConditions(file, shared, { copilot });
-        recordAgentConditions(file, 'copilot', copilot);
-        writeFixtures(results, fixtures);
-
-        expect(JSON.parse(readFileSync(join(results, 'fixtures.json'), 'utf8')).agents).toEqual({ kiro, copilot });
-    });
-
-    it('writes no agents into fixtures.json when conditions.json has none, as one from before agents were recorded', () => {
-        writeFileSync(join(results, 'conditions.json'), JSON.stringify({ shared }));
-        writeFixtures(results, { examples: [] });
-
-        expect(JSON.parse(readFileSync(join(results, 'fixtures.json'), 'utf8'))).toEqual({ examples: [] });
     });
 });

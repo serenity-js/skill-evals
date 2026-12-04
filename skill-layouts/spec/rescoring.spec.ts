@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { freePort, startApiServer, urlsOf } from '../src/api-server.ts';
 import { CommandDidNotStart, commandDidNotStart } from '../src/child-processes.ts';
-import { finishEvaluation, rescoreResults, summariseResults } from '../src/cli.ts';
 import { unreachable } from '../src/outcome.ts';
 import { promptFor } from '../src/requests.ts';
 import type { PlannedRun } from '../src/review.ts';
@@ -25,7 +24,7 @@ const networkFailure = {
     unreachable: [ 'https://api.mathjs.org/v4/?expr=1' ], costUsd: undefined, tokensReported: false, credits: undefined, models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, agentVersion: '',
 } satisfies RunRecord;
 
-describe('rescoring and summarising', () => {
+describe('rescoreNetworkFailures', () => {
 
     let root: string;
     let results: string;
@@ -48,99 +47,6 @@ describe('rescoring and summarising', () => {
         writeFileSync(join(results, 'runs', run.id, 'test.log'), 'the run\'s npm test');
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-    it('--summarise never writes result.json, though a network failure could be rescored', () => {
-        // the CLI's own process, with the results in <out>/full and the run's directory in --work, as after an evaluation
-        const out = join(root, 'out');
-        mkdirSync(out);
-        execFileSync('mv', [ results, join(out, 'full') ]);
-        const file = join(out, 'full', 'runs', run.id, 'result.json');
-        const before = readFileSync(file, 'utf8');
-        const modified = statSync(file).mtimeMs;
-
-        execFileSync(process.execPath, [ join(import.meta.dirname, '..', 'src', 'cli.ts'), '--summarise', '--out', out, '--work', work ], { stdio: 'pipe' });
-
-        expect(readFileSync(file, 'utf8')).toBe(before);
-        expect(statSync(file).mtimeMs).toBe(modified);
-        expect(existsSync(join(out, 'full', 'summary.md'))).toBe(true);
-    });
-
-    it('--summarise reports the runs that are done, and withholds the decision while a run of the other agent has none', () => {
-        const copilotRun: PlannedRun = { ...run, id: 'b7c8d9e0', agent: 'copilot' };
-        writeFileSync(join(results, 'mapping.json'), JSON.stringify([ run, copilotRun ]));
-        writeFileSync(resultFile(), JSON.stringify({ ...networkFailure, outcome: 'correct' }, null, 2));
-
-        summariseResults(results);
-
-        const summary = JSON.parse(readFileSync(join(results, 'summary.json'), 'utf8'));
-        expect(summary).toMatchObject({ runs: 1, planned: 2, decision: { outcome: 'incomplete' } });
-        expect(summary.decision.reasons).toEqual([ "1 of the 2 planned runs have no result yet, so there's no decision." ]);
-        expect(summary.summary.b.kiro.runs).toBe(1);
-    });
-
-    describe('with --agent, when the plan has runs of both agents and only one of them ran', () => {
-
-        const copilotRun: PlannedRun = { ...run, id: 'b7c8d9e0', agent: 'copilot' };
-
-        beforeEach(() => {
-            writeFileSync(join(results, 'mapping.json'), JSON.stringify([ run, copilotRun ]));
-            writeFileSync(resultFile(), JSON.stringify({ ...networkFailure, outcome: 'correct' }, null, 2));
-        });
-
-        it("counts and decides on that agent's planned runs only, and says which agent it covers", () => {
-            // the reviewer has scored the other agent's run, from an earlier round in the same --out
-            mkdirSync(join(results, 'review'));
-            writeFileSync(join(results, 'review', 'scores.json'), JSON.stringify({ [copilotRun.id]: { 'structure': 'pass' } }));
-
-            summariseResults(results, { agent: 'kiro' });
-
-            const summary = JSON.parse(readFileSync(join(results, 'summary.json'), 'utf8'));
-            expect(summary).toMatchObject({ agent: 'kiro', runs: 1, planned: 1, reviewed: 0 });
-            expect(summary.summary.b).toEqual({ kiro: expect.any(Object) });
-            expect(summary.decision.reasons.join('\n')).not.toMatch(/planned runs have no result/);
-
-            const markdown = readFileSync(join(results, 'summary.md'), 'utf8');
-            expect(markdown).toContain("kiro's runs only: 1 of its 1 planned runs scored; 0 reviewed.");
-            expect(markdown).not.toContain('No decision yet');
-        });
-
-        it("still waits for that agent's own runs that have no result", () => {
-            const secondKiroRun: PlannedRun = { ...run, id: 'c1d2e3f4', repeat: 2 };
-            writeFileSync(join(results, 'mapping.json'), JSON.stringify([ run, copilotRun, secondKiroRun ]));
-
-            summariseResults(results, { agent: 'kiro' });
-
-            const summary = JSON.parse(readFileSync(join(results, 'summary.json'), 'utf8'));
-            expect(summary).toMatchObject({ agent: 'kiro', runs: 1, planned: 2, decision: { outcome: 'incomplete' } });
-            expect(summary.decision.reasons).toEqual([ "1 of the 2 planned runs of kiro have no result yet, so there's no decision." ]);
-        });
-
-        it('covers every agent without --agent, and says so', () => {
-            summariseResults(results);
-
-            const summary = JSON.parse(readFileSync(join(results, 'summary.json'), 'utf8'));
-            expect(summary.agent).toBeUndefined();
-            expect(readFileSync(join(results, 'summary.md'), 'utf8')).toContain('Every agent\'s runs: 1 of 2 planned runs scored; 0 reviewed.');
-        });
-
-        it('--summarise --agent kiro covers kiro only, from the command line', () => {
-            const out = join(root, 'out');
-            mkdirSync(out);
-            execFileSync('mv', [ results, join(out, 'full') ]);
-
-            execFileSync(process.execPath, [ join(import.meta.dirname, '..', 'src', 'cli.ts'), '--summarise', '--agent', 'kiro', '--out', out, '--work', work ], { stdio: 'pipe' });
-
-            expect(JSON.parse(readFileSync(join(out, 'full', 'summary.json'), 'utf8'))).toMatchObject({ agent: 'kiro', runs: 1, planned: 1 });
-        });
-    });
-
-    it("refuses to rescore anything when sandbox-exec can't start, says why, and changes no result.json", async () => {
-        const before = readFileSync(resultFile(), 'utf8');
-
-        await expect(rescoreResults(results, work, { sandboxProblems: () => [ "sandbox-exec can't start here" ], config }))
-            .rejects.toThrow(/nothing rescored: sandbox-exec can't start here/);
-        expect(readFileSync(resultFile(), 'utf8')).toBe(before);
-    });
 
     it("keeps the run's own logs, and writes the rescore's next to them", async () => {
         const commands: string[] = [];
@@ -186,26 +92,6 @@ describe('rescoring and summarising', () => {
             runCommand: () => ({ exitCode: 1, log: '' }),
         })).rejects.toThrow(/run 3f9c2a1e: the local API server didn't answer http:\/\/127\.0\.0\.1:\d+\/v4\/\?expr=1, which is the harness's failure, not the run's\.\nIts output:\n[\s\S]*listening on \d+[\s\S]*Its last requests:/);
         expect(readFileSync(resultFile(), 'utf8')).toBe(before);
-    });
-
-    describe('at the end of an evaluation', () => {
-
-        beforeEach(() => {
-            writeFileSync(join(results, 'conditions.json'), JSON.stringify({ shared: { apiServer: evaluation.apiServer }, agents: {} }));
-            writeFileSync(resultFile(), JSON.stringify({ ...networkFailure, outcome: 'correct' }, null, 2));
-        });
-
-        it('summarises the runs of an evaluation given --unsandboxed, where sandbox-exec is not available', async () => {
-            await finishEvaluation(results, work, [ run ], { agents: [ 'kiro' ], sandbox: { problems: [], checks: { unsandboxed: true } }, config: evaluation });
-
-            expect(JSON.parse(readFileSync(join(results, 'summary.json'), 'utf8'))).toMatchObject({ runs: 1, planned: 1 });
-            expect(existsSync(join(results, 'review', 'scores.json'))).toBe(true);
-        });
-
-        it('refuses to rescore, with what refuses the checks, where sandbox-exec is not available and it is not given --unsandboxed', async () => {
-            await expect(finishEvaluation(results, work, [ run ], { agents: [ 'kiro' ], sandbox: { problems: [ "sandbox-exec can't start here" ], checks: { unsandboxed: false } }, config: evaluation }))
-                .rejects.toThrow("nothing rescored: sandbox-exec can't start here");
-        });
     });
 
     it('empties JOBS_DIR and RESULTS_DIR before it reruns tsc and npm test', async () => {

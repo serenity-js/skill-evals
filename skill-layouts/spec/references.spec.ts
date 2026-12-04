@@ -78,11 +78,10 @@ describe('--check-references', () => {
             .toThrow("--check-references and --specs <dir> go together: the specs directory whose cases' references to check");
     });
 
-    it("doesn't combine with a mode or another action, since it runs no agent", () => {
-        for (const other of [ '--pilot', '--smoke', '--prepare-only', '--summarise' ]) {
-            expect(() => parseArguments([ '--check-references', '--specs', '/specs', other, '--serenity-js', '/clone', '--out', '/out' ], '/'), other).toThrow(/usage/);
+    it("doesn't combine with another command, since it runs no agent and no judge", () => {
+        for (const other of [ [ '--calibrate', '--rounds', 'r/pilot' ], [ '--calibrate' ], [ '--validate' ] ]) {
+            expect(() => parseArguments([ '--check-references', '--specs', '/specs', ...other, '--serenity-js', '/clone', '--out', '/out' ], '/'), other.join(' ')).toThrow(/^usage/);
         }
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--held-back', 'b', '--serenity-js', '/clone', '--out', '/out' ], '/')).toThrow(/usage/);
     });
 
     it('refuses to check anything without the specs directory, when it\'s called without one', async () => {

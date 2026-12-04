@@ -1,4 +1,5 @@
-// One run: a copy of the layout's project, the agent working on one request in it, and the scoring of what it did.
+// One run: a copy of the project, the agent working on one request in it, and the scoring of what it did. Nothing runs
+// these since the layouts evaluation went; the command that runs the specs' cases is to use them.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,68 +8,17 @@ import { type ApiServer, type ApiServerUrls, localServerDown, serverRequestsOf, 
 import { complete, type Finished, run, spawnWithTimeout } from './child-processes.ts';
 import { type ChangedFile, type Check, checkConventions, type ProjectFiles, type SourceFile } from './conventions.ts';
 import { harnessSkillDirectories } from './harness-skills.ts';
-import { evalRoot, type Layout, LAYOUTS } from './layouts.ts';
+import { evalRoot } from './layouts.ts';
 import { type LoadingScore, scoreLoading } from './loading.ts';
 import { agentFailureOf, type CommandResult, type Outcome, outcomeOf, probesFor, rescore, testWithRetries, unreachable } from './outcome.ts';
 import { addedLinesOf, withLocalApi } from './project.ts';
 import { readConfig } from './records.ts';
-import { promptFor, type Request, type Requests } from './requests.ts';
+import { promptFor, type Request } from './requests.ts';
 import { Results, type RunFiles, runFiles, writeJson } from './results.ts';
-import { type Agent, AGENTS, type Blinding, type PlannedRun, reviewPacket, type RunKey } from './review.ts';
+import { type Agent, AGENTS, type PlannedRun } from './review.ts';
 import { checksSandboxFor, SANDBOX_EXEC, SANDBOX_VARIABLES, type SandboxPaths, sandboxPathsOf } from './sandbox.ts';
 import type { AutoMode, SkillRead, Tokens } from './streams.ts';
 import { Work } from './work.ts';
-
-export type Mode =
-    | { mode: 'full' }
-    /** A pilot's layouts and requests, by number, default to PILOT's, and it runs each once unless it repeats them */
-    | { mode: 'pilot', layouts?: Layout[], requests?: string[], repeats?: number }
-    | { mode: 'smoke' }
-    | { mode: 'held-back', layout: Layout };
-
-export const REPEATS = 3;
-
-/** The agents to run: the one --agent names, or every agent of the mode's plan. */
-export function agentsToRun(keys: RunKey[], only: Agent | undefined): Agent[] {
-    return AGENTS.filter(agent => (only === undefined || agent === only) && keys.some(key => key.agent === agent));
-}
-
-/**
- * The pilot's layouts and requests, unless --layouts and --requests say otherwise: the regression check of the skills'
- * content, run after each change to them. Layout B, the one chosen, against None, on the requests whose fixtures are
- * typical projects, 5 and 9, and those with poor abstractions, 6 and 11.
- */
-export const PILOT = { layouts: [ 'none', 'b' ] as Layout[], requests: [ '5', '6', '9', '11' ] };
-
-/** The IDs of the main requests with the given numbers, e.g. `9-new-interface` for 9. */
-function requestsNumbered(requests: Requests, numbers: string[]): string[] {
-    return numbers.map(number => {
-        const request = requests.requests.find(({ id }) => id.startsWith(`${ number }-`));
-        if (! request) {
-            throw new Error(`--requests takes the numbers of main requests, 1 to ${ requests.requests.length }, not ${ number }`);
-        }
-        return request.id;
-    });
-}
-
-/** The runs of a mode, in a fixed order; planRuns shuffles them. */
-export function runsFor(mode: Mode, requests: Requests): RunKey[] {
-    const plan = (layouts: readonly Layout[], agents: readonly Agent[], ids: string[], repeats: number) =>
-        agents.flatMap(agent => layouts.flatMap(layout => ids.flatMap(request =>
-            Array.from({ length: repeats }, (_, index) => ({ agent, layout, request, repeat: index + 1 })))));
-
-    switch (mode.mode) {
-        case 'pilot':
-            return plan(mode.layouts ?? PILOT.layouts, AGENTS, requestsNumbered(requests, mode.requests ?? PILOT.requests), mode.repeats ?? 1);
-        case 'smoke':
-            // one run per agent, of the smoke request, which isn't in requests.json
-            return plan([ 'b' ], AGENTS, [ 'smoke' ], 1);
-        case 'held-back':
-            return plan([ mode.layout ], AGENTS, requests.heldBack.map(request => request.id), REPEATS);
-        case 'full':
-            return plan(LAYOUTS, AGENTS, requests.requests.map(request => request.id), REPEATS);
-    }
-}
 
 /** The command that runs an agent on a request, as its adapter, in agents/, says. */
 export function agentCommand(agent: Agent, model: string, prompt: string): { command: string, args: string[] } {
@@ -555,13 +505,3 @@ export async function scoreRun(run: PlannedRun, request: Request, directory: str
     return record;
 }
 
-/** The run's review packet, from its diff, which it has to have, and its reply, where it has one, blinded. */
-export function writeReviewPacket(run: PlannedRun, request: Request, results: Results, blinding: Blinding): void {
-    const files = results.run(run.id);
-    mkdirSync(results.review, { recursive: true });
-    writeFileSync(results.reviewPacket(run.id), reviewPacket({
-        id: run.id, request: request.id, prompt: request.prompt,
-        diff: readFileSync(files.diff, 'utf8'),
-        reply: files.read('reply')?.trim() ?? '',
-    }, blinding));
-}

@@ -17,24 +17,14 @@ const record = (id: string): RunRecord => ({
 
 describe('Results', () => {
 
-    it("keeps each mode's results in a directory of its own in --out", () => {
-        expect(Results.of('/out', { mode: 'pilot' }).directory).toBe('/out/pilot');
-        expect(Results.of('/out', { mode: 'full' }).directory).toBe('/out/full');
-        expect(Results.of('/out', { mode: 'smoke' }).directory).toBe('/out/smoke');
-        expect(Results.of('/out', { mode: 'held-back', layout: 'b' }).directory).toBe('/out/held-back-b');
+    it('keeps the results of --check-references in a directory of their own in --out', () => {
         expect(Results.ofReferences('/out').directory).toBe('/out/check-references');
     });
 
     it('lays out the files of the results as the evaluations recorded so far have them', () => {
         const results = new Results('/out/pilot');
 
-        expect(results).toMatchObject({
-            review: '/out/pilot/review',
-            conditionsFile: '/out/pilot/conditions.json',
-            summaryMarkdown: '/out/pilot/summary.md',
-            compareMarkdown: '/out/pilot/compare.md',
-        });
-        expect(results.reviewPacket('3f9c2a1e')).toBe('/out/pilot/review/3f9c2a1e.md');
+        expect(results).toMatchObject({ conditionsFile: '/out/pilot/conditions.json' });
         expect(results.savedLockfile('b')).toBe('/out/pilot/layouts/b/package-lock.json');
         expect(results.referenceLogs('9-new-interface')).toBe('/out/pilot/9-new-interface');
         expect(results.referenceServerLog('9-new-interface')).toBe('/out/pilot/9-new-interface/server.jsonl');
@@ -112,25 +102,8 @@ describe('Results', () => {
 
         it('has no plan, scores or conditions before the evaluation saves them', () => {
             expect(results.hasPlan()).toBe(false);
-            expect(results.hasScores()).toBe(false);
             expect(results.scores()).toEqual({});
             expect(results.conditions()).toBeUndefined();
-        });
-
-        it('creates the review directory for the scores it saves', () => {
-            results.saveScores({ aaaa0001: { checks: '' } });
-
-            expect(results.hasScores()).toBe(true);
-            expect(readFileSync(join(directory, 'review', 'scores.json'), 'utf8')).toBe(`${ JSON.stringify({ aaaa0001: { checks: '' } }, null, 2) }\n`);
-        });
-
-        it('writes the summary, as JSON and as markdown, and compare.md, as markdown', () => {
-            results.saveSummary({ runs: 1 }, '# Summary\n');
-            results.saveCompare('# Compared\n');
-
-            expect(readFileSync(join(directory, 'summary.json'), 'utf8')).toBe('{\n  "runs": 1\n}\n');
-            expect(readFileSync(join(directory, 'summary.md'), 'utf8')).toBe('# Summary\n');
-            expect(readFileSync(join(directory, 'compare.md'), 'utf8')).toBe('# Compared\n');
         });
     });
 });
@@ -143,7 +116,7 @@ describe('Work', () => {
         expect(work.run('3f9c2a1e')).toBe('/work/runs/3f9c2a1e');
         expect(work.homes('3f9c2a1e')).toBe('/work/homes/3f9c2a1e');
         expect(work.npmCache).toBe('/work/npm-cache');
-        expect(work.layout('b')).toEqual({ project: '/work/layouts/b/project', examples: '/work/layouts/b/examples', templateArchive: '/work/layouts/b/template.tar' });
+        expect(work.layout('b')).toEqual({ project: '/work/layouts/b/project', templateArchive: '/work/layouts/b/template.tar' });
         expect(work.tarballs('packed')).toBe('/work/tarballs/packed');
         expect(work.reference('9-new-interface')).toBe('/work/references/9-new-interface');
     });

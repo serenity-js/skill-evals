@@ -1,4 +1,4 @@
-// The work directory, --work: the tarballs, the layouts' projects, and each run's working copy and homes, outside any
+// The work directory, --work: the tarballs, the projects, and each run's working copy and homes, outside any
 // repository, so the agents find no other project's configuration. The only code that knows its layout.
 import { join } from 'node:path';
 
@@ -27,10 +27,10 @@ export class Work {
         return join(this.directory, 'npm-cache');
     }
 
-    /** A layout's project, the copy of it its examples are type-checked in, and the template's archive it's made from */
-    layout(layout: Layout): { project: string, examples: string, templateArchive: string } {
+    /** A layout's project, and the template's archive it's made from: layout None's is where the references are checked */
+    layout(layout: Layout): { project: string, templateArchive: string } {
         const directory = join(this.directory, 'layouts', layout);
-        return { project: join(directory, 'project'), examples: join(directory, 'examples'), templateArchive: join(directory, 'template.tar') };
+        return { project: join(directory, 'project'), templateArchive: join(directory, 'template.tar') };
     }
 
     /** The tarballs packed from the clone, `packed`, or a layout's, under a name that doesn't give the layout away */

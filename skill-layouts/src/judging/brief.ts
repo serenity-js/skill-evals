@@ -3,7 +3,7 @@
 // it; nothing here touches the filesystem.
 import { createHash, type Hash } from 'node:crypto';
 
-import type { Blinding } from '../review.ts';
+import type { Blinding } from '../shell/blinding.ts';
 import type { JudgePrompt } from './judge.ts';
 import { Fingerprint, type JudgeIdentity } from './session-store.ts';
 import type { StartingProject } from './starting-project.ts';

@@ -4,8 +4,8 @@
 import { basename, join } from 'node:path';
 
 import { GIT_SETTINGS, gitEnvironment } from '../git.ts';
-import type { Blinding } from '../review.ts';
 import type { Example } from '../rules.ts';
+import type { Blinding } from '../shell/blinding.ts';
 import type { Ballot, BallotResult } from './ballot.ts';
 import { JudgeBrief, type JudgeRule } from './brief.ts';
 import type { Filesystem } from './filesystem.ts';

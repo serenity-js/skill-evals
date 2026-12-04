@@ -1,14 +1,14 @@
-// The results of a mode, in <out>/<mode>: the plan, the conditions, each run's files, the reviewer's scores, and the
-// summary and comparison written from them. The only code that knows their layout. Every record is read through
-// records.ts's validation, and every JSON file is written the same way.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// The results of a mode, in <out>/<mode>, as the recorded rounds have them: the plan, the conditions, each run's files
+// and the reviewer's scores; and the logs of --check-references. The only code that knows their layout. Every record is
+// read through records.ts's validation, and every JSON file is written the same way.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { Conditions } from './conditions.ts';
 import type { Layout } from './layouts.ts';
 import { readConditions, readMapping, readRecord, readScores } from './records.ts';
 import type { Agent, PlannedRun, ReviewScores } from './review.ts';
-import type { Mode, RunRecord } from './runs.ts';
+import type { RunRecord } from './runs.ts';
 
 /** Writes `value` as the harness writes every JSON file: indented by two spaces, with a final newline. */
 export function writeJson(file: string, value: unknown): void {
@@ -59,9 +59,6 @@ export function runFiles(directory: string): RunFiles {
     };
 }
 
-/** The name of a mode's results directory: pilot, full, smoke or held-back-<layout>. */
-export const modeName = (mode: Mode) => mode.mode === 'held-back' ? `held-back-${ mode.layout }` : mode.mode;
-
 /** The runs planned in a mode's results, of the given agents only. */
 export function readPlan(results: string, agents?: readonly Agent[]): PlannedRun[] {
     return new Results(results).plan(agents);
@@ -69,45 +66,26 @@ export function readPlan(results: string, agents?: readonly Agent[]): PlannedRun
 
 export class Results {
 
-    /** The results of a mode, in `<out>/<mode>`. */
-    static of(out: string, mode: Mode): Results {
-        return new Results(join(out, modeName(mode)));
-    }
-
     /** The results of --check-references, in `<out>/check-references`. */
     static ofReferences(out: string): Results {
         return new Results(join(out, 'check-references'));
     }
 
-    readonly review: string;
     private readonly mapping: string;
     readonly conditionsFile: string;
-    private readonly fixtures: string;
     private readonly scoresFile: string;
-    readonly summaryMarkdown: string;
-    private readonly summaryJson: string;
-    readonly compareMarkdown: string;
 
     readonly directory: string;
 
     constructor(directory: string) {
         this.directory = directory;
-        this.review = join(directory, 'review');
         this.mapping = join(directory, 'mapping.json');
         this.conditionsFile = join(directory, 'conditions.json');
-        this.fixtures = join(directory, 'fixtures.json');
-        this.scoresFile = join(this.review, 'scores.json');
-        this.summaryMarkdown = join(directory, 'summary.md');
-        this.summaryJson = join(directory, 'summary.json');
-        this.compareMarkdown = join(directory, 'compare.md');
+        this.scoresFile = join(directory, 'review', 'scores.json');
     }
 
     run(id: string): RunFiles {
         return runFiles(join(this.directory, 'runs', id));
-    }
-
-    reviewPacket(id: string): string {
-        return join(this.review, `${ id }.md`);
     }
 
     /** Where the lockfile npm generated the first time a layout was prepared for an --out is saved. */
@@ -159,30 +137,8 @@ export class Results {
         return readScores(this.scoresFile);
     }
 
-    hasScores(): boolean {
-        return existsSync(this.scoresFile);
-    }
-
-    saveScores(scores: ReviewScores): void {
-        mkdirSync(dirname(this.scoresFile), { recursive: true });
-        writeJson(this.scoresFile, scores);
-    }
-
     /** conditions.json, or undefined before the first run saved one. */
     conditions(): Conditions | undefined {
         return existsSync(this.conditionsFile) ? readConditions(this.conditionsFile) : undefined;
-    }
-
-    saveFixtures(fixtures: object): void {
-        writeJson(this.fixtures, fixtures);
-    }
-
-    saveSummary(json: object, markdown: string): void {
-        writeJson(this.summaryJson, json);
-        writeFileSync(this.summaryMarkdown, markdown);
-    }
-
-    saveCompare(markdown: string): void {
-        writeFileSync(this.compareMarkdown, markdown);
     }
 }

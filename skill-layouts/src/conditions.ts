@@ -17,7 +17,7 @@ export interface SharedConditions {
     serenityJs: { commit: string };
     /** The hash of requests.json */
     requests: string;
-    /** The hash of each layout's skills, the files of `layouts/<layout>/` */
+    /** The hash of each layout's skills, the files of `layouts/<layout>/` when the round was run */
     skills: Partial<Record<Layout, string>>;
     /** The hash of the lockfile saved for each layout the first time it was prepared for this --out */
     lockfiles: Partial<Record<Layout, string>>;

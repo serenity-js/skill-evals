@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 
 import type { Request } from '../requests.ts';
-import type { Blinding } from '../review.ts';
+import type { Blinding } from '../shell/blinding.ts';
 import { Ballot } from './ballot.ts';
 import type { JudgeBrief, JudgeRule } from './brief.ts';
 import { Comparison } from './comparison.ts';

@@ -1,6 +1,5 @@
-// The layouts under evaluation, and where each keeps the text about each building block of a Serenity/JS test.
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+// The layouts the recorded rounds evaluated, and the file each kept the text about each building block of a
+// Serenity/JS test in, which a run's loading is scored against. Their skills are gone with the layouts evaluation.
 
 export const evalRoot = import.meta.dirname.replace(/[/\\]src$/, '');
 
@@ -9,10 +8,6 @@ export type Layout = typeof LAYOUTS[number];
 
 export const BUILDING_BLOCKS = [ 'tasks', 'interactions', 'abilities', 'questions', 'tests', 'changing-existing-code' ] as const;
 export type BuildingBlock = typeof BUILDING_BLOCKS[number];
-
-/** The packages whose tarballs get a layout's skills. */
-export const PACKAGES_WITH_SKILLS = [ 'core', 'mocha' ] as const;
-export type PackageWithSkills = typeof PACKAGES_WITH_SKILLS[number];
 
 /**
  * The file that holds what each building block needs, as `<skill>/<file>`: the file an agent has to read
@@ -45,26 +40,3 @@ export const FILES_FOR: Record<Exclude<Layout, 'none'>, Record<BuildingBlock, st
         'changing-existing-code': 'serenity-js-writing-tasks/SKILL.md',
     },
 };
-
-export function isLayout(value: string): value is Layout {
-    return (LAYOUTS as readonly string[]).includes(value);
-}
-
-/** Where a layout keeps the skills of a package, e.g. `layouts/b/core`, or `undefined` for a package it gives no skills. */
-export function skillsDirectoryOf(layout: Layout, pkg: PackageWithSkills, root: string = evalRoot): string | undefined {
-    const directory = join(root, 'layouts', layout, pkg);
-    return existsSync(directory) ? directory : undefined;
-}
-
-/** The names of the skills a layout gives a package, sorted. */
-export function skillsOf(layout: Layout, pkg: PackageWithSkills, root: string = evalRoot): string[] {
-    const directory = skillsDirectoryOf(layout, pkg, root);
-    return directory
-        ? readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
-        : [];
-}
-
-/** Every skill of a layout, across packages: what `npx skills experimental_sync` should link. */
-export function allSkillsOf(layout: Layout, root: string = evalRoot): string[] {
-    return PACKAGES_WITH_SKILLS.flatMap(pkg => skillsOf(layout, pkg, root)).sort();
-}
