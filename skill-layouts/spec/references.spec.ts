@@ -85,6 +85,13 @@ describe('--check-references', () => {
         expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--held-back', 'b', '--serenity-js', '/clone', '--out', '/out' ], '/')).toThrow(/usage/);
     });
 
+    it('refuses to check anything without the specs directory, when it\'s called without one', async () => {
+        const args = { ...parseArguments([ '--check-references', '--specs', '/no-such-specs', '--serenity-js', '/no-such-clone', '--out', '/no-such-out' ], '/'), specs: undefined };
+
+        await expect(checkReferences(args, { sandboxProblems: () => [] }))
+            .rejects.toThrow("--check-references and --specs <dir> go together: the specs directory whose cases' references to check");
+    });
+
     it("refuses to check anything where sandbox-exec can't start, before it reads the specs, packs or prepares anything", async () => {
         const args = parseArguments([ '--check-references', '--specs', '/no-such-specs', '--serenity-js', '/no-such-clone', '--out', '/no-such-out' ], '/');
 

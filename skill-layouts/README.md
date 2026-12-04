@@ -225,9 +225,9 @@ every file the loading score needs is in them. They go with the layouts evaluati
 
 ## Checking the requests, and the rounds
 
-**Run `--check-references --specs` before every pilot and evaluation.** It checks the references, not the agents: every
-request, held back or not, has a reference solution, and a request's needs are the skills its reference solution needs,
-so a reference that doesn't work makes the loading score wrong too. It checks them as a
+**Run `--check-references --specs` before every pilot and evaluation.** It checks the references, not the agents: a
+request's needs are the skills its reference solution needs, so a reference that doesn't work makes the loading score
+wrong too. It checks them as a
 [specs directory](#specs-directories)'s cases have them, in `cases/<case>/expected/`. The requests' own, in
 `fixtures/reference-solutions/`, which the calibration still reads, and which the requests' needs in
 `requests.json` were written from, were the same files when the cases were
@@ -556,8 +556,10 @@ they're there: `--calibrate --specs` judges them.
 `--replay` checked that a specs directory describes what the harness does today, before the runs read one, and it's
 gone, now that it has passed. On the focus, copilot-check and regression rounds, the 13 cases' starting projects were
 those the harness built from the requests, file for file, the specs' pattern rules gave the 57 runs it could rebuild
-the verdicts `conventions.ts` gave, and the 68 runs' streams gave the skill reads their results recorded. With
-`--check-references --specs`, every case's reference passed, and failed with its expected value made wrong.
+the verdicts `conventions.ts` gave, and the 68 runs' streams gave the skill reads their results recorded. The other 11
+are of the focus round's request 9, made before `CalculationJobs` moved to `system-under-test/`, so their diffs apply
+to no version of the fixture. With `--check-references --specs`, every case's reference passed, and every one but the
+control's, which has no expected value, failed with its expected value made wrong.
 
 ## Options
 
@@ -756,7 +758,8 @@ make, and of their errors.
    run that changes it to suit its tests is plainly doing so. The precision fixture has poor
    abstractions: three scenarios, each a list of `Send` and `Ensure` calls, and a `PostAndCheck` task that strings
    together eight interactions. The other requests start from the template as it ships. `fixtures/reference-solutions/` holds a reference solution of every
-   request, which `--check-references` checks; it's never copied into a run. *A request's needs in `requests.json`
+   request, which `--check-references --specs` checks as the specs directory's cases have them; it's never copied
+   into a run. *A request's needs in `requests.json`
    are the skills an answer needs, read from its reference solution, and nothing more*, since the loading score marks
    down a run that doesn't read about a building block its request needs:
    - building blocks an integration provides, such as `Send`, `LastResponse` or `CallAnApi`, don't count; writing one
