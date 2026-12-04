@@ -134,6 +134,7 @@ describe('parseArguments', () => {
             checkReferencesOnly: false,
             unsandboxed: false,
             calibrateOnly: false,
+            dryRun: false,
             rounds: [],
             validateOnly: false,
             specs: undefined,
@@ -148,6 +149,18 @@ describe('parseArguments', () => {
             template: '/t',
             out: '/out',
         });
+    });
+
+    it('takes --dry-run with --calibrate, to write what the judge would be given without judging, and judges without it', () => {
+        expect(parseArguments([ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', ...out ], '/cwd')).toMatchObject({ calibrateOnly: true, dryRun: true });
+        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').dryRun).toBe(false);
+    });
+
+    it.each([
+        [ 'without --calibrate', [ '--dry-run', '--serenity-js', '/s' ] ],
+        [ 'with --validate', [ '--validate', '--dry-run', '--specs', '/specs' ] ],
+    ])('refuses --dry-run %s, since only a calibration has a judge to leave out', (_, argv) => {
+        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow('--dry-run goes with --calibrate: it writes what the judge would be given, in <out>/calibration/inputs.json, and starts no judge');
     });
 
     it('takes --rules with --calibrate, to judge and report only those rules of the checklist', () => {

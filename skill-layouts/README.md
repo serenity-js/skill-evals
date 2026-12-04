@@ -410,6 +410,25 @@ wants kept from the judge. An example's sessions are kept, and reused by fingerp
 be kept in the same directories. Nor does it take two rounds whose names differ only in case, which a filesystem that
 ignores case, as macOS's does by default, would keep in one directory.
 
+### Without judging: --dry-run
+
+`--calibrate --dry-run` reads the rounds, rebuilds the projects and builds every brief, as a calibration does, then
+writes what the judge would be given in `<out>/calibration/inputs.json`, and starts no judge. It needs no
+`KIRO_API_KEY`, and spends no credits. It writes no session and no report. For every session it would run, by its
+round, run and repeat, or under `examples` for a rule's example, it records:
+
+- `brief`: the hash of what the judge is given: the prompt, the rules in order, every file and the projects' hashes.
+  That's the fingerprint without the judge, so a newer `kiro-cli` doesn't change it
+- `fingerprint`: what the session is kept and reused by, with the judge's identity, which `judge` records once
+- `rules`, `bytes`, the size of the brief's files, and `project`, the hashes of the projects before and after, or
+  `null` with `withoutProject`, why the run is judged from its diff alone
+
+It also lists each of the reviewer's verdicts those sessions would be compared with, in `comparisons`: the round, the
+run, the rule, the verdict, whether it's held out, and whether the run is judged without its project. Two
+`inputs.json` files with the same briefs give the judge the same inputs, so a change to the harness can be checked
+without a session, and with the same fingerprints, a calibration reuses every session done before. Give it the same
+`--out` as the calibration to compare its fingerprints with the saved sessions'.
+
 ### The protocol
 
 It was decided before the judge scored anything:
@@ -625,7 +644,8 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   or the other way round. Give it an `--out` of its own, since the sessions of one would replace the other's. With
   `--specs <dir>`, it judges that specs directory's rules instead of the checklist's, and the examples of those the
   judge scores, and `--rules` names rules of the specs directory: see [With a specs directory](#with-a-specs-directory).
-  Give it an `--out` of its own too
+  Give it an `--out` of its own too. With `--dry-run`, it only writes what the judge would be given, and needs no
+  credential: see [Without judging](#without-judging---dry-run)
 - `--validate --specs <dir>` checks a specs directory, and takes nothing else: see [Specs directories](#specs-directories).
   `--specs` goes with `--validate`, `--check-references`, `--calibrate` or `--replay` only
 - `--prepare-only` builds and checks everything up to the runs

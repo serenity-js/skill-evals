@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Finished } from '../src/child-processes.ts';
 import { run, runBuffer } from '../src/child-processes.ts';
-import { calibrationOf } from '../src/cli.ts';
+import { calibrateJudge, calibrationOf, parseArguments } from '../src/cli.ts';
 import { hashOf } from '../src/conditions.ts';
 import { CHECKLIST, type ChecklistItem, exercises } from '../src/conventions.ts';
 import { harnessBlinding } from '../src/harness-skills.ts';
@@ -32,6 +32,7 @@ import { referenceFilesOf, withoutMarkers } from '../src/references.ts';
 import { loadRequests } from '../src/requests.ts';
 import { REVIEW_GUIDE } from '../src/review.ts';
 import { Example, gitDirectoryDiff } from '../src/rules.ts';
+import { loadConfig } from '../src/runs.ts';
 import { Specs } from '../src/specs.ts';
 
 const git = (directory: string, ...args: string[]) =>
@@ -924,6 +925,105 @@ describe('calibrating the judge', () => {
             expect(judge.prompts).toHaveLength(0);
         });
 
+        describe('a dry run', () => {
+
+            /** A judge that mustn't be started */
+            const never: Spawn = async () => {
+                throw new Error('the dry run started the judge');
+            };
+            const inputsFile = () => new CalibrationFiles(join(root, 'out'), nodeFilesystem()).inputs;
+            const inputsOf = () => JSON.parse(readFileSync(inputsFile(), 'utf8'));
+
+            it('writes what each session would be given, by its round, run and repeat, in inputs.json, without starting the judge', async () => {
+                await calibration(never).inputs([ round ]);
+
+                const inputs = inputsOf();
+                expect(inputs.judge).toEqual({ agent: 'kiro', model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' });
+                expect(inputs.sessions.map((session: { round: string, run: string, repeat: number }) => `${ session.round } ${ session.run } ${ session.repeat }`))
+                    .toEqual([ 'regression aaaaaaaa 1', 'regression aaaaaaaa 2', 'regression bbbbbbbb 1', 'regression bbbbbbbb 2' ]);
+                expect(existsSync(new CalibrationFiles(join(root, 'out'), nodeFilesystem()).sessions.output({ round: 'regression', run: 'aaaaaaaa', repeat: 1 }))).toBe(false);
+                expect(existsSync(new CalibrationFiles(join(root, 'out'), nodeFilesystem()).json)).toBe(false);
+            });
+
+            it('gives each session the fingerprint its session is saved with, when the judge judges it', async () => {
+                await calibration(never).inputs([ round ]);
+                const dry = inputsOf().sessions as Array<{ round: string, run: string, repeat: number, fingerprint: string }>;
+
+                await calibration(fakeJudge().spawn).run([ round ]);
+
+                const sessions = new CalibrationFiles(join(root, 'out'), nodeFilesystem()).sessions;
+                for (const { round: name, run: id, repeat, fingerprint } of dry) {
+                    expect(JSON.parse(readFileSync(join(sessions.output({ round: name, run: id, repeat }), 'session.json'), 'utf8')).fingerprint).toBe(fingerprint);
+                }
+            });
+
+            it("hashes each brief without the judge, so another version of the judge's agent changes the fingerprints and not the briefs' hashes", async () => {
+                await calibration(never).inputs([ round ]);
+                const before = inputsOf().sessions as Array<{ brief: string, fingerprint: string }>;
+
+                await calibration(never, { version: 'kiro-cli 3.6.0' }).inputs([ round ]);
+                const after = inputsOf().sessions as Array<{ brief: string, fingerprint: string }>;
+
+                expect(after.map(session => session.brief)).toEqual(before.map(session => session.brief));
+                expect(after.filter((session, index) => session.fingerprint === before[index].fingerprint)).toEqual([]);
+                expect(before[0].brief).toMatch(/^[0-9a-f]{64}$/);
+            });
+
+            it("changes a brief's hash when what the judge is given changes", async () => {
+                await calibration(never).inputs([ round ]);
+                const before = (inputsOf().sessions as Array<{ brief: string }>).map(session => session.brief);
+
+                write(join(round, 'runs', 'aaaaaaaa', 'reply.md'), 'I updated the README.\n');
+                await calibration(never).inputs([ round ]);
+
+                const after = (inputsOf().sessions as Array<{ brief: string }>).map(session => session.brief);
+                expect(after.slice(0, 2)).not.toContain(before[0]);
+                expect(after.slice(2)).toEqual(before.slice(2));
+            });
+
+            it("records each brief's rules, its size in bytes, and its project's hashes, or none, with why", async () => {
+                await calibration(never, { rules: [ 'structure', 'timeout' ] }).inputs([ round ]);
+
+                const [ withProject, , withoutProject ] = inputsOf().sessions;
+                expect(withProject.rules).toEqual([ 'structure', 'timeout' ]);
+                expect(withProject.bytes).toBeGreaterThan(0);
+                expect(withProject.project).toEqual({ before: expect.stringMatching(/^sha256:/), after: expect.stringMatching(/^sha256:/) });
+                expect(withProject.withoutProject).toBeNull();
+                expect(withoutProject.project).toBeNull();
+                expect(withoutProject.withoutProject).toContain("its diff doesn't apply");
+            });
+
+            it("records each comparison the sessions feed: the rule, the reviewer's verdict, whether it's held out, and whether the run has its project", async () => {
+                await calibration(never).inputs([ round ]);
+
+                expect(inputsOf().comparisons).toEqual([
+                    { round: 'regression', run: 'aaaaaaaa', rule: 'structure', reviewer: 'pass', heldOut: true, withoutProject: false },
+                    { round: 'regression', run: 'aaaaaaaa', rule: 'timeout', reviewer: 'n/a', heldOut: true, withoutProject: false },
+                    { round: 'regression', run: 'bbbbbbbb', rule: 'structure', reviewer: 'fail', heldOut: true, withoutProject: true },
+                ]);
+            });
+
+            it('refuses two rounds of the same name, as a calibration does', async () => {
+                await expect(calibration(never).inputs([ round, join(root, 'other', 'regression') ]))
+                    .rejects.toThrow('two rounds are named regression');
+            });
+
+            it('needs no credential, since it starts no judge', async () => {
+                const args = parseArguments([ '--calibrate', '--dry-run', '--rounds', round, '--template', template, '--out', join(root, 'out'), '--work', join(root, 'work') ], root);
+
+                await calibrateJudge(args, { config: { ...loadConfig(), ...config }, env: { PATH: '/usr/bin' } });
+
+                expect(inputsOf().sessions).toHaveLength(2 * 3);
+            });
+
+            it("leaves no run's rebuilt project behind", async () => {
+                await calibration(never).inputs([ round ]);
+
+                expect(existsSync(join(root, 'work', 'calibration', 'regression', 'aaaaaaaa'))).toBe(false);
+                expect(existsSync(join(root, 'work', 'calibration', 'regression', 'bbbbbbbb'))).toBe(false);
+            });
+        });
+
         describe('with a specs directory', () => {
 
             let specs: string;
@@ -1062,6 +1162,30 @@ describe('calibrating the judge', () => {
                 const markdown = readFileSync(files.markdown, 'utf8');
                 expect(markdown).toContain('It covers every rule of the specs directory.');
                 expect(markdown).toContain('- **rules/descriptive-names/fail/one-letter-names** (wrong): it should fail, and the judge says pass');
+            });
+
+            it("writes, in a dry run, what each example's sessions would be given, under the examples' key, with the fingerprints their sessions are saved with", async () => {
+                const never: Spawn = async () => {
+                    throw new Error('the dry run started the judge');
+                };
+                const files = new CalibrationFiles(join(root, 'out'), nodeFilesystem());
+
+                await withSpecs(never).inputs([ round ]);
+                const sessions = JSON.parse(readFileSync(files.inputs, 'utf8')).sessions as Array<{ round: string, run: string, repeat: number, fingerprint: string, rules: string[] }>;
+
+                const examples = sessions.filter(session => session.round === 'examples');
+                expect(examples.map(session => `${ session.run } ${ session.repeat } ${ session.rules.join() }`)).toEqual([
+                    'structure/pass/keeps-greetings-together.ts 1 structure', 'structure/pass/keeps-greetings-together.ts 2 structure',
+                    'structure/fail/scatters-greetings 1 structure', 'structure/fail/scatters-greetings 2 structure',
+                    'descriptive-names/pass/names-the-greeting.ts 1 descriptive-names', 'descriptive-names/pass/names-the-greeting.ts 2 descriptive-names',
+                    'descriptive-names/fail/one-letter-names 1 descriptive-names', 'descriptive-names/fail/one-letter-names 2 descriptive-names',
+                    'descriptive-names/n-a/names-nothing.ts 1 descriptive-names', 'descriptive-names/n-a/names-nothing.ts 2 descriptive-names',
+                ]);
+
+                await withSpecs(specsJudge().spawn).run([ round ]);
+                for (const { round: name, run: id, repeat, fingerprint } of sessions) {
+                    expect(JSON.parse(readFileSync(join(files.sessions.output({ round: name, run: id, repeat }), 'session.json'), 'utf8')).fingerprint).toBe(fingerprint);
+                }
             });
 
             it('keeps the sessions of the examples under a key of their own, and resumes them as it does the runs\'', async () => {

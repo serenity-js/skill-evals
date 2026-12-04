@@ -14,6 +14,7 @@ import type { JudgeBrief, JudgeRule } from './brief.ts';
 import { Comparison } from './comparison.ts';
 import { type ExampleProjects, JudgedExample } from './examples.ts';
 import { type Filesystem, writeJsonTo } from './filesystem.ts';
+import { CalibrationInputs, type ComparisonInput, SessionInput } from './inputs.ts';
 import { type Judge, JudgePrompt, type JudgeSession } from './judge.ts';
 import { renderCalibration } from './markdown.ts';
 import type { CalibrationProtocol } from './protocol.ts';
@@ -31,6 +32,8 @@ export class CalibrationFiles {
     readonly directory: string;
     readonly markdown: string;
     readonly json: string;
+    /** What a dry run writes: what the judge would be given */
+    readonly inputs: string;
     readonly sessions: SessionStore;
     private readonly filesystem: Pick<Filesystem, 'readFile' | 'writeFile' | 'remove'>;
 
@@ -39,6 +42,7 @@ export class CalibrationFiles {
         this.directory = join(out, 'calibration');
         this.markdown = join(this.directory, 'calibration.md');
         this.json = join(this.directory, 'calibration.json');
+        this.inputs = join(this.directory, 'inputs.json');
         this.filesystem = filesystem;
         this.sessions = new SessionStore(this.directory, filesystem);
     }
@@ -47,6 +51,11 @@ export class CalibrationFiles {
     saveReport(report: CalibrationReport, comparisons: readonly Comparison[], protocol: CalibrationProtocol): void {
         writeJsonTo(this.filesystem, this.json, { ...report, entries: comparisons });
         this.filesystem.writeFile(this.markdown, renderCalibration(report, protocol));
+    }
+
+    /** inputs.json has what the judge would be given, session by session, and the comparisons they'd feed */
+    saveInputs(inputs: CalibrationInputs): void {
+        writeJsonTo(this.filesystem, this.inputs, inputs);
     }
 }
 
@@ -114,17 +123,7 @@ export class Calibration {
     /** Judges every reviewed run of the rounds, resuming from the sessions done before, and saves the report. */
     async run(roundDirectories: readonly string[]): Promise<CalibrationReport> {
         const { protocol, files, identity, log } = this.dependencies;
-        // in any case: a filesystem that ignores it, as macOS's does by default, keeps both in one directory
-        const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
-        const repeated = names.findIndex((name, index) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== index);
-        if (repeated !== -1) {
-            const first = names.findIndex(other => other.toLowerCase() === names[repeated].toLowerCase());
-            throw new Error(`two rounds are named ${ names[repeated] }, ${ roundDirectories[first] } and ${ roundDirectories[repeated] }: give each round's results a directory of its own name, whatever its case`);
-        }
-        const namedExamples = roundDirectories.find(directory => RecordedRound.nameOf(directory).toLowerCase() === Calibration.examplesRound);
-        if (namedExamples !== undefined) {
-            throw new Error(`a round is named ${ Calibration.examplesRound }, which the sessions of the rules' examples are kept under: give ${ namedExamples } a directory of another name`);
-        }
+        this.checkRoundNames(roundDirectories);
         const comparisons: Comparison[] = [];
         const sessions: JudgeSession[] = [];
         const withoutProject: RunWithoutProject[] = [];
@@ -154,6 +153,66 @@ export class Calibration {
         return report;
     }
 
+    /**
+     * What every session would be given, written to inputs.json, without starting the judge: each reviewed run's
+     * sessions, and each example's, as run() would judge them, with the comparisons of the reviewer's verdicts they'd
+     * feed. It reads the rounds and rebuilds the projects as run() does, and removes them again.
+     */
+    async inputs(roundDirectories: readonly string[]): Promise<CalibrationInputs> {
+        const { protocol, files, identity, log } = this.dependencies;
+        this.checkRoundNames(roundDirectories);
+        const sessions: SessionInput[] = [];
+        const comparisons: ComparisonInput[] = [];
+        for (const directory of roundDirectories) {
+            const round = this.dependencies.rounds.read(directory);
+            const reviewed = round.reviewedRuns.filter(run => this.judged.some(rule => run.verdicts.has(rule)));
+            log(`${ round.name }: ${ reviewed.length } reviewed runs`);
+            for (const run of reviewed) {
+                const withoutProject: RunWithoutProject[] = [];
+                const { brief, judge, scratch, project } = this.briefOfRun(round, run, withoutProject);
+                try {
+                    for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
+                        sessions.push(SessionInput.of({ round: round.name, run: run.id, repeat }, brief, { judge: identity, prompt: judge.prompt, withoutProject: withoutProject[0]?.reason }));
+                    }
+                }
+                finally {
+                    this.dependencies.filesystem.remove(scratch);
+                }
+                comparisons.push(...this.reviewedVerdicts(run).map(({ item, reviewer, heldOut }) => ({
+                    round: round.name, run: run.id, rule: item, reviewer: reviewer.name, heldOut, withoutProject: ! project,
+                })));
+            }
+        }
+        for (const { key, brief, judge, scratch } of this.exampleBriefs()) {
+            try {
+                for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
+                    sessions.push(SessionInput.of({ ...key, repeat }, brief(), { judge: identity, prompt: judge.prompt }));
+                }
+            }
+            finally {
+                this.dependencies.filesystem.remove(scratch);
+            }
+        }
+        const inputs = CalibrationInputs.of(identity, sessions, comparisons);
+        files.saveInputs(inputs);
+        return inputs;
+    }
+
+    /** Refuses two rounds of one name, in any case, and a round named as the examples' sessions are kept */
+    private checkRoundNames(roundDirectories: readonly string[]): void {
+        // in any case: a filesystem that ignores it, as macOS's does by default, keeps both in one directory
+        const names = roundDirectories.map(directory => RecordedRound.nameOf(directory));
+        const repeated = names.findIndex((name, index) => names.findIndex(other => other.toLowerCase() === name.toLowerCase()) !== index);
+        if (repeated !== -1) {
+            const first = names.findIndex(other => other.toLowerCase() === names[repeated].toLowerCase());
+            throw new Error(`two rounds are named ${ names[repeated] }, ${ roundDirectories[first] } and ${ roundDirectories[repeated] }: give each round's results a directory of its own name, whatever its case`);
+        }
+        const namedExamples = roundDirectories.find(directory => RecordedRound.nameOf(directory).toLowerCase() === Calibration.examplesRound);
+        if (namedExamples !== undefined) {
+            throw new Error(`a round is named ${ Calibration.examplesRound }, which the sessions of the rules' examples are kept under: give ${ namedExamples } a directory of another name`);
+        }
+    }
+
     /** The rules it may judge: the specs', or the checklist's items, in the order they're reported */
     private get rules(): readonly string[] {
         const { checklist, specs } = this.dependencies;
@@ -177,24 +236,17 @@ export class Calibration {
      * `sessions`; undefined without a specs directory, which has them
      */
     private async judgeExamples(sessions: JudgeSession[]): Promise<JudgedExample[] | undefined> {
-        const { specs, protocol, judge, work, blinding, filesystem, log } = this.dependencies;
-        if (! specs) {
+        if (! this.dependencies.specs) {
             return undefined;
         }
-        const rules = this.judgeRules;
-        const examples = specs.examples.filter(({ rule }) => this.judged.includes(rule));
-        log(`examples: ${ examples.length } of the rules the judge scores`);
-        const judgeOfExamples = judge.withPrompt(JudgePrompt.forExample());
+        const { protocol, filesystem } = this.dependencies;
         const judged: JudgedExample[] = [];
-        for (const { rule, example } of examples) {
-            // as rules/<rule>/<verdict>/<example>, which no run's ID can be
-            const run = example.path.replace(/^rules\//, '');
-            const scratch = join(work, 'calibration', 'examples', run);
-            const brief = specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding);
+        for (const { rule, example, key, scratch, judge, brief } of this.exampleBriefs()) {
             const ofExample: JudgeSession[] = [];
             try {
+                const built = brief();
                 for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
-                    ofExample.push(await this.session({ round: Calibration.examplesRound, run, repeat }, judgeOfExamples, brief));
+                    ofExample.push(await this.session({ ...key, repeat }, judge, built));
                 }
             }
             finally {
@@ -207,9 +259,64 @@ export class Calibration {
         return judged;
     }
 
+    /**
+     * Each example of the rules judged, with the key its sessions are kept under, where its projects are built, the
+     * judge given the prompt for examples, and its brief, built when it's asked for, in `scratch`; none without a
+     * specs directory
+     */
+    private exampleBriefs(): Array<{ rule: string, example: RuleExample['example'], key: Omit<SessionKey, 'repeat'>, scratch: string, judge: Judge, brief: () => JudgeBrief }> {
+        const { specs, judge, work, blinding, log } = this.dependencies;
+        if (! specs) {
+            return [];
+        }
+        const rules = this.judgeRules;
+        const examples = specs.examples.filter(({ rule }) => this.judged.includes(rule));
+        log(`examples: ${ examples.length } of the rules the judge scores`);
+        const judgeOfExamples = judge.withPrompt(JudgePrompt.forExample());
+        return examples.map(({ rule, example }) => {
+            // as rules/<rule>/<verdict>/<example>, which no run's ID can be
+            const run = example.path.replace(/^rules\//, '');
+            const scratch = join(work, 'calibration', 'examples', run);
+            return {
+                rule,
+                example,
+                key: { round: Calibration.examplesRound, run },
+                scratch,
+                judge: judgeOfExamples,
+                brief: () => specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding),
+            };
+        });
+    }
+
     /** A reviewed run's sessions, and the reviewer's verdicts on the rules judged against them */
     private async judgeRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): Promise<{ sessions: JudgeSession[], comparisons: Comparison[] }> {
-        const { requests, references, guide, protocol, checklist, judge, work, blinding } = this.dependencies;
+        const { protocol } = this.dependencies;
+        const { brief, judge, scratch, project } = this.briefOfRun(round, run, withoutProject);
+        const sessions: JudgeSession[] = [];
+        for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
+            sessions.push(await this.session({ round: round.name, run: run.id, repeat }, judge, brief));
+        }
+        this.dependencies.filesystem.remove(scratch);
+        return {
+            sessions,
+            comparisons: this.reviewedVerdicts(run).map(({ item, reviewer, heldOut }) => Comparison.of({
+                round: round.name,
+                run: run.id,
+                item,
+                reviewer,
+                heldOut,
+                withoutProject: ! project,
+                ballot: Ballot.of(sessions.map(session => session.verdictOn(item))),
+            })),
+        };
+    }
+
+    /**
+     * What a reviewed run's sessions are given: its brief, with its project rebuilt in `scratch` when it can be, and
+     * the judge, given the prompt for a diff alone when it can't, which `withoutProject` then lists
+     */
+    private briefOfRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): { brief: JudgeBrief, judge: Judge, scratch: string, project: boolean } {
+        const { requests, references, checklist, judge, work, blinding } = this.dependencies;
         const request = requests.get(run.run.request);
         if (! request) {
             throw new Error(`run ${ run.id }, in ${ round.name }, is of ${ run.run.request }, which requests.json doesn't have`);
@@ -217,24 +324,13 @@ export class Calibration {
         const scratch = join(work, 'calibration', round.name, run.id);
         const project = this.startingProject(round, run, request, scratch, withoutProject);
         const brief = run.brief({ rules: this.judgeRules, request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
-        const judgeOfRun = project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone());
-        const sessions: JudgeSession[] = [];
-        for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
-            sessions.push(await this.session({ round: round.name, run: run.id, repeat }, judgeOfRun, brief));
-        }
-        this.dependencies.filesystem.remove(scratch);
-        return {
-            sessions,
-            comparisons: [ ...run.verdicts ].filter(([ item ]) => this.judged.includes(item)).map(([ item, reviewer ]) => Comparison.of({
-                round: round.name,
-                run: run.id,
-                item,
-                reviewer,
-                heldOut: ! guide.cites(run.id, item),
-                withoutProject: project === undefined,
-                ballot: Ballot.of(sessions.map(session => session.verdictOn(item))),
-            })),
-        };
+        return { brief, judge: project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone()), scratch, project: project !== undefined };
+    }
+
+    /** The reviewer's verdicts on the rules judged, in the run's order, each held out unless the guide cites the run under it */
+    private reviewedVerdicts(run: ReviewedRun): Array<{ item: string, reviewer: Verdict, heldOut: boolean }> {
+        const { guide } = this.dependencies;
+        return [ ...run.verdicts ].filter(([ item ]) => this.judged.includes(item)).map(([ item, reviewer ]) => ({ item, reviewer, heldOut: ! guide.cites(run.id, item) }));
     }
 
     /** The run's project, rebuilt, or undefined when its diff applies to no version of it, which the report lists */

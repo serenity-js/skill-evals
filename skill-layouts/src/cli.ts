@@ -2,7 +2,7 @@
 //                                  [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks]
 //                                  --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
 // pnpm run eval:skill-layouts -- --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
-// pnpm run eval:skill-layouts -- --calibrate --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]
+// pnpm run eval:skill-layouts -- --calibrate [--dry-run] --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]
 // pnpm run eval:skill-layouts -- --validate --specs <dir>
 // pnpm run eval:skill-layouts -- --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]
 //
@@ -77,6 +77,8 @@ export interface Arguments {
     calibrateOnly: boolean;
     /** The recorded rounds' results that --calibrate reads, each a mode's directory, such as `<round>/pilot` */
     rounds: string[];
+    /** Only write what --calibrate's judge would be given, in <out>/calibration/inputs.json, without starting it */
+    dryRun: boolean;
     /** The checklist's items, or the specs' rules, --calibrate judges and reports; every one without --rules */
     rules: string[] | undefined;
     /** Only check the specs directory, and list everything that's wrong with it */
@@ -92,7 +94,7 @@ export interface Arguments {
 
 const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
-    + '       eval:skill-layouts --calibrate --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
+    + '       eval:skill-layouts --calibrate [--dry-run] --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
     + '       eval:skill-layouts --validate --specs <dir>\n'
     + '       eval:skill-layouts --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]';
 
@@ -101,7 +103,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     const flags = new Set<string>();
     for (let index = 0; index < argv.length; index++) {
         const argument = argv[index];
-        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate', '--replay' ].includes(argument)) {
+        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate', '--replay', '--dry-run' ].includes(argument)) {
             flags.add(argument);
         }
         else if ([ '--serenity-js', '--template', '--out', '--work', '--held-back', '--agent', '--layouts', '--requests', '--repeats', '--rounds', '--rules', '--specs' ].includes(argument) && argv[index + 1] && ! argv[index + 1].startsWith('--')) {
@@ -169,8 +171,12 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     }
     // it runs the judge only, on the rounds' recorded runs, so it takes no mode, agent or other action
     const calibrateOnly = flags.has('--calibrate');
+    const dryRun = flags.has('--dry-run');
+    if (dryRun && ! calibrateOnly) {
+        throw new Error(`--dry-run goes with --calibrate: it writes what the judge would be given, in <out>/calibration/inputs.json, and starts no judge\n${ USAGE }`);
+    }
     const rounds = listOf('--rounds', 'round');
-    if (calibrateOnly && ([ ...flags ].length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
+    if (calibrateOnly && ([ ...flags ].filter(flag => flag !== '--dry-run').length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
         throw new Error(USAGE);
     }
     // it runs no agent and no check: it reads the rounds and the specs, and rebuilds projects from the template
@@ -232,6 +238,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         checkReferencesOnly,
         unsandboxed: flags.has('--unsandboxed'),
         calibrateOnly,
+        dryRun,
         rounds: (rounds ?? []).map(round => resolve(cwd, round)),
         rules,
         validateOnly,
@@ -819,12 +826,14 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
 /**
  * Judges every run the reviewer scored in the recorded rounds, three times, and compares the judge's verdicts with
  * theirs, item by item, in <out>/calibration/calibration.md; with --specs, on the specs directory's rules, and their
- * examples too. It runs the judge's agent, so it needs its credential.
+ * examples too. It runs the judge's agent, so it needs its credential. With --dry-run, it only writes what the judge
+ * would be given, in <out>/calibration/inputs.json, and starts no judge, so it needs none.
  */
 export async function calibrateJudge(args: Arguments, { config = loadConfig(), env = process.env }: { config?: Config, env?: NodeJS.ProcessEnv } = {}): Promise<void> {
     const adapter = adapterOf(config.judge.agent);
     const problem = adapter.credentialProblem(env);
-    if (problem) {
+    // a dry run starts no judge, so it needs no credential
+    if (problem && ! args.dryRun) {
         throw new Error(`nothing judged: ${ problem }`);
     }
     for (const round of args.rounds) {
@@ -834,6 +843,11 @@ export async function calibrateJudge(args: Arguments, { config = loadConfig(), e
     }
     const filesystem = nodeFilesystem();
     const calibration = calibrationOf(args, { config, env, spawn: spawnWithTimeout, version: versionOf(adapter), protocol: new CalibrationProtocol(), filesystem, log });
+    if (args.dryRun) {
+        const inputs = await calibration.inputs(args.rounds);
+        log(`what the judge would be given, in ${ inputs.sessions.length } sessions, without judging: ${ new CalibrationFiles(args.out, filesystem).inputs }`);
+        return;
+    }
     await calibration.run(args.rounds);
     log(`the judge's verdicts compared with the reviewer's: ${ new CalibrationFiles(args.out, filesystem).markdown }`);
 }

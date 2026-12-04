@@ -1,7 +1,7 @@
 // What the judge is given about one change, a run's or a rule's example, as a value: the files of its directory, with
 // their contents, and the projects before and after the change, as the directories they're in. JudgeWorkspace writes
 // it; nothing here touches the filesystem.
-import { createHash } from 'node:crypto';
+import { createHash, type Hash } from 'node:crypto';
 
 import type { Blinding } from '../review.ts';
 import type { JudgePrompt } from './judge.ts';
@@ -107,6 +107,11 @@ export class JudgeBrief {
         return this.project?.after;
     }
 
+    /** The hashes of the projects before and after the change, if it could be rebuilt */
+    get projectHashes(): { readonly before: string, readonly after: string } | undefined {
+        return this.project?.hashes;
+    }
+
     hasProject(): boolean {
         return this.project !== undefined;
     }
@@ -116,12 +121,30 @@ export class JudgeBrief {
      * holds, so that a session of some rules is never reused for a session of others
      */
     fingerprint(judge: JudgeIdentity, prompt: JudgePrompt): Fingerprint {
-        const hash = createHash('sha256').update(JSON.stringify(judge)).update('\0').update(prompt.text).update('\0')
-            .update(JSON.stringify(this.rules)).update('\0');
+        const hash = createHash('sha256').update(JSON.stringify(judge)).update('\0');
+        return Fingerprint.of(this.hashed(hash, prompt).digest('hex'));
+    }
+
+    /**
+     * What `prompt` and this brief give the judge, hashed, without the judge itself: the fingerprint, less the judge's
+     * identity, so that two briefs are the same exactly when their hashes are, whichever version of the judge's agent
+     * is installed
+     */
+    hash(prompt: JudgePrompt): string {
+        return this.hashed(createHash('sha256'), prompt).digest('hex');
+    }
+
+    /** The size of the files the judge is given, in bytes, without the projects */
+    bytes(): number {
+        return this.written.reduce((total, file) => total + Buffer.byteLength(file.content, 'utf8'), 0);
+    }
+
+    /** The prompt, the rules, every file and the projects' hashes, as the fingerprint has hashed them all along */
+    private hashed(hash: Hash, prompt: JudgePrompt): Hash {
+        hash.update(prompt.text).update('\0').update(JSON.stringify(this.rules)).update('\0');
         for (const file of [ ...this.written ].sort((one, other) => one.path.localeCompare(other.path))) {
             hash.update(file.path).update('\0').update(file.content).update('\0');
         }
-        hash.update(this.project ? `before ${ this.project.hashes.before }\0after ${ this.project.hashes.after }` : 'no project');
-        return Fingerprint.of(hash.digest('hex'));
+        return hash.update(this.project ? `before ${ this.project.hashes.before }\0after ${ this.project.hashes.after }` : 'no project');
     }
 }
