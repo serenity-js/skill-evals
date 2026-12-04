@@ -63,9 +63,10 @@ by ID, and `spec/fixtures/runs/` keeps the diffs of the runs the specs replay.
 
 ## How it's used now
 
-The harness is now a **regression check of `@serenity-js/core`'s skills** against a serenity-js clone. After each
-change to the skills, `--pilot` runs None against B, on requests 5, 6, 9 and 11, and shows whether the skills still
-make B's code better than None's. The full comparison of the layouts isn't run. It can be reopened when the skills
+The harness was then a **regression check of `@serenity-js/core`'s skills**: `--pilot` ran None against B, on
+requests 5, 6, 9 and 11, to show whether the skills still made B's code better than None's. Since the layouts' build
+is gone, B's skills are those committed in `layouts/`, so a pilot no longer checks a change to the clone's skills: it
+checks B as committed. The full comparison of the layouts isn't run. It can be reopened when the skills
 grow, for example when `@serenity-js/web` or `@serenity-js/assertions` ship skills of their own, and a layout's size
 makes more difference.
 
@@ -81,8 +82,8 @@ makes more difference.
 - **[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli)**, as `copilot`, with
   `COPILOT_GITHUB_TOKEN` set to a token that can use Copilot, for Copilot's runs. `GH_TOKEN` doesn't do instead: the
   runs don't get it. `--agent kiro` runs without it
-- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, on the branch with the skills
-  you're checking. The harness packs its packages, and its `bin/test-skills.ts` type-checks the skills' examples
+- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, whose packages the harness
+  packs, and whose `bin/test-skills.ts` type-checks the examples of the layouts' skills
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)** with the
   commit `config.json` pins. By default, the harness looks for it next to the serenity-js clone
 - **No `~/.agents/skills`.** Copilot reads personal skills from there, whatever its home directory, so the harness
@@ -100,13 +101,14 @@ pnpm run eval:skill-layouts -- --pilot --agent copilot --serenity-js ~/Projects/
 pnpm run eval:skill-layouts -- --compare --pilot --out ~/skill-layouts
 ```
 
-That's the regression check: check the requests' reference solutions,
-check the harness with a smoke run, run the pilot with each agent, and read the layouts side by side in `~/skill-layouts/pilot/compare.md`. The summary, with
-the counts the decision rule reads, is in `~/skill-layouts/pilot/summary.md`.
+That checks the requests' reference solutions, checks the harness with a smoke run, runs the pilot with each agent,
+and shows the layouts side by side in `~/skill-layouts/pilot/compare.md`. The summary, with the counts the decision
+rule reads, is in `~/skill-layouts/pilot/summary.md`.
 
 The runs get the skills of `layouts/`, which replace the skills in the clone's packed `@serenity-js/core` and
-`@serenity-js/mocha`. They're the skills as the recorded rounds had them: the layouts are retired, so they're no longer
-rebuilt from the clone. A pilot checks the skills as they're committed in `layouts/`, not the clone's.
+`@serenity-js/mocha`: A and C as #3616 had them, and B as its last build left it, from the skill as #3628 ships it.
+The layouts are retired, so they're no longer rebuilt from the clone. A pilot checks the skills as they're committed
+in `layouts/`, not the clone's.
 
 Other rounds:
 
@@ -212,9 +214,10 @@ cases it leaves open.
 
 ## The layouts' skills
 
-`layouts/` holds each layout's skills as the recorded rounds had them. The layouts are retired, so their skills are
-no longer rebuilt from a serenity-js clone, or checked against #3616's text: the code that did both is gone, and the
-skills go with the layouts evaluation itself. `serenity-js-writing-tests` is a draft, the same in A, B and C but for
+`layouts/` holds each layout's skills: A and C as #3616 had them, and B as its last build left it, from the skill as
+#3628 ships it. The layouts are retired, so their skills are no longer rebuilt from a serenity-js clone, or checked
+against #3616's text: the code that did both is gone, and the skills go with the layouts evaluation itself.
+`spec/loading.spec.ts` still checks that every file the loading score needs is in them. `serenity-js-writing-tests` is a draft, the same in A, B and C but for
 the names of the core skills it refers to.
 
 ## Checking the requests, and the rounds
@@ -263,8 +266,8 @@ and its working copies in `<work>/references/<case>/`.
 
 `--pilot` runs the regression check of the skills' content: layouts None and B once each, with requests 5, 6, 9 and
 11, in both agents, 16 runs. Requests 5 and 9 start from typical projects, and 6 and 11 from the one with poor
-abstractions, so it shows whether a change to the skills still makes B's code better than None's. Run it after each
-change to the skills. It can run one agent at a time, Kiro first and Copilot later, in the same `--out`.
+abstractions, so it shows whether B's skills, as committed in `layouts/`, make B's code better than None's. It can
+run one agent at a time, Kiro first and Copilot later, in the same `--out`.
 
 `--layouts <list>` and `--requests <list>` give a pilot other layouts, and other main requests by number, such as
 `--layouts b,c --requests 5,9`; without them, it's None and B with requests 5, 6, 9 and 11. A pilot of other layouts

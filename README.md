@@ -6,7 +6,7 @@ agents do with them.
 
 | Evaluation | What it answers |
 |---|---|
-| [`skill-layouts/`](skill-layouts/README.md) | How a package should split its skills. It chose one skill per package, and is now a regression check of `@serenity-js/core`'s skills |
+| [`skill-layouts/`](skill-layouts/README.md) | How a package should split its skills. It chose one skill per package. Its layouts are retired |
 
 ## Getting started
 
