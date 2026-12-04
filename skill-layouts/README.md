@@ -82,8 +82,7 @@ makes more difference.
   `COPILOT_GITHUB_TOKEN` set to a token that can use Copilot, for Copilot's runs. `GH_TOKEN` doesn't do instead: the
   runs don't get it. `--agent kiro` runs without it
 - **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, on the branch with the skills
-  you're checking. `eval:build-layouts` builds layout B's core skill from it, the harness packs its packages,
-  and its `bin/test-skills.ts` type-checks the skills' examples
+  you're checking. The harness packs its packages, and its `bin/test-skills.ts` type-checks the skills' examples
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)** with the
   commit `config.json` pins. By default, the harness looks for it next to the serenity-js clone
 - **No `~/.agents/skills`.** Copilot reads personal skills from there, whatever its home directory, so the harness
@@ -94,7 +93,6 @@ makes more difference.
 From the repository's root:
 
 ```bash
-pnpm run eval:build-layouts -- --serenity-js ~/Projects/serenity-js
 pnpm run eval:skill-layouts -- --check-references --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --smoke --agent kiro --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --pilot --agent kiro --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
@@ -102,13 +100,13 @@ pnpm run eval:skill-layouts -- --pilot --agent copilot --serenity-js ~/Projects/
 pnpm run eval:skill-layouts -- --compare --pilot --out ~/skill-layouts
 ```
 
-That's the regression check: rebuild the layouts from the clone's skills, check the requests' reference solutions,
+That's the regression check: check the requests' reference solutions,
 check the harness with a smoke run, run the pilot with each agent, and read the layouts side by side in `~/skill-layouts/pilot/compare.md`. The summary, with
 the counts the decision rule reads, is in `~/skill-layouts/pilot/summary.md`.
 
-*Rebuild the layouts after every change to the skills.* The runs get the core skills of `layouts/`, which replace the
-skills in the clone's packed `@serenity-js/core`, so without `eval:build-layouts` the pilot checks the skills as they
-were last built, not the clone's.
+The runs get the skills of `layouts/`, which replace the skills in the clone's packed `@serenity-js/core` and
+`@serenity-js/mocha`. They're the skills as the recorded rounds had them: the layouts are retired, so they're no longer
+rebuilt from the clone. A pilot checks the skills as they're committed in `layouts/`, not the clone's.
 
 Other rounds:
 
@@ -212,34 +210,12 @@ For each run, the harness records:
 [How the harness applies the rule](#how-the-harness-applies-the-decision-rule) says how `src/summary.ts` reads the
 cases it leaves open.
 
-## Building the layouts
+## The layouts' skills
 
-B and C move #3616's sections between files; they don't rewrite them. `spec/content.spec.ts` lists every block of
-text that differs from #3616's, and fails if any other block changes. To see the blocks themselves:
-
-```bash
-node skill-layouts/src/content.ts b c
-```
-
-**Don't edit the layouts' core skills by hand: rebuild them.** `src/build-layouts.ts` builds A, B and C from a
-serenity-js clone's `packages/core/skills/serenity-js-screenplay`, on #3616's branch, with its detail files under
-`references/`:
-
-```bash
-pnpm run eval:build-layouts -- --serenity-js ~/Projects/serenity-js
-```
-
-It writes B as the skill is, file for file, and leaves A and C as they're committed. A and C used to be built from it
-by moving its sections between skills, until serenity-js/serenity-js#3628 moved its "Reuse what the project already
-has", "Grow the structure as the project needs it" and "Refactor what's there" from `references/tasks.md` into
-`references/changing-existing-code.md`, which A and C have no place for. They're retired with the layouts, so
-they keep the skill as #3616 had it, and their tasks skill keeps the sections that moved. `spec/build-layouts.spec.ts`
-rebuilds B from the skill as it's committed and compares them byte for byte, so a layout edited by hand fails it. B's
-overview, its index included, is the skill's, and `spec/content.spec.ts` checks that its index lists every section
-of every file in `references/`.
-
-`serenity-js-writing-tests` is a draft. Its copies differ only in the names of the core skills they refer to; the
-build leaves them as they are.
+`layouts/` holds each layout's skills as the recorded rounds had them. The layouts are retired, so their skills are
+no longer rebuilt from a serenity-js clone, or checked against #3616's text: the code that did both is gone, and the
+skills go with the layouts evaluation itself. `serenity-js-writing-tests` is a draft, the same in A, B and C but for
+the names of the core skills it refers to.
 
 ## Checking the requests, and the rounds
 

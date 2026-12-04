@@ -14,8 +14,7 @@
     "test": "pnpm run test:types && pnpm run test:unit",
     "test:types": "tsc --noEmit",
     "test:unit": "vitest run",
-    "eval:skill-layouts": "node skill-layouts/src/cli.ts",
-    "eval:build-layouts": "node skill-layouts/src/build-layouts.ts"
+    "eval:skill-layouts": "node skill-layouts/src/cli.ts"
   },
   "devDependencies": {
     "@ast-grep/napi": "0.51.3",
