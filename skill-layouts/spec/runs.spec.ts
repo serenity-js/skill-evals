@@ -126,10 +126,7 @@ describe('parseArguments', () => {
             work: expect.stringContaining('skill-layouts'),
             prepareOnly: false,
             summariseOnly: false,
-            rescoreOnly: false,
-            reparseOnly: false,
             compareOnly: false,
-            rescoreChecksOnly: false,
             agent: undefined,
             checkReferencesOnly: false,
             unsandboxed: false,
@@ -138,7 +135,6 @@ describe('parseArguments', () => {
             rounds: [],
             validateOnly: false,
             specs: undefined,
-            replayOnly: false,
         });
     });
 
@@ -186,10 +182,9 @@ describe('parseArguments', () => {
         expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(/usage|--calibrate and --rounds/);
     });
 
-    it("takes --unsandboxed, for the checks where sandbox-exec isn't available, also with --check-references or --rescore", () => {
+    it("takes --unsandboxed, for the checks where sandbox-exec isn't available, also with --check-references", () => {
         expect(parseArguments([ '--pilot', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd').unsandboxed).toBe(true);
-        expect(parseArguments([ '--check-references', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
-        expect(parseArguments([ '--rescore', '--unsandboxed', ...out ], '/cwd')).toMatchObject({ rescoreOnly: true, unsandboxed: true });
+        expect(parseArguments([ '--check-references', '--specs', '/specs', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
     });
 
     it('takes the layouts and the requests of a pilot, as lists', () => {
@@ -252,19 +247,13 @@ describe('parseArguments', () => {
         expect(parseArguments([ '--summarise', ...out ], '/cwd').summariseOnly).toBe(true);
     });
 
-    it('rescores without the serenity-js clone, as it summarises', () => {
-        expect(parseArguments([ '--rescore', ...out ], '/cwd')).toMatchObject({ rescoreOnly: true, summariseOnly: false });
-        expect(() => parseArguments([ '--rescore', '--summarise', ...out ], '/cwd')).toThrow(/usage/);
-    });
-
-    it('reparses without the serenity-js clone, for one agent or every agent, and on its own', () => {
-        expect(parseArguments([ '--pilot', '--reparse', '--agent', 'kiro', ...out ], '/cwd')).toMatchObject({ reparseOnly: true, agent: 'kiro' });
-        expect(() => parseArguments([ '--reparse', '--rescore', ...out ], '/cwd')).toThrow(/usage/);
+    it.each([ '--rescore', '--reparse', '--rescore-checks', '--replay' ])('refuses %s, which no longer exists', flag => {
+        expect(() => parseArguments([ flag, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
     });
 
     it('takes the one agent to run, or runs every agent without it', () => {
         expect(parseArguments([ '--pilot', '--agent', 'kiro', '--serenity-js', '/s', ...out ], '/cwd').agent).toBe('kiro');
-        expect(parseArguments([ '--rescore', '--agent', 'copilot', ...out ], '/cwd').agent).toBe('copilot');
+        expect(parseArguments([ '--summarise', '--agent', 'copilot', ...out ], '/cwd').agent).toBe('copilot');
         expect(parseArguments([ '--pilot', '--serenity-js', '/s', ...out ], '/cwd').agent).toBeUndefined();
         expect(() => parseArguments([ '--agent', 'claude', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/kiro or copilot/);
     });

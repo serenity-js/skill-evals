@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { freePort, startApiServer, urlsOf } from '../src/api-server.ts';
 import { CommandDidNotStart, commandDidNotStart } from '../src/child-processes.ts';
-import { finishEvaluation, reparseResults, rescoreResults, summariseResults } from '../src/cli.ts';
+import { finishEvaluation, rescoreResults, summariseResults } from '../src/cli.ts';
 import { unreachable } from '../src/outcome.ts';
 import { promptFor } from '../src/requests.ts';
 import type { PlannedRun } from '../src/review.ts';
-import { agentVersionOf, type Config, rebuildWorkingCopy, rescoreNetworkFailures, resultOf, type RunRecord, scoreRun, startRun } from '../src/runs.ts';
+import { agentVersionOf, type Config, rescoreNetworkFailures, resultOf, type RunRecord, scoreRun, startRun } from '../src/runs.ts';
 
 const config: Config = { models: { kiro: 'claude-sonnet-5.5', copilot: 'claude-sonnet-5.5' }, template: { commit: 'abc' }, apiServer: { port: 4170 }, judge: { agent: 'kiro', model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 1, testTimeoutMinutes: 1 };
 const request = { id: '1-new-feature', kind: '', prompt: 'Add a scenario.', needs: [], apis: [ 'mathjs' as const ] };
@@ -134,7 +134,7 @@ describe('rescoring and summarising', () => {
         });
     });
 
-    it("--rescore refuses to rescore anything when sandbox-exec can't start, says why, and changes no result.json", async () => {
+    it("refuses to rescore anything when sandbox-exec can't start, says why, and changes no result.json", async () => {
         const before = readFileSync(resultFile(), 'utf8');
 
         await expect(rescoreResults(results, work, { sandboxProblems: () => [ "sandbox-exec can't start here" ], config }))
@@ -206,25 +206,6 @@ describe('rescoring and summarising', () => {
             await expect(finishEvaluation(results, work, [ run ], { agents: [ 'kiro' ], sandbox: { problems: [ "sandbox-exec can't start here" ], checks: { unsandboxed: false } }, config: evaluation }))
                 .rejects.toThrow("nothing rescored: sandbox-exec can't start here");
         });
-    });
-
-    it('--rescore refuses results made before the local API server, says why, and changes no result.json', async () => {
-        // conditions.json as the second pilot left it, with the public APIs
-        writeFileSync(join(results, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abc' }, requests: 'sha256:aaaa' }, agents: {} }));
-        const before = readFileSync(resultFile(), 'utf8');
-
-        await expect(rescoreResults(results, work, { sandboxProblems: () => [], config: evaluation }))
-            .rejects.toThrow("nothing rescored: these results come from before the local API server, so their runs' code calls the public APIs, and can't be rescored against it");
-        expect(readFileSync(resultFile(), 'utf8')).toBe(before);
-    });
-
-    it("--rescore refuses when config.json's port of the local API server isn't the one the runs were made with", async () => {
-        writeFileSync(join(results, 'conditions.json'), JSON.stringify({ shared: { apiServer: { port: 4170 } }, agents: {} }));
-        const before = readFileSync(resultFile(), 'utf8');
-
-        await expect(rescoreResults(results, work, { sandboxProblems: () => [], config: { ...config, apiServer: { port: 4171 } } }))
-            .rejects.toThrow("nothing rescored: the runs were made with the local API server on port 4170, but config.json sets 4171, so the URLs in their code wouldn't answer: put the port back");
-        expect(readFileSync(resultFile(), 'utf8')).toBe(before);
     });
 
     it('empties JOBS_DIR and RESULTS_DIR before it reruns tsc and npm test', async () => {
@@ -308,39 +289,6 @@ describe('startRun', () => {
         }
 
         expect(execFileSync('git', [ 'status', '--porcelain', '--untracked-files=all' ], { cwd: directory, encoding: 'utf8' })).toBe('?? .github/workflows/check.yml\n');
-    });
-});
-
-describe('rebuildWorkingCopy', () => {
-
-    let root: string;
-    let commit: string;
-    const git = (cwd: string, ...args: string[]) => execFileSync('git', [ '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args ], { cwd, encoding: 'utf8' }).trim();
-
-    beforeEach(() => {
-        root = mkdtempSync(join(tmpdir(), 'skill-layouts-rebuild-'));
-        mkdirSync(join(root, 'template', 'src'), { recursive: true });
-        writeFileSync(join(root, 'template', 'src', 'Actors.ts'), 'export class Actors {}\n');
-        git(join(root, 'template'), 'init', '--quiet');
-        git(join(root, 'template'), 'add', '--all');
-        git(join(root, 'template'), 'commit', '--quiet', '--message', 'the template');
-        commit = git(join(root, 'template'), 'rev-parse', 'HEAD');
-    });
-    afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-    it("names the template's commit, and the first line of git apply's error, when a run's diff doesn't apply", () => {
-        const diff = [
-            'diff --git a/src/Actors.ts b/src/Actors.ts',
-            '--- a/src/Actors.ts',
-            '+++ b/src/Actors.ts',
-            '@@ -1 +1 @@',
-            '-export class Cast {}',
-            '+export class Actors implements Cast {}',
-            '',
-        ].join('\n');
-
-        expect(() => rebuildWorkingCopy(join(root, 'rebuilt'), { template: join(root, 'template'), commit, fixture: undefined }, diff))
-            .toThrow(new Error(`its diff doesn't apply to the template at ${ commit }: error: patch failed: src/Actors.ts:1`));
     });
 });
 
@@ -587,69 +535,5 @@ describe('resultOf', () => {
     it("still stops on a command that couldn't start", () => {
         expect(() => resultOf('no-such-command', [], directory, join(directory, 'log'), 1, { unsandboxed: true }))
             .toThrow(/couldn't start no-such-command: .*ENOENT/);
-    });
-});
-
-describe('reparseResults', () => {
-
-    let results: string;
-    const pilotRun: PlannedRun = { id: '8e3a4613', agent: 'kiro', layout: 'b', request: '4-new-http-api', repeat: 1 };
-    const file = () => join(results, 'runs', pilotRun.id, 'result.json');
-    // the pilot's result, as the parser for the format Kiro doesn't write left it
-    const scored = {
-        ...networkFailure, id: pilotRun.id, outcome: 'correct', checks: [ { item: 'tasks', verdict: 'n/a', evidence: [] } ], models: [], modelAnswered: false, modelUnreported: true,
-        loading: { needed: [ 'serenity-js-screenplay/questions.md' ], read: [], missing: [ 'serenity-js-screenplay/questions.md' ], right: false },
-    };
-
-    beforeEach(() => {
-        results = mkdtempSync(join(tmpdir(), 'skill-layouts-reparse-'));
-        mkdirSync(join(results, 'runs', pilotRun.id), { recursive: true });
-        writeFileSync(join(results, 'mapping.json'), JSON.stringify([ pilotRun ]));
-        writeFileSync(file(), JSON.stringify(scored, null, 2));
-        writeFileSync(join(results, 'runs', pilotRun.id, 'stream.jsonl'), readFileSync(join(import.meta.dirname, 'fixtures', 'kiro-v3.pilot-8e3a4613.jsonl')));
-        writeFileSync(join(results, 'runs', pilotRun.id, 'tsc.log'), 'the run\'s tsc');
-    });
-    afterEach(() => rmSync(results, { recursive: true, force: true }));
-
-    it('recomputes what comes from the stream, and keeps the outcome, the checks and the logs', () => {
-        reparseResults(results, { config });
-
-        const record = JSON.parse(readFileSync(file(), 'utf8'));
-        expect(record.loading.read).toEqual([ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/questions.md', 'serenity-js-writing-tests/SKILL.md' ]);
-        // the pilot ran layout B as it was then, with questions.md beside SKILL.md, and the files it needed are those its
-        // result recorded, whatever the request needs now, so its read of questions.md counts
-        expect(record.loading).toEqual({ needed: [ 'serenity-js-screenplay/questions.md' ], read: record.loading.read, missing: [], right: true });
-        expect(record.skillReads).toHaveLength(3);
-        expect(record).toMatchObject({ models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, tokensReported: false, outcome: 'correct', checks: scored.checks });
-        expect(record.credits).toBeCloseTo(1.0746, 4);
-        expect(readFileSync(join(results, 'runs', pilotRun.id, 'tsc.log'), 'utf8')).toBe('the run\'s tsc');
-    });
-
-    it("scores a result that recorded no files it needed against what its request needs now, since there's nothing else to keep", () => {
-        writeFileSync(file(), JSON.stringify({ ...scored, loading: { right: false } }, null, 2));
-
-        reparseResults(results, { config });
-
-        expect(JSON.parse(readFileSync(file(), 'utf8')).loading.needed).toEqual([
-            'serenity-js-screenplay/references/changing-existing-code.md',
-            'serenity-js-screenplay/references/questions.md',
-            'serenity-js-writing-tests/SKILL.md',
-        ]);
-    });
-
-    it("leaves the other agent's runs alone with --agent", () => {
-        const before = readFileSync(file(), 'utf8');
-
-        reparseResults(results, { config, agents: [ 'copilot' ] });
-
-        expect(readFileSync(file(), 'utf8')).toBe(before);
-    });
-
-    it('rewrites nothing when a stream reports a model other than the pin, and says which', () => {
-        const before = readFileSync(file(), 'utf8');
-
-        expect(() => reparseResults(results, { config: { ...config, models: { ...config.models, kiro: 'claude-opus-5.5' } } }))
-            .toThrow(/nothing reparsed: run 8e3a4613: the run used claude-sonnet-5.5, but config.json pins claude-opus-5.5/);
-        expect(readFileSync(file(), 'utf8')).toBe(before);
     });
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { rescoreChecks, summariseResults, writeFixtures } from '../src/cli.ts';
+import { summariseResults, writeFixtures } from '../src/cli.ts';
 import { compareResults } from '../src/compare.ts';
 import { aString, fields, listOf, onlyFields, problemsIn, readConditions, readRecord, readScores } from '../src/records.ts';
 import { readPlan } from '../src/results.ts';
@@ -223,22 +223,6 @@ describe('the files the harness reads', () => {
             const file = write('mapping.json', [ { ...kiroRun, layout: undefined } ]);
 
             expect(() => compareResults(directory)).toThrow(`${ file }: [0].layout is missing`);
-        });
-
-        it('--rescore-checks names the field and the file of a conditions.json it cannot use, rather than failing with a TypeError', () => {
-            write('mapping.json', [ kiroRun ]);
-            const file = write('conditions.json', { shared: { template: 'abc' }, agents: {} });
-
-            expect(() => rescoreChecks(directory, { work: join(directory, 'work'), template: join(directory, 'template') }))
-                .toThrow(`${ file }: shared.template is "abc", not an object`);
-        });
-
-        it('--rescore-checks says when conditions.json has no template commit for the working copies it rebuilds', () => {
-            write('mapping.json', [ kiroRun ]);
-            const file = write('conditions.json', { shared: { requests: 'sha256:aaaa' }, agents: {} });
-
-            expect(() => rescoreChecks(directory, { work: join(directory, 'work'), template: join(directory, 'template') }))
-                .toThrow(`${ file }: shared.template is missing`);
         });
 
         it('the evaluation names the field and the file of a conditions.json it cannot use, when it writes fixtures.json', () => {

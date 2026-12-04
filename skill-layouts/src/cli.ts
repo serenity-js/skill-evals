@@ -1,10 +1,9 @@
 // pnpm run eval:skill-layouts -- [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>]
-//                                  [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks]
+//                                  [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare]
 //                                  --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
-// pnpm run eval:skill-layouts -- --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
+// pnpm run eval:skill-layouts -- --check-references --specs <dir> --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
 // pnpm run eval:skill-layouts -- --calibrate [--dry-run] --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]
 // pnpm run eval:skill-layouts -- --validate --specs <dir>
-// pnpm run eval:skill-layouts -- --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]
 //
 // Evaluates how a package's skills should be laid out: packs the Serenity/JS packages, gives them each layout's
 // skills, installs them into copies of the Mocha template, runs Kiro and GitHub Copilot on each request, and scores the
@@ -20,7 +19,7 @@ import { CaseProjects, type CaseReferenceCheck, CaseReferenceChecks } from './ca
 import { run, runBuffer, spawnWithTimeout } from './child-processes.ts';
 import { compareResults } from './compare.ts';
 import { type AgentConditions, checkConditions, fixtureHashes, hashOf, lockfileHashes, recordAgentConditions, recordLockfiles } from './conditions.ts';
-import { type Check, checkConventions, CHECKLIST, type ChecklistItem, conventionsScore, exercises } from './conventions.ts';
+import { CHECKLIST, type ChecklistItem, conventionsScore, exercises } from './conventions.ts';
 import { harnessBlinding, harnessSkillDirectories } from './harness-skills.ts';
 import { Calibration, CalibrationFiles, type CalibrationSpecs } from './judging/calibration.ts';
 import { ExampleProjects } from './judging/examples.ts';
@@ -34,13 +33,12 @@ import { FixtureHistory, ProjectBuilder } from './judging/starting-project.ts';
 import { JudgeWorkspace } from './judging/workspace.ts';
 import { evalRoot, isLayout, type Layout, LAYOUTS } from './layouts.ts';
 import { checkExamples, checkTemplateCommit, layoutTarballs, packPackages, prepareProject } from './project.ts';
-import { checkReference, type ReferenceCheck, referenceFilesOf, renderReferenceCheck, withoutMarkers } from './references.ts';
-import { fileHashesIn, Replay, ReplayFiles, type ReplayReport, StartingProjects } from './replay.ts';
+import { referenceFilesOf, withoutMarkers } from './references.ts';
 import { loadRequests, type Request } from './requests.ts';
 import { Results } from './results.ts';
 import { type Agent, AGENTS, combineVerdicts, disagreements, type PlannedRun, planRuns, REVIEW_GUIDE, type RunKey, scoresTemplate } from './review.ts';
 import { filesIn, gitDirectoryDiff } from './rules.ts';
-import { agentsToRun, changedFilesOf, type CheckOptions, checksOf, type Config, DiffDidNotApply, JOBS_DIRECTORY, loadConfig, type Mode, modelsOf, performRun, pointAtLocalApi, preflightProblems, PROJECT_EXCLUSIONS, projectFilesOf, rebuildWorkingCopy, reparseRecord, rescoreNetworkFailures, resultOf, RESULTS_DIRECTORY, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
+import { agentsToRun, type CheckOptions, type Config, loadConfig, type Mode, modelsOf, performRun, preflightProblems, rescoreNetworkFailures, resultOf, runsFor, scoreRun, startRun, writeReviewPacket } from './runs.ts';
 import { checksSandbox, sandboxProblems } from './sandbox.ts';
 import { renderSmoke, SMOKE_REQUEST, smokeChecks, smokeProblem } from './smoke.ts';
 import { Specs } from './specs.ts';
@@ -59,17 +57,11 @@ export interface Arguments {
     prepareOnly: boolean;
     /** Only summarise the results, which only reads them */
     summariseOnly: boolean;
-    /** Score the network failures again, then summarise */
-    rescoreOnly: boolean;
-    /** Parse each saved stream again, and rewrite what comes from it in result.json, then summarise */
-    reparseOnly: boolean;
     /** Only compare the layouts' runs, request by request, in compare.md, which only reads the results */
     compareOnly: boolean;
-    /** Compute each run's checks again, from its saved diff and its working copy, then summarise */
-    rescoreChecksOnly: boolean;
     /** The one agent to run, or rescore; every agent of the mode's plan without it */
     agent: Agent | undefined;
-    /** Only check that every request's reference solution passes, and fails with its expected value made wrong */
+    /** Only check that every case's reference solution, of the specs directory, passes, and fails with its expected value made wrong */
     checkReferencesOnly: boolean;
     /** Run tsc and npm test without a sandbox where sandbox-exec isn't available, rather than refuse to */
     unsandboxed: boolean;
@@ -84,26 +76,23 @@ export interface Arguments {
     /** Only check the specs directory, and list everything that's wrong with it */
     validateOnly: boolean;
     /**
-     * The specs directory --validate checks, whose cases' references --check-references checks, whose rules
-     * --calibrate judges, with their examples, or that --replay compares with today's
+     * The specs directory --validate checks, whose cases' references --check-references checks, or whose rules
+     * --calibrate judges, with their examples
      */
     specs: string | undefined;
-    /** Only compare the starting projects, the recorded rounds' pattern verdicts and their skill reads with what the specs directory gives */
-    replayOnly: boolean;
 }
 
-const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare | --rescore | --reparse | --rescore-checks] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
-    + '       eval:skill-layouts --check-references [--specs <dir>] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
+const USAGE = 'usage: eval:skill-layouts [--pilot [--layouts <list>] [--requests <list>] [--repeats <n>] | --smoke | --held-back <layout>] [--agent <kiro|copilot>] [--prepare-only | --summarise | --compare] --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
+    + '       eval:skill-layouts --check-references --specs <dir> --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]\n'
     + '       eval:skill-layouts --calibrate [--dry-run] --rounds <dir>,<dir> [--specs <dir>] [--rules <rule>,<rule>] --template <dir> --out <dir> [--work <dir>]\n'
-    + '       eval:skill-layouts --validate --specs <dir>\n'
-    + '       eval:skill-layouts --replay --rounds <dir>,<dir> --specs <dir> --template <dir> --out <dir> [--work <dir>]';
+    + '       eval:skill-layouts --validate --specs <dir>';
 
 export function parseArguments(argv: string[], cwd: string): Arguments {
     const options = new Map<string, string>();
     const flags = new Set<string>();
     for (let index = 0; index < argv.length; index++) {
         const argument = argv[index];
-        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--rescore', '--reparse', '--rescore-checks', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate', '--replay', '--dry-run' ].includes(argument)) {
+        if ([ '--pilot', '--smoke', '--prepare-only', '--summarise', '--check-references', '--compare', '--unsandboxed', '--calibrate', '--validate', '--dry-run' ].includes(argument)) {
             flags.add(argument);
         }
         else if ([ '--serenity-js', '--template', '--out', '--work', '--held-back', '--agent', '--layouts', '--requests', '--repeats', '--rounds', '--rules', '--specs' ].includes(argument) && argv[index + 1] && ! argv[index + 1].startsWith('--')) {
@@ -157,11 +146,8 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         throw new Error(`--agent takes the agent to run: kiro or copilot, not ${ agent }`);
     }
     const summariseOnly = flags.has('--summarise');
-    const rescoreOnly = flags.has('--rescore');
-    const reparseOnly = flags.has('--reparse');
     const compareOnly = flags.has('--compare');
-    const rescoreChecksOnly = flags.has('--rescore-checks');
-    if ([ '--prepare-only', '--summarise', '--rescore', '--reparse', '--compare', '--rescore-checks' ].filter(flag => flags.has(flag)).length > 1) {
+    if ([ '--prepare-only', '--summarise', '--compare' ].filter(flag => flags.has(flag)).length > 1) {
         throw new Error(USAGE);
     }
     // it runs no agent, so it takes no mode, agent or other action
@@ -179,15 +165,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (calibrateOnly && ([ ...flags ].filter(flag => flag !== '--dry-run').length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
         throw new Error(USAGE);
     }
-    // it runs no agent and no check: it reads the rounds and the specs, and rebuilds projects from the template
-    const replayOnly = flags.has('--replay');
-    if (replayOnly && ([ ...flags ].length > 1 || heldBack !== undefined || agent !== undefined || layouts || pilotRequests || repeatsOption !== undefined)) {
-        throw new Error(USAGE);
-    }
-    if (replayOnly && (rounds === undefined || ! options.has('--specs') || ! options.has('--template'))) {
-        throw new Error(`--replay takes --rounds <dir>,<dir>, the recorded rounds' results, --specs <dir>, the specs directory to compare them with, and --template <clone>, a clone of the template with the rounds' commits\n${ USAGE }`);
-    }
-    if (! replayOnly && calibrateOnly !== (rounds !== undefined)) {
+    if (calibrateOnly !== (rounds !== undefined)) {
         throw new Error(`--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results, each a mode's directory, such as <round>/pilot\n${ USAGE }`);
     }
     const rules = listOf('--rules', 'rule');
@@ -205,14 +183,17 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
     if (validateOnly && specs === undefined) {
         throw new Error(`--validate and --specs <dir> go together: the specs directory to check, with its cases/, rules/ and projects/\n${ USAGE }`);
     }
-    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly && ! calibrateOnly && ! replayOnly) {
-        throw new Error(`--specs <dir> goes with --validate, --check-references, --calibrate or --replay: the specs directory to check, whose cases' references to check, whose rules to calibrate the judge on, or to compare with what the harness does today\n${ USAGE }`);
+    if (specs !== undefined && ! validateOnly && ! checkReferencesOnly && ! calibrateOnly) {
+        throw new Error(`--specs <dir> goes with --validate, --check-references or --calibrate: the specs directory to check, whose cases' references to check, or whose rules to calibrate the judge on\n${ USAGE }`);
+    }
+    if (checkReferencesOnly && specs === undefined) {
+        throw new Error(`--check-references and --specs <dir> go together: the specs directory whose cases' references to check\n${ USAGE }`);
     }
     if (validateOnly && (flags.size > 1 || options.size > 1)) {
         throw new Error(USAGE);
     }
     const serenityJs = options.get('--serenity-js');
-    if (! serenityJs && ! validateOnly && ! calibrateOnly && ! replayOnly && ! summariseOnly && ! rescoreOnly && ! reparseOnly && ! compareOnly && ! rescoreChecksOnly) {
+    if (! serenityJs && ! validateOnly && ! calibrateOnly && ! summariseOnly && ! compareOnly) {
         throw new Error(`--serenity-js <clone> is required: a compiled clone of serenity-js/serenity-js on the branch with the skills\n${ USAGE }`);
     }
     const out = options.get('--out');
@@ -230,10 +211,7 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         work: resolve(cwd, options.get('--work') ?? join(tmpdir(), 'skill-layouts')),
         prepareOnly: flags.has('--prepare-only'),
         summariseOnly,
-        rescoreOnly,
-        reparseOnly,
         compareOnly,
-        rescoreChecksOnly,
         agent: agent as Agent | undefined,
         checkReferencesOnly,
         unsandboxed: flags.has('--unsandboxed'),
@@ -243,7 +221,6 @@ export function parseArguments(argv: string[], cwd: string): Arguments {
         rules,
         validateOnly,
         specs: specs === undefined ? undefined : resolve(cwd, specs),
-        replayOnly,
     };
 }
 
@@ -463,92 +440,6 @@ function reportSmoke(runs: PlannedRun[], store: Results, config: Config, errors:
 }
 
 /**
- * Parses each saved stream.jsonl again, of the given agents' runs, and rewrites what comes from it in result.json,
- * keeping the outcome, the checks and the logs. It runs no agent and no check. A stream that reports a model other
- * than the pin rewrites nothing, since that run should have stopped the evaluation.
- */
-export function reparseResults(results: string, { config = loadConfig(), agents = AGENTS }: { config?: Config, agents?: readonly Agent[] } = {}): void {
-    const store = new Results(results);
-    const planned = store.plan(agents);
-    const requests = requestsById();
-    const reparsed = planned
-        .filter(run => store.hasResult(run.id) && existsSync(store.run(run.id).stream))
-        .map(run => ({ id: run.id, ...reparseRecord(run, requests.get(run.request)!, store.result(run.id), readFileSync(store.run(run.id).stream, 'utf8'), config) }));
-    const problems = reparsed.flatMap(({ problem }) => problem ?? []);
-    if (problems.length > 0) {
-        throw new Error(`nothing reparsed: ${ problems.join('; ') }`);
-    }
-    for (const { id, record } of reparsed) {
-        store.saveResult(id, record);
-    }
-    log(`${ reparsed.length } run(s) reparsed`);
-}
-
-/** What changed between a run's saved checks and the new ones, an item the saved ones don't have being n/a there. */
-function changesBetween(saved: Check[], checks: Check[]): string[] {
-    const verdictIn = (list: Check[], item: string) => list.find(check => check.item === item)?.verdict ?? 'n/a';
-    return [ ...new Set([ ...checks, ...saved ].map(check => check.item)) ]
-        .filter(item => verdictIn(saved, item) !== verdictIn(checks, item))
-        .map(item => `${ item }: ${ verdictIn(saved, item) } → ${ verdictIn(checks, item) }`);
-}
-
-/**
- * Computes the checks of the given agents' runs again, from each run's saved diff and its working copy, in
- * `<work>/runs/<id>`, or, where that's gone, one rebuilt from the template at the commit the runs started from, the
- * request's fixture and the diff, and removed again. It runs no agent and no check, and keeps the rest of each
- * result.json. It gives scores.json a blank for each item the reviewer hasn't got yet, keeping their verdicts, and
- * writes the review packets again, with the checklist as it is. A diff that doesn't apply rescores nothing.
- */
-export function rescoreChecks(results: string, { work, template, agents = AGENTS }: { work: string, template: string, agents?: readonly Agent[] }): Array<{ id: string, changes: string[] }> {
-    const store = new Results(results);
-    const workDirectory = new Work(work);
-    const planned = store.plan(agents)
-        .filter(run => store.hasResult(run.id) && existsSync(store.run(run.id).diff));
-    const requests = requestsById();
-    const { commit } = templateOf(store);
-    const problems: string[] = [];
-    const rescored = planned.flatMap(run => {
-        const diff = readFileSync(store.run(run.id).diff, 'utf8');
-        const kept = workDirectory.run(run.id);
-        const isKept = existsSync(join(kept, '.git'));
-        const directory = isKept ? kept : workDirectory.rescoredChecks(run.id);
-        try {
-            if (! isKept) {
-                rebuildWorkingCopy(directory, { template, commit, fixture: requests.get(run.request)!.fixture }, diff);
-            }
-            const record = store.result(run.id);
-            const checks = checksOf(directory, diff);
-            return [ { run, record: { ...record, checks, checksRescored: new Date().toISOString() }, changes: changesBetween(record.checks, checks) } ];
-        }
-        catch (error) {
-            problems.push(`run ${ run.id }: ${ (error as Error).message }`);
-            return [];
-        }
-        finally {
-            if (! isKept) {
-                rmSync(directory, { recursive: true, force: true });
-            }
-        }
-    });
-    if (problems.length > 0) {
-        throw new Error(`nothing rescored: ${ problems.join('; ') }`);
-    }
-    for (const { run, record } of rescored) {
-        store.saveResult(run.id, record);
-    }
-
-    const scores = store.scores();
-    for (const { run } of rescored) {
-        scores[run.id] = { ...Object.fromEntries(CHECKLIST.map(item => [ item.id, '' ])), ...scores[run.id] };
-        writeReviewPacket(run, requests.get(run.request)!, store, harnessBlinding());
-    }
-    if (rescored.length > 0) {
-        store.saveScores(Object.fromEntries(Object.entries(scores).sort(([ one ], [ other ]) => one.localeCompare(other))));
-    }
-    return rescored.map(({ run, changes }) => ({ id: run.id, changes }));
-}
-
-/**
  * Writes fixtures.json, with every agent that has run in this --out, and its model and version as conditions.json
  * recorded them, whichever agents this invocation runs.
  */
@@ -559,17 +450,10 @@ export function writeFixtures(results: string, fixtures: object): void {
     store.saveFixtures({ ...fixtures, agents });
 }
 
-/** The template commit the runs started from, as conditions.json recorded it. */
-function templateOf(store: Results): { commit: string } {
-    const template = store.conditions()?.shared?.template;
-    if (template === undefined) {
-        throw new Error(`${ store.conditionsFile }: ${ store.conditions() ? 'shared.template is missing' : "doesn't exist" }`);
-    }
-    return template;
-}
-
 /**
- * Scores the network failures again, where their run directories are still in `work`. It reruns the harness's checks,
+ * Scores the network failures again, at the end of an evaluation, where their run directories are still in `work`.
+ * The evaluation's conditions check has already refused a resume with another port of the local API server, so the
+ * URLs in the runs' code still answer. It reruns the harness's checks,
  * so it refuses to rescore anything where they can't run sandboxed, as inside another sandbox, unless `checks` says
  * they run without, and leaves every result.json as it was: checks that can't start would turn each network failure
  * into a false failure.
@@ -582,16 +466,6 @@ export async function rescoreResults(
     const refusals = problems();
     if (refusals.length > 0) {
         throw new Error(`nothing rescored: ${ refusals.join('; ') }`);
-    }
-    // the runs' test scripts, and the URLs in their code, name the port they were made with; results from before the
-    // local API server have none, and call the public APIs, so rescoring them against the local server would score
-    // the public APIs' latency, not their code
-    const made = new Results(results).conditions()?.shared.apiServer;
-    if (made === undefined) {
-        throw new Error("nothing rescored: these results come from before the local API server, so their runs' code calls the public APIs, and can't be rescored against it");
-    }
-    if (made.port !== config.apiServer.port) {
-        throw new Error(`nothing rescored: the runs were made with the local API server on port ${ made.port }, but config.json sets ${ config.apiServer.port }, so the URLs in their code wouldn't answer: put the port back`);
     }
     const planned = new Results(results).plan(agents);
     const { rescored, remaining, missing } = await rescoreNetworkFailures(planned, requestsById(), results, work, config, { checks });
@@ -644,10 +518,9 @@ export function summariseResults(results: string, { agent }: { agent?: Agent } =
 }
 
 /**
- * Checks every request's reference solution, held back or not, in layout None's project, with a local API server of
- * its own: each passes tsc and npm test, and fails npm test with its expected value made wrong. Prints one line per
- * request, and fails, naming them, when any reference failed. It runs tsc and npm test as the evaluation's checks run,
- * under sandbox-exec, so it refuses to check anything where sandbox-exec can't start, unless it's given --unsandboxed.
+ * Checks the references of every case of the specs directory, as checkCaseReferences does. It runs tsc and npm test as
+ * the evaluation's checks run, under sandbox-exec, so it refuses to check anything where sandbox-exec can't start,
+ * unless it's given --unsandboxed.
  */
 export async function checkReferences(
     args: Arguments,
@@ -658,37 +531,7 @@ export async function checkReferences(
     if (refusals.length > 0) {
         throw new Error(`nothing checked: ${ refusals.join('; ') }`);
     }
-    if (args.specs !== undefined) {
-        await checkCaseReferences(args, args.specs, { checks: sandbox.checks, config });
-        return;
-    }
-    await ensurePortFree(config.apiServer.port);
-    checkTemplateCommit(args.template, config.template.commit);
-    const store = Results.ofReferences(args.out);
-    const results = store.directory;
-    mkdirSync(results, { recursive: true });
-
-    log(`packing the packages in ${ args.serenityJs }`);
-    const packed = packPackages(args.serenityJs, args.work);
-    log(`installing layout none into a copy of ${ args.template }`);
-    const project = prepareProject('none', { directory: args.template, commit: config.template.commit }, layoutTarballs('none', packed, args.work), args.work, store.savedLockfile('none'));
-
-    const { requests, heldBack } = loadRequests();
-    const checks: ReferenceCheck[] = [];
-    for (const request of [ ...requests, ...heldBack ]) {
-        const check = await withApiServer(store.referenceServerLog(request.id), config.apiServer.port, server =>
-            checkReference(request, {
-                project, work: args.work, results, urls: server.urls, testTimeoutMinutes: config.testTimeoutMinutes,
-                runCommand: (command, commandArgs, cwd, logFile, timeoutMinutes) => resultOf(command, commandArgs, cwd, logFile, timeoutMinutes, sandbox.checks),
-            }));
-        console.log(renderReferenceCheck(check));
-        checks.push(check);
-    }
-    const failed = checks.filter(check => ! check.ok).map(check => check.request);
-    if (failed.length > 0) {
-        throw new Error(`${ failed.length } of ${ checks.length } reference solutions failed their check: ${ failed.join(', ') }`);
-    }
-    log(`all ${ checks.length } reference solutions pass, and fail with their expected values made wrong`);
+    await checkCaseReferences(args, args.specs!, { checks: sandbox.checks, config });
 }
 
 /**
@@ -812,7 +655,7 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
         ...(args.rules ? { rules: args.rules } : {}),
         ...(specs ? { specs } : {}),
         requests: new Map([ ...requests, ...heldBack ].map(request => [ request.id, request ])),
-        rounds: new RecordedRounds({ items, defaultPort: config.apiServer.port }),
+        rounds: new RecordedRounds({ items }),
         references: { filesOf: request => withoutMarkers(referenceFilesOf(request)) },
         projects: new ProjectBuilder(commands, hashOf, filesystem),
         fixtures: new FixtureHistory(evalRoot, commands, filesystem),
@@ -864,73 +707,6 @@ export function validateSpecs(directory: string, logged: (message: string) => vo
     logged(`${ directory } is valid: ${ counted(specs.cases.size, 'case') }, ${ counted(specs.projects.size, 'project') } and ${ counted(specs.rules.size, 'rule') }, with the patterns' ${ counted(examples, 'example') } checked`);
 }
 
-/**
- * Two of conventions.ts's pattern items can't be written as single ast-grep rules, since they need data flow across
- * files, so the specs score them with the judge rather than with a pattern. The migration compares the other pattern
- * items against the specs' pattern rules, and checks these two are present as judge rules, not dropped.
- */
-const PATTERN_ITEMS_THE_JUDGE_SCORES = [ 'answerable-parameters', 'consistent-actor-names' ];
-
-/** The pattern items, with the two the specs score with the judge marked; it refuses a name the checklist doesn't have, so a renamed item can't quietly stop being checked. */
-function patternItemsOf(checklist: typeof CHECKLIST): Array<{ id: string, judge: boolean }> {
-    const unknown = PATTERN_ITEMS_THE_JUDGE_SCORES.filter(id => ! checklist.some(item => item.id === id));
-    if (unknown.length > 0) {
-        throw new Error(`${ unknown.join(', ') } isn't an item of the checklist, so the migration check can't say how the specs should score it`);
-    }
-    return checklist.filter(item => item.scoredBy === 'patterns').map(item => ({ id: item.id, judge: PATTERN_ITEMS_THE_JUDGE_SCORES.includes(item.id) }));
-}
-
-/**
- * The migration check: compares each case's starting project with its request's, each recorded run's pattern verdicts
- * from conventions.ts with the specs' pattern rules', and each run's skill reads with its stream's, parsed again. It
- * writes <out>/replay/replay.md and replay.json, and fails when anything it could compare differs.
- */
-export function replayRounds(args: Pick<Arguments, 'rounds' | 'specs' | 'template' | 'out' | 'work'>, { config = loadConfig(), logged = log }: { config?: Config, logged?: (message: string) => void } = {}): ReplayReport {
-    for (const round of args.rounds) {
-        if (! existsSync(join(round, 'mapping.json'))) {
-            throw new Error(`${ round } isn't a round's results: it has no mapping.json`);
-        }
-    }
-    const specs = validSpecs(args.specs!);
-    const filesystem = nodeFilesystem();
-    const commands = { run, runBuffer };
-    const replay = new Replay({
-        specs,
-        requests: requestsOf(),
-        startingProjects: new StartingProjects({ commands, template: args.template, commit: config.template.commit, fixtures: join(evalRoot, 'fixtures'), cases: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }), pointAtLocalApi, filesystem }),
-        fileHashes: fileHashesIn,
-        workingCopy: (directory, { commit, fixture }, diff) => {
-            try {
-                rebuildWorkingCopy(directory, { template: args.template, commit, fixture }, diff);
-            }
-            catch (error) {
-                // the run's own history, which leaves it incomparable; anything else stops the check
-                if (error instanceof DiffDidNotApply) {
-                    return { diffDidNotApply: error.message };
-                }
-                throw error;
-            }
-            return { copy: { files: changedFilesOf(directory, diff), project: projectFilesOf(directory) } };
-        },
-        conventions: checkConventions,
-        patternItems: patternItemsOf(CHECKLIST),
-        skillReadsOf: (agent, stream, timedOut) => adapterOf(agent).parseStream(stream, { timedOut, skills: harnessSkillDirectories() }).skillReads.map(read => read.file),
-        today: { directories: { JOBS_DIR: JOBS_DIRECTORY, RESULTS_DIR: RESULTS_DIRECTORY }, ignored: PROJECT_EXCLUSIONS },
-        port: config.apiServer.port,
-        work: args.work,
-        filesystem,
-        log: logged,
-    });
-    const report = replay.run(args.rounds);
-    const files = new ReplayFiles(args.out, filesystem);
-    files.save(report);
-    if (! report.passes()) {
-        throw new Error(`the migration check ${ report.summary() }: see ${ files.markdown }`);
-    }
-    logged(`the migration check ${ report.summary() }: ${ files.markdown }`);
-    return report;
-}
-
 /** The specs directory, read; it throws with every problem, each with its file, when there's any. */
 function validSpecs(directory: string): Specs {
     const specs = Specs.read(directory, gitDirectoryDiff(run));
@@ -955,9 +731,6 @@ if (import.meta.main) {
         if (args.validateOnly) {
             validateSpecs(args.specs!);
         }
-        else if (args.replayOnly) {
-            replayRounds(args);
-        }
         else if (args.calibrateOnly) {
             await calibrateJudge(args);
         }
@@ -969,24 +742,6 @@ if (import.meta.main) {
             await checkReferences(args);
         }
         else if (args.summariseOnly) {
-            summariseResults(store.directory, { agent: args.agent });
-        }
-        else if (args.reparseOnly) {
-            reparseResults(store.directory, { agents: args.agent ? [ args.agent ] : AGENTS });
-            summariseResults(store.directory, { agent: args.agent });
-        }
-        else if (args.rescoreChecksOnly) {
-            const results = store.directory;
-            const rescored = rescoreChecks(results, { work: args.work, template: args.template, agents: args.agent ? [ args.agent ] : AGENTS });
-            for (const { id, changes } of rescored) {
-                log(`run ${ id }: ${ changes.length > 0 ? changes.join(', ') : 'no change' }`);
-            }
-            log(`${ rescored.length } run(s)' checks computed again, ${ rescored.filter(({ changes }) => changes.length > 0).length } of them changed`);
-            summariseResults(results, { agent: args.agent });
-        }
-        else if (args.rescoreOnly) {
-            const sandbox = checksSandbox(process.platform, { unsandboxed: args.unsandboxed });
-            await rescoreResults(store.directory, args.work, { sandboxProblems: () => sandbox.problems, checks: sandbox.checks, agents: args.agent ? [ args.agent ] : AGENTS });
             summariseResults(store.directory, { agent: args.agent });
         }
         else {

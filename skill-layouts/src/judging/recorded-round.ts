@@ -94,12 +94,10 @@ export class RecordedRound {
 export class RecordedRounds {
 
     private readonly items: readonly string[];
-    private readonly defaultPort: number;
 
-    /** For the checklist's `items`, in its order; a round without its port recorded had the local API server on `defaultPort` */
-    constructor({ items, defaultPort }: { items: readonly string[], defaultPort: number }) {
+    /** For the checklist's `items`, in its order */
+    constructor({ items }: { items: readonly string[] }) {
         this.items = items;
-        this.defaultPort = defaultPort;
     }
 
     /**
@@ -129,6 +127,9 @@ export class RecordedRounds {
         if (! conditions?.shared?.template?.commit) {
             throw new Error(`${ name }'s conditions.json doesn't record the template's commit, which the runs started from`);
         }
-        return RecordedRound.of({ name, reviewedRuns, templateCommit: conditions.shared.template.commit, port: conditions.shared.apiServer?.port ?? this.defaultPort });
+        if (conditions.shared.apiServer === undefined) {
+            throw new Error(`${ name }'s conditions.json doesn't record the local API server's port, which the URLs the runs were given name`);
+        }
+        return RecordedRound.of({ name, reviewedRuns, templateCommit: conditions.shared.template.commit, port: conditions.shared.apiServer.port });
     }
 }

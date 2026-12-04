@@ -200,7 +200,6 @@ const RECORD = fields(
         serverRequests: aCount,
         models: names,
         modelAnswered: aBoolean,
-        model: aString,
     },
 );
 

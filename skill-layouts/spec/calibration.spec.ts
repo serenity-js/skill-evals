@@ -224,7 +224,7 @@ describe('calibrating the judge', () => {
         });
         afterEach(() => rmSync(dirname(dirname(round)), { recursive: true, force: true }));
 
-        const at = (directory: string) => new RecordedRounds({ items: ITEMS, defaultPort: 4170 }).read(directory);
+        const at = (directory: string) => new RecordedRounds({ items: ITEMS }).read(directory);
 
         it("names a round after its directory, or the round's, for a mode's results", () => {
             expect(RecordedRound.nameOf('/rounds/skill-layouts-focus/pilot')).toBe('skill-layouts-focus');
@@ -257,11 +257,14 @@ describe('calibrating the judge', () => {
             expect(read.reviewedRuns[0]).toMatchObject({ diff: 'the diff\n', reply: 'the reply\n' });
         });
 
-        it("reads the template's commit and the local API server's port the round recorded, or the default port without one", () => {
+        it("reads the template's commit and the local API server's port the round recorded", () => {
             expect(at(round)).toMatchObject({ name: 'focus', templateCommit: 'abc', port: 4171 });
+        });
 
+        it("refuses a round whose conditions.json doesn't record the local API server's port", () => {
             write(join(round, 'conditions.json'), JSON.stringify({ shared: { template: { commit: 'abc' } }, agents: {} }));
-            expect(at(round).port).toBe(4170);
+
+            expect(() => at(round)).toThrow("focus's conditions.json doesn't record the local API server's port, which the URLs the runs were given name");
         });
 
         it("refuses a verdict that isn't one, naming the item, the run and the round", () => {
@@ -369,11 +372,11 @@ describe('calibrating the judge', () => {
         it("gives the judge the request with the round's URLs, the rules it exercises first, and the reference without its expected value's marker", () => {
             const directory = join(root, 'round', 'pilot');
             write(join(directory, 'mapping.json'), JSON.stringify([ { id: 'aaaaaaaa', agent: 'kiro', layout: 'b', request: '4-new-http-api', repeat: 1 } ]));
-            write(join(directory, 'conditions.json'), JSON.stringify({ shared: { template: { commit } }, agents: {} }));
+            write(join(directory, 'conditions.json'), JSON.stringify({ shared: { template: { commit }, apiServer: { port: 4170 } }, agents: {} }));
             write(join(directory, 'review', 'scores.json'), JSON.stringify({ aaaaaaaa: { structure: 'pass' } }));
             write(join(directory, 'runs', 'aaaaaaaa', 'diff.patch'), diff);
             write(join(directory, 'runs', 'aaaaaaaa', 'reply.md'), 'I added the scenario.\n');
-            const [ reviewed ] = new RecordedRounds({ items: ITEMS, defaultPort: 4170 }).read(directory).reviewedRuns;
+            const [ reviewed ] = new RecordedRounds({ items: ITEMS }).read(directory).reviewedRuns;
             const { rules } = ReviewGuide.parse(GUIDE, CHECKLIST);
             const exercised = CHECKLIST.filter(item => item.requests.includes('4-new-http-api')).map(item => item.id);
 

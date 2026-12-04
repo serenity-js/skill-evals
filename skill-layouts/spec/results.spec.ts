@@ -146,6 +146,5 @@ describe('Work', () => {
         expect(work.layout('b')).toEqual({ project: '/work/layouts/b/project', examples: '/work/layouts/b/examples', templateArchive: '/work/layouts/b/template.tar' });
         expect(work.tarballs('packed')).toBe('/work/tarballs/packed');
         expect(work.reference('9-new-interface')).toBe('/work/references/9-new-interface');
-        expect(work.rescoredChecks('3f9c2a1e')).toBe('/work/rescore-checks/3f9c2a1e');
     });
 });

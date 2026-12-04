@@ -42,9 +42,4 @@ export class Work {
     reference(request: string): string {
         return join(this.directory, 'references', request);
     }
-
-    /** Where --rescore-checks rebuilds a run's working copy that's gone */
-    rescoredChecks(id: string): string {
-        return join(this.directory, 'rescore-checks', id);
-    }
 }

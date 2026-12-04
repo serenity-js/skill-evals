@@ -10,11 +10,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
-import { calibrationOf, checkReferences, parseArguments, replayRounds, validateSpecs } from '../src/cli.ts';
+import { calibrationOf, checkReferences, parseArguments, validateSpecs } from '../src/cli.ts';
 import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import type { Spawn } from '../src/judging/judge.ts';
 import { CalibrationProtocol } from '../src/judging/protocol.ts';
-import { fileHashesIn } from '../src/replay.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
 
@@ -86,16 +85,6 @@ describe('a .git in a specs directory', () => {
         expect(existsSync(join(root, 'out'))).toBe(false);
     });
 
-    it('is refused by --replay, which runs nothing it names', () => {
-        mkdirSync(join(root, 'round'));
-        writeFileSync(join(root, 'round', 'mapping.json'), '[]');
-        const args = { rounds: [ join(root, 'round') ], specs, template: join(root, 'template'), out: join(root, 'out'), work: join(root, 'work') };
-
-        expect(() => replayRounds(args)).toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
-        expect(existsSync(marker)).toBe(false);
-        expect(existsSync(join(root, 'out'))).toBe(false);
-    });
-
     it('is refused by --calibrate --specs, which runs nothing it names', () => {
         const spawn: Spawn = async () => ({ exitCode: 0, durationMs: 0, timedOut: false });
 
@@ -146,7 +135,6 @@ describe('a .git in a specs directory', () => {
 
     it("is refused by the walks over a specs directory's files, rather than read as one of them", () => {
         expect(() => filesIn(join(specs, EXAMPLE))).toThrow(`${ join(specs, EXAMPLE, '.git') } is a .git`);
-        expect(() => fileHashesIn(join(specs, EXAMPLE))).toThrow(`${ join(specs, EXAMPLE, '.git') } is a .git`);
     });
 });
 

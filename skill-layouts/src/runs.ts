@@ -4,11 +4,11 @@ import { join } from 'node:path';
 
 import { adapterOf, type AgentHomes, credentialProblems, otherProblems, prepareAgentHomes } from './agents/index.ts';
 import { type ApiServer, type ApiServerUrls, localServerDown, serverRequestsOf, withApiServer } from './api-server.ts';
-import { complete, type Finished, run, runBuffer, spawnWithTimeout } from './child-processes.ts';
+import { complete, type Finished, run, spawnWithTimeout } from './child-processes.ts';
 import { type ChangedFile, type Check, checkConventions, type ProjectFiles, type SourceFile } from './conventions.ts';
 import { harnessSkillDirectories } from './harness-skills.ts';
 import { evalRoot, type Layout, LAYOUTS } from './layouts.ts';
-import { type LoadingScore, scoreLoading, scoreReads } from './loading.ts';
+import { type LoadingScore, scoreLoading } from './loading.ts';
 import { agentFailureOf, type CommandResult, type Outcome, outcomeOf, probesFor, rescore, testWithRetries, unreachable } from './outcome.ts';
 import { addedLinesOf, withLocalApi } from './project.ts';
 import { readConfig } from './records.ts';
@@ -135,8 +135,6 @@ export interface RunRecord {
     models: string[];
     /** Whether a model answered at all: for Copilot, the stream has an assistant.usage or assistant.message event. Results scored before this was recorded have none */
     modelAnswered?: boolean;
-    /** The model of a result scored before runs recorded every model */
-    model?: string;
     /** The stream didn't say which model the run used, so it couldn't be checked against the pin */
     modelUnreported: boolean;
     /** Why the agent didn't do the run's work, when the outcome is an agent failure */
@@ -144,7 +142,7 @@ export interface RunRecord {
     agentVersion: string;
     /** When a network failure was scored again, after the evaluation's runs, and how that went */
     rescored?: { at: string, outcome: Outcome };
-    /** When --rescore-checks computed the checks again, from the run's saved diff */
+    /** When an earlier harness's --rescore-checks computed the checks again, from the run's saved diff */
     checksRescored?: string;
 }
 
@@ -269,9 +267,9 @@ export function modelProblem(pinned: string, reported: string[]): { stop: string
     return { stop: `the run used ${ others.join(', ') }, but config.json pins ${ pinned }`, unreported: false };
 }
 
-/** The models a run's record names, whether it recorded every model, or only the one of a result scored before. */
-export function modelsOf(record: { models?: string[], model?: string }): string[] {
-    return record.models ?? (record.model ? [ record.model ] : []);
+/** The models a run's record names. */
+export function modelsOf(record: { models?: string[] }): string[] {
+    return record.models ?? [];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -347,49 +345,6 @@ export function startRun(run: PlannedRun, request: Request, project: string, wor
     git(directory, [ 'add', '--all' ]);
     git(directory, [ 'commit', '--quiet', '--message', 'before the run' ]);
     return directory;
-}
-
-/**
- * A run's saved diff that doesn't apply to the project it's rebuilt over, which is the run's own history rather than a
- * failure of the harness: --rescore-checks reports it, and the migration check counts the run as incomparable. Every
- * other failure of a rebuild, such as a template commit that isn't in the clone, is the harness's to stop for.
- */
-export class DiffDidNotApply extends Error {}
-
-/**
- * Rebuilds a run's working copy where it's gone: the template at the commit the run started from, with the request's
- * fixture, committed, as startRun commits them, and the TypeScript files of the run's saved diff applied. The patterns
- * only read TypeScript files, and the harness's own changes, such as the test script's URL, are in package.json.
- */
-export function rebuildWorkingCopy(directory: string, { template, commit, fixture }: { template: string, commit: string, fixture: string | undefined }, diff: string): void {
-    rmSync(directory, { recursive: true, force: true });
-    mkdirSync(directory, { recursive: true });
-    runBuffer('tar', [ '-x', '-C', directory ], { input: runBuffer('git', [ 'archive', commit ], { cwd: template, maxBuffer: 256 * 1024 * 1024 }) });
-    if (fixture) {
-        cpSync(join(evalRoot, 'fixtures', fixture), directory, { recursive: true });
-    }
-    git(directory, [ 'init', '--quiet' ]);
-    git(directory, [ 'add', '--all' ]);
-    git(directory, [ 'commit', '--quiet', '--message', 'before the run' ]);
-    // a run that changed nothing saved an empty diff, which git apply refuses, and which leaves the project as it was
-    if (diff.trim() === '') {
-        return;
-    }
-    const patch = join(directory, '.git', 'run.patch');
-    writeFileSync(patch, diff);
-    try {
-        runBuffer('git', [ 'apply', '--include=*.ts', patch ], { cwd: directory, stdio: 'pipe' });
-    }
-    catch (error) {
-        // only git's own refusal of the patch, which it reports by exiting non-zero; a process stopped by a signal, or
-        // output that overran the buffer, says nothing about the diff, so it's the harness's to stop for
-        const { status, signal } = error as { status?: number | null, signal?: string | null };
-        if (signal || typeof status !== 'number') {
-            throw error;
-        }
-        const reason = String((error as { stderr?: Buffer }).stderr ?? '').trim().split('\n')[0];
-        throw new DiffDidNotApply(`its diff doesn't apply to the template at ${ commit }${ fixture ? ` with the ${ fixture } fixture` : '' }: ${ reason }`);
-    }
 }
 
 export interface Spawned extends Finished {
@@ -598,42 +553,6 @@ export async function scoreRun(run: PlannedRun, request: Request, directory: str
     };
     writeJson(files.result, record);
     return record;
-}
-
-/**
- * A run's record with what comes from its stream parsed again: the skill reads and the loading, the model, tokens,
- * credits and cost. The outcome, the checks and the logs stay as the run made them. `problem` is set when the stream
- * reports a model other than the pin, which would have stopped the run.
- */
-export function reparseRecord(run: PlannedRun, request: Request, record: RunRecord, stream: string, config: Config): { record: RunRecord, problem: string | undefined } {
-    const trace = adapterOf(run.agent).parseStream(stream, { timedOut: record.timedOut, skills: harnessSkillDirectories() });
-    const model = modelProblem(config.models[run.agent], trace.models);
-    const { model: _legacy, ...current } = record;
-    return {
-        problem: model.stop && `run ${ run.id }: ${ model.stop }`,
-        record: {
-            ...current,
-            // the files the run recorded it needed, so that a recorded round keeps its needs: only new runs use the
-            // request's needs as they are now. A result that recorded none is scored against those
-            loading: record.loading?.needed
-                ? scoreReads(record.loading.needed, trace.skillReads)
-                : scoreLoading(run.layout, request.needs, trace.skillReads),
-            skillReads: trace.skillReads,
-            tokens: trace.tokens,
-            tokensReported: trace.tokensReported,
-            credits: trace.credits,
-            costUsd: trace.costUsd,
-            models: trace.models,
-            modelAnswered: trace.modelAnswered,
-            modelUnreported: model.unreported,
-            agentVersion: trace.agentVersion || record.agentVersion,
-            completedToolCalls: trace.completedToolCalls,
-            shellCommands: trace.shellCommands,
-            premiumRequests: trace.premiumRequests,
-            totalNanoAiu: trace.totalNanoAiu,
-            autoMode: trace.autoMode,
-        },
-    };
 }
 
 /** The run's review packet, from its diff, which it has to have, and its reply, where it has one, blinded. */

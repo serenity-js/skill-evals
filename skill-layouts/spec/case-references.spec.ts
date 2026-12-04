@@ -366,10 +366,6 @@ describe('--check-references --specs', () => {
             .toMatchObject({ checkReferencesOnly: true, specs: '/work/specs', serenityJs: '/clone', out: '/out' });
     });
 
-    it('still checks the requests without --specs', () => {
-        expect(parseArguments([ '--check-references', '--serenity-js', '/clone', '--out', '/out' ], '/work')).toMatchObject({ checkReferencesOnly: true, specs: undefined });
-    });
-
     it('still needs the serenity-js clone, to pack the packages the projects install', () => {
         expect(() => parseArguments([ '--check-references', '--specs', 'specs', '--out', '/out' ], '/work')).toThrow(/--serenity-js <clone> is required/);
     });
