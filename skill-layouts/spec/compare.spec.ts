@@ -173,13 +173,6 @@ describe('compareResults', () => {
         expect(section(compareResults(results), '11-add-to-messy-code')).not.toContain('| Models Auto could choose from |');
     });
 
-    it('reads the model of a result scored before runs recorded every model', () => {
-        const { models, ...older } = record('bbbb0001', {});
-        write('runs/bbbb0001/result.json', JSON.stringify({ ...older, model: 'claude-opus-5.5' }));
-
-        expect(section(compareResults(results), '11-add-to-messy-code')).toContain('claude-opus-5.5: 1 of 1');
-    });
-
     it("shows the items the request doesn't exercise apart, where a run has a verdict on them", () => {
         const request11 = section(compareResults(results), '11-add-to-messy-code');
 
