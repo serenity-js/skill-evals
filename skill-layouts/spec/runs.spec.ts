@@ -181,6 +181,7 @@ describe('parseArguments', () => {
         [ 'with a mode', [ '--calibrate', '--rounds', 'focus/pilot', '--pilot' ] ],
         [ 'with an agent', [ '--calibrate', '--rounds', 'focus/pilot', '--agent', 'kiro' ] ],
         [ 'with another action', [ '--calibrate', '--rounds', 'focus/pilot', '--summarise' ] ],
+        [ 'with --dry-run and another action', [ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', '--summarise' ] ],
     ])('refuses --calibrate %s', (_, argv) => {
         expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(/usage|--calibrate and --rounds/);
     });

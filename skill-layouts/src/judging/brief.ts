@@ -127,8 +127,8 @@ export class JudgeBrief {
 
     /**
      * What `prompt` and this brief give the judge, hashed, without the judge itself: the fingerprint, less the judge's
-     * identity, so that two briefs are the same exactly when their hashes are, whichever version of the judge's agent
-     * is installed
+     * identity, whichever version of the judge's agent is installed. Two briefs hash the same when they have the same
+     * prompt, rules and files, and projects whose hashes are the same: hashOf's, of their files' paths and contents
      */
     hash(prompt: JudgePrompt): string {
         return this.hashed(createHash('sha256'), prompt).digest('hex');

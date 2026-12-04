@@ -14,7 +14,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { adapterOf, prepareAgentHomes, versionOf } from './agents/index.ts';
+import { adapterOf, agentHomesIn, prepareAgentHomes, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
 import { CaseProjects, type CaseReferenceCheck, CaseReferenceChecks } from './case-references.ts';
 import { run, runBuffer, spawnWithTimeout } from './child-processes.ts';
@@ -784,7 +784,7 @@ function calibrationSpecsOf(directory: string, rules: readonly string[] | undefi
  * The calibration of the judge `setup` configures, over the checklist, the review guide and the requests as they are;
  * with `args.specs`, over that specs directory's rules, and their examples, instead of the checklist's.
  */
-export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' | 'rules'> & Partial<Pick<Arguments, 'specs'>>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
+export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' | 'rules'> & Partial<Pick<Arguments, 'specs' | 'dryRun'>>, { config, env, spawn, version, protocol, filesystem, log: logged }: CalibrationSetup): Calibration {
     const commands = { run, runBuffer };
     const { requests, heldBack } = loadRequests();
     const adapter = adapterOf(config.judge.agent);
@@ -794,7 +794,8 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
         judge: new Judge({
             adapter,
             model: config.judge.model,
-            homes: prepareAgentHomes(join(args.work, 'homes', 'judge'), new Work(args.work).npmCache),
+            // a dry run starts no judge, so it leaves the homes of a calibration that may be running as they are
+            homes: (args.dryRun ? agentHomesIn : prepareAgentHomes)(join(args.work, 'homes', 'judge'), new Work(args.work).npmCache),
             spawn,
             env,
             timeoutMs: config.runTimeoutMinutes * 60_000,
@@ -816,7 +817,8 @@ export function calibrationOf(args: Pick<Arguments, 'template' | 'out' | 'work' 
         projects: new ProjectBuilder(commands, hashOf, filesystem),
         fixtures: new FixtureHistory(evalRoot, commands, filesystem),
         template: args.template,
-        work: args.work,
+        // a dry run rebuilds the projects where a calibration that may be running doesn't, since it removes them again
+        work: args.dryRun ? join(args.work, 'dry-run') : args.work,
         filesystem,
         workspace: new JudgeWorkspace({ root: join(args.work, 'judge'), filesystem, randomName: () => randomBytes(4).toString('hex') }),
         log: logged,

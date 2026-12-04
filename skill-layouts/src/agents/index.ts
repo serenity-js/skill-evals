@@ -43,15 +43,23 @@ export type AgentHomes = { HOME: string, npm_config_cache: string } & Record<str
  */
 export function prepareAgentHomes(directory: string, npmCache: string): AgentHomes {
     rmSync(directory, { recursive: true, force: true });
-    const homes: AgentHomes = { HOME: join(directory, 'home'), npm_config_cache: npmCache };
+    const homes = agentHomesIn(directory, npmCache);
     mkdirSync(homes.HOME, { recursive: true });
     mkdirSync(homes.npm_config_cache, { recursive: true });
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
-        const home = join(directory, adapter.id);
-        mkdirSync(home, { recursive: true });
-        adapter.prepareHome(home);
-        Object.assign(homes, { [adapter.homeVariable]: home }, adapter.environment);
+        mkdirSync(homes[adapter.homeVariable], { recursive: true });
+        adapter.prepareHome(homes[adapter.homeVariable]);
+    }
+    return homes;
+}
+
+/** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
+export function agentHomesIn(directory: string, npmCache: string): AgentHomes {
+    const homes: AgentHomes = { HOME: join(directory, 'home'), npm_config_cache: npmCache };
+    for (const agent of AGENTS) {
+        const adapter = adapterOf(agent);
+        Object.assign(homes, { [adapter.homeVariable]: join(directory, adapter.id) }, adapter.environment);
     }
     return homes;
 }

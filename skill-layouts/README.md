@@ -414,11 +414,14 @@ ignores case, as macOS's does by default, would keep in one directory.
 
 `--calibrate --dry-run` reads the rounds, rebuilds the projects and builds every brief, as a calibration does, then
 writes what the judge would be given in `<out>/calibration/inputs.json`, and starts no judge. It needs no
-`KIRO_API_KEY`, and spends no credits. It writes no session and no report. For every session it would run, by its
-round, run and repeat, or under `examples` for a rule's example, it records:
+`KIRO_API_KEY`, and spends no credits. It writes no session and no report. It asks the judge's agent for its version,
+with `kiro-cli --version`, since the fingerprints include it. It rebuilds the projects in `<work>/dry-run/`, and
+leaves the judge's homes alone, so it can run beside a calibration with the same `--work`. For every session it would
+run, by its round, run and repeat, or under `examples` for a rule's example, it records:
 
 - `brief`: the hash of what the judge is given: the prompt, the rules in order, every file and the projects' hashes.
-  That's the fingerprint without the judge, so a newer `kiro-cli` doesn't change it
+  That's the fingerprint without the judge, so a newer `kiro-cli` doesn't change it. A project's hash is of its
+  files' paths and contents, so it doesn't see a symbolic link, or a file's mode
 - `fingerprint`: what the session is kept and reused by, with the judge's identity, which `judge` records once
 - `rules`, `bytes`, the size of the brief's files, and `project`, the hashes of the projects before and after, or
   `null` with `withoutProject`, why the run is judged from its diff alone

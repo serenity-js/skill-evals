@@ -75,6 +75,18 @@ export interface CalibrationSpecs {
     projects: ExampleProjects;
 }
 
+/** An example of a rule, as its sessions are judged: under its key, in scratch, by the judge given the prompt for examples */
+interface ExampleBrief {
+    rule: string;
+    example: RuleExample['example'];
+    key: Omit<SessionKey, 'repeat'>;
+    /** Where its projects are built, and removed once its sessions are done */
+    scratch: string;
+    judge: Judge;
+    /** Builds its projects in scratch, and gives the judge's brief */
+    build: () => JudgeBrief;
+}
+
 /** What a Calibration works with. */
 export interface CalibrationDependencies {
     judge: Judge;
@@ -165,11 +177,12 @@ export class Calibration {
         const comparisons: ComparisonInput[] = [];
         for (const directory of roundDirectories) {
             const round = this.dependencies.rounds.read(directory);
+            // a run the reviewer scored on none of the rules judged has nothing to compare, so it isn't judged
             const reviewed = round.reviewedRuns.filter(run => this.judged.some(rule => run.verdicts.has(rule)));
             log(`${ round.name }: ${ reviewed.length } reviewed runs`);
             for (const run of reviewed) {
                 const withoutProject: RunWithoutProject[] = [];
-                const { brief, judge, scratch, project } = this.briefOfRun(round, run, withoutProject);
+                const { brief, judge, scratch, hasProject } = this.briefOfRun(round, run, withoutProject);
                 try {
                     for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
                         sessions.push(SessionInput.of({ round: round.name, run: run.id, repeat }, brief, { judge: identity, prompt: judge.prompt, withoutProject: withoutProject[0]?.reason }));
@@ -179,14 +192,15 @@ export class Calibration {
                     this.dependencies.filesystem.remove(scratch);
                 }
                 comparisons.push(...this.reviewedVerdicts(run).map(({ item, reviewer, heldOut }) => ({
-                    round: round.name, run: run.id, rule: item, reviewer: reviewer.name, heldOut, withoutProject: ! project,
+                    round: round.name, run: run.id, rule: item, reviewer: reviewer.name, heldOut, withoutProject: ! hasProject,
                 })));
             }
         }
-        for (const { key, brief, judge, scratch } of this.exampleBriefs()) {
+        for (const { key, build, judge, scratch } of this.exampleBriefs()) {
+            const brief = build();
             try {
                 for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
-                    sessions.push(SessionInput.of({ ...key, repeat }, brief(), { judge: identity, prompt: judge.prompt }));
+                    sessions.push(SessionInput.of({ ...key, repeat }, brief, { judge: identity, prompt: judge.prompt }));
                 }
             }
             finally {
@@ -241,12 +255,12 @@ export class Calibration {
         }
         const { protocol, filesystem } = this.dependencies;
         const judged: JudgedExample[] = [];
-        for (const { rule, example, key, scratch, judge, brief } of this.exampleBriefs()) {
+        for (const { rule, example, key, scratch, judge, build } of this.exampleBriefs()) {
+            const brief = build();
             const ofExample: JudgeSession[] = [];
             try {
-                const built = brief();
                 for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
-                    ofExample.push(await this.session({ ...key, repeat }, judge, built));
+                    ofExample.push(await this.session({ ...key, repeat }, judge, brief));
                 }
             }
             finally {
@@ -259,12 +273,8 @@ export class Calibration {
         return judged;
     }
 
-    /**
-     * Each example of the rules judged, with the key its sessions are kept under, where its projects are built, the
-     * judge given the prompt for examples, and its brief, built when it's asked for, in `scratch`; none without a
-     * specs directory
-     */
-    private exampleBriefs(): Array<{ rule: string, example: RuleExample['example'], key: Omit<SessionKey, 'repeat'>, scratch: string, judge: Judge, brief: () => JudgeBrief }> {
+    /** Each example of the rules judged, as its sessions are judged; none without a specs directory */
+    private exampleBriefs(): ExampleBrief[] {
         const { specs, judge, work, blinding, log } = this.dependencies;
         if (! specs) {
             return [];
@@ -283,7 +293,7 @@ export class Calibration {
                 key: { round: Calibration.examplesRound, run },
                 scratch,
                 judge: judgeOfExamples,
-                brief: () => specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding),
+                build: () => specs.projects.build(scratch, example).brief(rules.find(each => each.id === rule)!, blinding),
             };
         });
     }
@@ -291,7 +301,7 @@ export class Calibration {
     /** A reviewed run's sessions, and the reviewer's verdicts on the rules judged against them */
     private async judgeRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): Promise<{ sessions: JudgeSession[], comparisons: Comparison[] }> {
         const { protocol } = this.dependencies;
-        const { brief, judge, scratch, project } = this.briefOfRun(round, run, withoutProject);
+        const { brief, judge, scratch, hasProject } = this.briefOfRun(round, run, withoutProject);
         const sessions: JudgeSession[] = [];
         for (let repeat = 1; repeat <= protocol.sessionsPerRun; repeat++) {
             sessions.push(await this.session({ round: round.name, run: run.id, repeat }, judge, brief));
@@ -305,7 +315,7 @@ export class Calibration {
                 item,
                 reviewer,
                 heldOut,
-                withoutProject: ! project,
+                withoutProject: ! hasProject,
                 ballot: Ballot.of(sessions.map(session => session.verdictOn(item))),
             })),
         };
@@ -315,7 +325,7 @@ export class Calibration {
      * What a reviewed run's sessions are given: its brief, with its project rebuilt in `scratch` when it can be, and
      * the judge, given the prompt for a diff alone when it can't, which `withoutProject` then lists
      */
-    private briefOfRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): { brief: JudgeBrief, judge: Judge, scratch: string, project: boolean } {
+    private briefOfRun(round: RecordedRound, run: ReviewedRun, withoutProject: RunWithoutProject[]): { brief: JudgeBrief, judge: Judge, scratch: string, hasProject: boolean } {
         const { requests, references, checklist, judge, work, blinding } = this.dependencies;
         const request = requests.get(run.run.request);
         if (! request) {
@@ -324,10 +334,10 @@ export class Calibration {
         const scratch = join(work, 'calibration', round.name, run.id);
         const project = this.startingProject(round, run, request, scratch, withoutProject);
         const brief = run.brief({ rules: this.judgeRules, request, port: round.port, project, exercises: checklist.exercises, reference: references.filesOf(request.id), blinding });
-        return { brief, judge: project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone()), scratch, project: project !== undefined };
+        return { brief, judge: project ? judge : judge.withPrompt(JudgePrompt.forDiffAlone()), scratch, hasProject: project !== undefined };
     }
 
-    /** The reviewer's verdicts on the rules judged, in the run's order, each held out unless the guide cites the run under it */
+    /** The reviewer's verdicts on the rules judged, in the order of the rounds' items, each held out unless the guide cites the run under it */
     private reviewedVerdicts(run: ReviewedRun): Array<{ item: string, reviewer: Verdict, heldOut: boolean }> {
         const { guide } = this.dependencies;
         return [ ...run.verdicts ].filter(([ item ]) => this.judged.includes(item)).map(([ item, reviewer ]) => ({ item, reviewer, heldOut: ! guide.cites(run.id, item) }));

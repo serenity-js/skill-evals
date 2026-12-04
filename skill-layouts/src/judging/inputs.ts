@@ -36,7 +36,7 @@ export class SessionInput {
         this.withoutProject = withoutProject;
     }
 
-    toJSON(): object {
+    toJSON(): SessionKey & { brief: string, fingerprint: string, rules: readonly string[], bytes: number, project: { before: string, after: string } | null, withoutProject: string | null } {
         return {
             ...this.key,
             brief: this.brief,
@@ -77,7 +77,7 @@ export class CalibrationInputs {
         this.comparisons = comparisons;
     }
 
-    toJSON(): object {
+    toJSON(): { judge: JudgeIdentity, sessions: readonly SessionInput[], comparisons: readonly ComparisonInput[] } {
         return { judge: this.judge, sessions: this.sessions, comparisons: this.comparisons };
     }
 }
