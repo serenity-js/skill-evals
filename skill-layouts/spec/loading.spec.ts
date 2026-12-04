@@ -68,7 +68,7 @@ describe('scoreLoading', () => {
         expect(scoreLoading('c', [ 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-writing-tasks/SKILL.md' ]);
     });
 
-    it('scores reads against the files a run recorded it needed, as a reparse does', () => {
+    it('scores reads against the files it is given as needed', () => {
         expect(scoreReads([ 'serenity-js-screenplay/questions.md' ], [ read('serenity-js-screenplay/questions.md') ])).toEqual({
             needed: [ 'serenity-js-screenplay/questions.md' ],
             read: [ 'serenity-js-screenplay/questions.md' ],

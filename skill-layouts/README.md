@@ -229,7 +229,8 @@ every file the loading score needs is in them. They go with the layouts evaluati
 request, held back or not, has a reference solution, and a request's needs are the skills its reference solution needs,
 so a reference that doesn't work makes the loading score wrong too. It checks them as a
 [specs directory](#specs-directories)'s cases have them, in `cases/<case>/expected/`. The requests' own, in
-`fixtures/reference-solutions/`, which the pilot and the calibration still use, were the same files when the cases were
+`fixtures/reference-solutions/`, which the calibration still reads, and which the requests' needs in
+`requests.json` were written from, were the same files when the cases were
 written from them, and are kept in step by hand: nothing here checks that they still are, and `--check-references` no
 longer checks them on their own. For
 each case, it starts the local API server, and runs `tsc` and `npm test` in the case's project, with its reference

@@ -20,7 +20,7 @@ export function scoreLoading(layout: Layout, needs: BuildingBlock[], reads: Skil
     return scoreReads(needs.map(block => FILES_FOR[layout][block]), reads);
 }
 
-/** How a run loaded skills, against the files it needed, as its result recorded them or as its request's needs give them. */
+/** How a run loaded skills, against the files it needed, as its request's needs give them. */
 export function scoreReads(neededFiles: readonly string[], reads: SkillRead[]): LoadingScore {
     const needed = [ ...new Set(neededFiles) ].sort();
     const read = [ ...new Set(reads.map(skillRead => skillRead.file)) ].sort();
