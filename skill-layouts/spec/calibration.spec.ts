@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -74,6 +74,15 @@ const SPECS = join(import.meta.dirname, 'fixtures', 'specs');
 const commands = { run, runBuffer };
 const { requests } = loadRequests();
 const requestOf = (id: string) => requests.find(request => request.id === id)!;
+
+/** The sessions a calibration saved in `<out>/calibration/sessions/`, each as <round>/<run>/<repeat>, sorted */
+const savedSessionsIn = (out: string) => {
+    const directory = join(out, 'calibration', 'sessions');
+    return (readdirSync(directory, { recursive: true }) as string[])
+        .filter(entry => basename(entry) === 'session.json')
+        .map(entry => relative(directory, dirname(join(directory, entry))).split(sep).join('/'))
+        .sort();
+};
 
 describe('calibrating the judge', () => {
 
@@ -957,6 +966,8 @@ describe('calibrating the judge', () => {
                 for (const { round: name, run: id, repeat, fingerprint } of planned) {
                     expect(JSON.parse(readFileSync(join(sessions.output({ round: name, run: id, repeat }), 'session.json'), 'utf8')).fingerprint).toBe(fingerprint);
                 }
+                // and the judge judged no session the dry run didn't list
+                expect(savedSessionsIn(join(root, 'out'))).toEqual(planned.map(({ round: name, run: id, repeat }) => `${ name }/${ id }/${ repeat }`).sort());
             });
 
             it("hashes each brief without the judge, so another version of the judge's agent changes the fingerprints and not the briefs' hashes", async () => {
@@ -1258,6 +1269,8 @@ describe('calibrating the judge', () => {
                 for (const { round: name, run: id, repeat, fingerprint } of sessions) {
                     expect(JSON.parse(readFileSync(join(files.sessions.output({ round: name, run: id, repeat }), 'session.json'), 'utf8')).fingerprint).toBe(fingerprint);
                 }
+                // and the judge judged no session the dry run didn't list
+                expect(savedSessionsIn(join(root, 'out'))).toEqual(sessions.map(({ round: name, run: id, repeat }) => `${ name }/${ id }/${ repeat }`).sort());
             });
 
             it('keeps the sessions of the examples under a key of their own, and resumes them as it does the runs\'', async () => {

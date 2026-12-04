@@ -421,16 +421,20 @@ run, by its round, run and repeat, or under `examples` for a rule's example, it 
 
 - `brief`: the hash of what the judge is given: the prompt, the rules in order, every file and the projects' hashes.
   That's the fingerprint without the judge, so a newer `kiro-cli` doesn't change it. A project's hash is of its
-  files' paths and contents, so it doesn't see a symbolic link, or a file's mode
-- `fingerprint`: what the session is kept and reused by, with the judge's identity, which `judge` records once
-- `rules`, `bytes`, the size of the brief's files, and `project`, the hashes of the projects before and after, or
-  `null` with `withoutProject`, why the run is judged from its diff alone
+  files' paths and contents, so it doesn't see a symbolic link, a file's mode or an empty directory
+- `fingerprint`: what the session is kept and reused by, with the judge's identity, which `judge` records once.
+  Without `kiro-cli` installed, its version is `not installed`, and no fingerprint matches a saved session's
+- `rules`, `bytes`, the size of the brief's files, without the prompt or the projects, and `project`, the hashes of the
+  projects before and after, or `null` with `withoutProject`, why the run is judged from its diff alone. That reason
+  quotes `git apply`, whose wording can differ from one git to another, so compare the briefs, not the reasons
 
 It also lists each of the reviewer's verdicts those sessions would be compared with, in `comparisons`: the round, the
 run, the rule, the verdict, whether it's held out, and whether the run is judged without its project. Two
 `inputs.json` files with the same briefs give the judge the same inputs, so a change to the harness can be checked
-without a session, and with the same fingerprints, a calibration reuses every session done before. Give it the same
-`--out` as the calibration to compare its fingerprints with the saved sessions'.
+without a session, and with the same fingerprints, a calibration reuses every session done before. Compare them entry
+by entry, by their keys, rather than line by line. A dry run with the same `--out` as a calibration puts `inputs.json`
+next to its sessions, to compare their fingerprints, and replaces the `inputs.json` of a dry run before it, so copy
+that aside first to compare two.
 
 ### The protocol
 
