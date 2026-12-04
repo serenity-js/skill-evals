@@ -441,7 +441,7 @@ async function runChecks(runId: string, directory: string, files: RunFiles, requ
 }
 
 /**
- * Scores the network failures again, once the evaluation's runs are done, and on --rescore: in each one's directory,
+ * Scores the network failures again, once the evaluation's runs are done: in each one's directory,
  * with the local API server on the evaluation's port, tsc and npm test run again, and the run is scored as usual. When
  * the server doesn't answer, the rescore stops, since that's the harness's failure, not the run's. Returns how many
  * were rescored, and how many remain, because their run directories are gone.

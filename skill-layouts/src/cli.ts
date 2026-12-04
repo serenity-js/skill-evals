@@ -59,7 +59,7 @@ export interface Arguments {
     summariseOnly: boolean;
     /** Only compare the layouts' runs, request by request, in compare.md, which only reads the results */
     compareOnly: boolean;
-    /** The one agent to run, or rescore; every agent of the mode's plan without it */
+    /** The one agent to run, summarise or compare; every agent of the mode's plan without it */
     agent: Agent | undefined;
     /** Only check that every case's reference solution, of the specs directory, passes, and fails with its expected value made wrong */
     checkReferencesOnly: boolean;
@@ -531,11 +531,14 @@ export async function checkReferences(
     if (refusals.length > 0) {
         throw new Error(`nothing checked: ${ refusals.join('; ') }`);
     }
-    await checkCaseReferences(args, args.specs!, { checks: sandbox.checks, config });
+    if (args.specs === undefined) {
+        throw new Error(`--check-references and --specs <dir> go together: the specs directory whose cases' references to check\n${ USAGE }`);
+    }
+    await checkCaseReferences(args, args.specs, { checks: sandbox.checks, config });
 }
 
 /**
- * Checks the references of every case of a specs directory, as checkReferences checks the requests': each in its
+ * Checks the references of every case of a specs directory: each in its
  * project, the template at the projects' commit with layout None's packages installed, the project's fixture and its
  * replacements, with a local API server of its own. It refuses specs that aren't valid, and specs whose projects start
  * from more than one template, since --template is a clone of one, before it packs or prepares anything.

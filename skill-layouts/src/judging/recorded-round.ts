@@ -103,7 +103,7 @@ export class RecordedRounds {
     /**
      * The round whose results are in `directory`, with the runs the reviewer scored at least one item of, in the plan's
      * order. It refuses a verdict that isn't one, a reviewed run without its diff, and a round that doesn't record the
-     * template's commit, naming the round.
+     * template's commit or the local API server's port, naming the round.
      */
     read(directory: string, name: string = RecordedRound.nameOf(directory)): RecordedRound {
         const results = new Results(directory);

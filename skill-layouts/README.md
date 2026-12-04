@@ -228,8 +228,10 @@ every file the loading score needs is in them. They go with the layouts evaluati
 **Run `--check-references --specs` before every pilot and evaluation.** It checks the references, not the agents: every
 request, held back or not, has a reference solution, and a request's needs are the skills its reference solution needs,
 so a reference that doesn't work makes the loading score wrong too. It checks them as a
-[specs directory](#specs-directories)'s cases have them, in `cases/<case>/expected/`: the requests' own, in
-`fixtures/reference-solutions/`, are the same files, and `--check-references` no longer checks them on their own. For
+[specs directory](#specs-directories)'s cases have them, in `cases/<case>/expected/`. The requests' own, in
+`fixtures/reference-solutions/`, which the pilot and the calibration still use, were the same files when the cases were
+written from them, and are kept in step by hand: nothing here checks that they still are, and `--check-references` no
+longer checks them on their own. For
 each case, it starts the local API server, and runs `tsc` and `npm test` in the case's project, with its reference
 over it, which must pass. Then it makes the reference's expected value wrong, and runs them again: `tsc` must still
 pass, and `npm test` must fail, so the reference's scenario checks what the request asks for. It prints one line per
@@ -1046,7 +1048,7 @@ These are to be fixed in the next pull requests, each with a failing spec first:
   access to your files and the network. Linux needs a backend of its own, such as bubblewrap, as another
   `ChecksSandbox` in `sandbox.ts`, whose specs CI's Linux job would run
 - **`spec/child-processes.spec.ts`'s specs of a daemon and its output fail now and then when the machine is busy,**
-  as they did in the runs of #19 and of #20, and pass when run again. "collects what it prints, says which output
+  as they did in the runs of skill-evals#19 and of skill-evals#20, and pass when run again. "collects what it prints, says which output
   printed each chunk, and stops it", under `startDaemon`, expects each of the daemon's writes to arrive as a chunk of
   its own. A pipe doesn't promise that: on a busy machine, a chunk can hold a write and whatever else the process
   printed to the same stream, such as Node.js's own warnings. Started 60 at once, 27 of the daemons delivered

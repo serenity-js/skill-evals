@@ -71,7 +71,7 @@ export default defineConfig(
                 args: 'none',
                 vars: 'all',
                 varsIgnorePattern: '^.*_$',
-                // a property left out of an object with rest destructuring, as in { model: _legacy, ...current }
+                // a property left out of an object with rest destructuring, as in { fixtures: _none, ...withoutFixtures }
                 ignoreRestSiblings: true,
             } ],
             '@typescript-eslint/consistent-type-imports': 'error',

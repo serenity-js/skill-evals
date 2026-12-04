@@ -5,7 +5,7 @@
 // can't tell that apart from a host the agent got wrong, or a scenario that fails for a reason of its own, so after a
 // failed npm test the harness probes the APIs the run's request needs itself, and while a probe fails, waits and runs
 // npm test again. A run is a network failure only when every attempt failed while a probe failed too, and even then not
-// for good: once the evaluation's runs are done, and again on --summarise, the harness scores it again, with rescore.
+// for good: once the evaluation's runs are done, the harness scores it again, with rescore.
 
 import { Agent as HttpAgent, get as httpGet } from 'node:http';
 import { Agent as HttpsAgent, get as httpsGet } from 'node:https';

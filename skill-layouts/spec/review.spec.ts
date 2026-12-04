@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -6,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { type Check, CHECKLIST } from '../src/conventions.ts';
 import { harnessBlinding } from '../src/harness-skills.ts';
 import { evalRoot } from '../src/layouts.ts';
+import { Results } from '../src/results.ts';
 import { combineVerdicts, disagreements, planRuns, reviewPacket, scoresTemplate } from '../src/review.ts';
+import { writeReviewPacket } from '../src/runs.ts';
 
 const blinding = harnessBlinding();
 
@@ -159,5 +162,28 @@ describe('disagreements', () => {
 
     it('counts nothing for a run that has not been reviewed', () => {
         expect(disagreements(ast({ 'actor-names': 'pass' }), undefined)).toEqual({ scored: 0, disagreed: 0 });
+    });
+});
+
+describe('writeReviewPacket', () => {
+
+    it("writes review/<id>.md from the run's diff and its reply, trimmed, blinded, as reviewPacket makes it", () => {
+        const results = mkdtempSync(join(tmpdir(), 'skill-layouts-packet-'));
+        try {
+            const run = { id: '3f9c2a1e', agent: 'kiro' as const, layout: 'b' as const, request: '9-new-interface', repeat: 1 };
+            const request = { id: '9-new-interface', kind: '', prompt: 'Add a scenario.', needs: [], apis: [ 'mathjs' as const ] };
+            const diff = 'diff --git a/x.ts b/x.ts\n+// see .kiro/skills/serenity-js-screenplay/SKILL.md\n';
+            mkdirSync(join(results, 'runs', run.id), { recursive: true });
+            writeFileSync(join(results, 'runs', run.id, 'diff.patch'), diff);
+            writeFileSync(join(results, 'runs', run.id, 'reply.md'), '\n  I added it.  \n');
+
+            writeReviewPacket(run, request, new Results(results), blinding);
+
+            expect(readFileSync(join(results, 'review', `${ run.id }.md`), 'utf8'))
+                .toBe(reviewPacket({ id: run.id, request: request.id, prompt: request.prompt, diff, reply: 'I added it.' }, blinding));
+        }
+        finally {
+            rmSync(results, { recursive: true, force: true });
+        }
     });
 });
