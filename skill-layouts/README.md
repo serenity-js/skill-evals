@@ -95,14 +95,14 @@ makes more difference.
 From the repository's root:
 
 ```bash
-pnpm run eval:skill-layouts -- --check-references --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
+pnpm run eval:skill-layouts -- --check-references --specs ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --smoke --agent kiro --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --pilot --agent kiro --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --pilot --agent copilot --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --compare --pilot --out ~/skill-layouts
 ```
 
-That checks the requests' reference solutions, checks the harness with a smoke run, runs the pilot with each agent,
+That checks the reference solutions, as a [specs directory](#specs-directories)'s cases have them, checks the harness with a smoke run, runs the pilot with each agent,
 and shows the layouts side by side in `~/skill-layouts/pilot/compare.md`. The summary, with the counts the decision
 rule reads, is in `~/skill-layouts/pilot/summary.md`.
 
@@ -115,7 +115,6 @@ Other rounds:
 pnpm run eval:skill-layouts -- --pilot --layouts a,c --requests 9,11 --serenity-js ~/Projects/serenity-js --out ~/skill-layouts-ac
 pnpm run eval:skill-layouts -- --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 pnpm run eval:skill-layouts -- --held-back b --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
-pnpm run eval:skill-layouts -- --rescore-checks --pilot --out ~/skill-layouts-ac
 ```
 
 `--out` is required: it's where the results go, one directory per mode, such as `pilot/`, `full/` or
@@ -135,9 +134,9 @@ fix the harness.
 | `b` | one skill, `serenity-js-screenplay`: an overview in `SKILL.md`, and `references/tasks.md`, `references/interactions-and-abilities.md`, `references/questions.md` and `references/changing-existing-code.md` | `serenity-js-writing-tests` |
 | `c` | five skills: `serenity-js-screenplay-pattern` for the concepts, and one skill each for tasks, interactions, abilities and questions | `serenity-js-writing-tests` |
 
-*The content stayed the same across layouts, until #3628.* B and C were built by moving #3616's sections and examples
+*The content stayed the same across layouts, until serenity-js/serenity-js#3628.* B and C were built by moving serenity-js/serenity-js#3616's sections and examples
 between files, not by rewriting them; only the frontmatter, the overviews and the cross-references differed. B was
-last built from #3628, and A and C keep #3616's, so the rounds recorded before #3628 are the ones that compare the
+last built from serenity-js/serenity-js#3628, and A and C keep serenity-js/serenity-js#3616's, so the rounds recorded before serenity-js/serenity-js#3628 are the ones that compare the
 layouts' content alike. Otherwise the
 evaluation would measure the writing, not the layout. Writing tests belongs to the test runner's package, so
 `serenity-js-writing-tests`, a draft of how to write a Mocha scenario with Serenity/JS, was the same in every layout
@@ -213,11 +212,11 @@ cases it leaves open.
 
 ## The layouts' skills
 
-`layouts/` holds each layout's skills: A as #3616 had it, C as #3616's text split into five skills, and B as serenity-js/serenity-js#3628 had it at
+`layouts/` holds each layout's skills: A as serenity-js/serenity-js#3616 had it, C as serenity-js/serenity-js#3616's text split into five skills, and B as serenity-js/serenity-js#3628 had it at
 9da96e5, when the layouts were last built. The layouts are retired, so their skills are no longer
 rebuilt from a serenity-js clone, and the code that did it is gone. So is what checked them:
 
-- their text against #3616's
+- their text against serenity-js/serenity-js#3616's
 - that B's `SKILL.md` lists every section of its `references/`, and C's overview its other skills
 - that `serenity-js-writing-tests` is the same in A, B and C, but for the names of the core skills it refers to
 
@@ -226,15 +225,15 @@ every file the loading score needs is in them. They go with the layouts evaluati
 
 ## Checking the requests, and the rounds
 
-**Run `--check-references` before every pilot and evaluation.** It checks the requests, not the agents: every request,
-held back or not, has a reference solution in `fixtures/reference-solutions/<request id>/`, and a request's needs are
-the skills its reference solution needs, so a reference that doesn't work makes the loading score wrong too. For each
-request, it prepares layout None, copies the request's fixture and its reference solution over a copy of the project,
-starts the local API server, and runs `tsc` and `npm test`, which must pass. Then it makes the reference's expected
-value wrong, and runs them again: `tsc` must still pass, and `npm test` must fail, so the reference's scenario checks
-what the request asks for. It prints one line per request, ok or failed, and exits non-zero, naming the requests that
-failed. Its logs go in `<out>/check-references/<request id>/`, and its working copies in
-`<work>/references/<request id>/`.
+**Run `--check-references --specs` before every pilot and evaluation.** It checks the references, not the agents: every
+request, held back or not, has a reference solution, and a request's needs are the skills its reference solution needs,
+so a reference that doesn't work makes the loading score wrong too. It checks them as a
+[specs directory](#specs-directories)'s cases have them, in `cases/<case>/expected/`: the requests' own, in
+`fixtures/reference-solutions/`, are the same files, and `--check-references` no longer checks them on their own. For
+each case, it starts the local API server, and runs `tsc` and `npm test` in the case's project, with its reference
+over it, which must pass. Then it makes the reference's expected value wrong, and runs them again: `tsc` must still
+pass, and `npm test` must fail, so the reference's scenario checks what the request asks for. It prints one line per
+case, ok or failed, and exits non-zero, naming the cases that failed.
 
 The expected value is marked in the reference solution, at the end of its line, with what makes it wrong:
 
@@ -249,8 +248,7 @@ prompts' placeholders, `{{frankfurter}}` and `{{mathjs}}`, which the check fills
 the evaluation does, under `sandbox-exec`, so it refuses to check anything inside another sandbox, or without
 `sandbox-exec`, unless it's given `--unsandboxed`.
 
-With `--specs <dir>`, it checks the references of a [specs directory](#specs-directories)'s cases instead, with the
-same checks:
+It takes the specs directory with `--specs <dir>`:
 
 ```bash
 pnpm run eval:skill-layouts -- --check-references --specs ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
@@ -493,9 +491,8 @@ narrows the examples too: only those of the rules it names are judged.
 ## Specs directories
 
 The requests, the fixtures and the conventions are to move out of the harness, into a specs directory it's given.
-`--validate` checks one, `--check-references --specs` checks its cases' references, `--calibrate --specs` judges its
-rules and their examples (see [With a specs directory](#with-a-specs-directory)), and `--replay` compares it with what
-the harness does today. Nothing else reads a specs directory yet: the runs still read `requests.json`, `fixtures/` and
+`--validate` checks one, `--check-references --specs` checks its cases' references, and `--calibrate --specs` judges
+its rules and their examples (see [With a specs directory](#with-a-specs-directory)). Nothing else reads a specs directory yet: the runs still read `requests.json`, `fixtures/` and
 `conventions.ts`.
 
 ```bash
@@ -525,7 +522,7 @@ the harness reads and copies those trees, and writes over them, outside the chec
 any link in one, naming its path.
 Nor may it contain a `.git`, a directory or a file, in any case, anywhere under `cases/`, `projects/` or `rules/`: git
 would take it for a repository's, and run the commands its configuration names, such as a diff driver's. `--validate`,
-`--check-references --specs`, `--replay` and `--calibrate --specs` refuse one, naming its path, before they read
+`--check-references --specs` and `--calibrate --specs` refuse one, naming its path, before they read
 anything else, and the harness's walks over those trees refuse one rather than read it as files. A `.git` beside them,
 where a specs directory that's a clone of its own has it, is fine. The git that diffs a rule's examples is given no
 repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
@@ -553,51 +550,11 @@ they're there: `--calibrate --specs` judges them.
 
 ### The migration check
 
-`--replay` checks that a specs directory describes what the harness does today, before the runs read one. It's
-temporary: it goes once they do. It runs no agent, and neither `tsc` nor `npm test`:
-
-```bash
-pnpm run eval:skill-layouts -- --replay --rounds "$HOME/rounds/focus/pilot,$HOME/rounds/copilot-check/pilot,$HOME/rounds/regression/pilot" \
-    --specs ~/Projects/my-specs --template ~/Projects/serenity-js-mocha-template --out ~/skill-layouts-replay
-```
-
-A case's name is its request's ID, and a rule's name is its checklist item's ID. It checks four things:
-
-- **Starting projects, case by case.** It builds each case's project twice, as the harness starts a run today, from
-  the template at `config.json`'s commit, the request's fixture and the test script pointed at the local API server,
-  and from the specs, from the template at `project.json`'s commit, the project's `fixture/` and its `replacements`.
-  Both get the local API server on `config.json`'s port. It compares the two, file by file and byte for byte, symbolic
-  links included, by their path and target, so two templates that differ only in a link are caught. The
-  project's `directories` must be today's `JOBS_DIR` and `RESULTS_DIR`, and its `ignored` paths and directories
-  must be the paths the harness leaves out of a run's diff for being the project's: `reports/`, `target/`, `jobs/` and
-  `job-results/`. A request without a case, or a case without a request, is a difference too
-- **Pattern coverage.** Every checklist item `conventions.ts` scores with a pattern must be a pattern rule in the
-  specs, so a dropped item, or one quietly turned into a judge rule, can't take a check out of the comparison
-  unnoticed. The two items that can't be written as single ast-grep rules, `answerable-parameters` and
-  `consistent-actor-names`, must be judge rules in the specs instead. It fails, naming them, when the specs don't
-  match
-- **Pattern verdicts, run by run.** For each run of the rounds with a result, it rebuilds the run's working copy, as
-  `--rescore-checks` does, and on that working copy, with the same added lines, compares the verdict
-  `conventions.ts` gives each item with the verdict of the specs' pattern rule of the same name. An item
-  `conventions.ts` doesn't score counts as n/a there. The baseline is today's `conventions.ts`, not the recorded
-  `result.json`, so a difference can only come from the specs. Where the recorded verdicts differ from today's, it
-  lists them apart, as differences from before the migration. A run whose diff applies to no version of its project
-  can't be compared, and it lists them, with why: 11 of the focus round's request 9 runs were made before
-  `CalculationJobs` moved to `system-under-test/`. That's the only reason a run is listed rather than compared: a
-  template commit the clone doesn't have, or any other failure to rebuild, stops the check instead
-- **Skill reads, run by run.** It parses each run's stream again, with the run's agent's adapter, and compares the
-  skill files it reads with the `skillReads` its `result.json` recorded, as `<skill>/<file>`
-
-It passes when every pattern item is covered, every case has its request and the same starting project, and every run
-gets the same verdicts on what it could compare and reads the same skill files. It writes `<out>/replay/replay.md`,
-with a table per round and every difference, and `replay.json`, and exits non-zero when it fails. The specs must pass
-`--validate` first.
-
-A run it couldn't compare at all is a failure, not a line in the report: a missing `diff.patch`, a request
-`requests.json` doesn't have, a round whose runs have no results, and any rebuild failure other than a diff that
-doesn't apply all stop the check, naming the run. Otherwise a check that compared nothing would report that it passes.
-
-`--check-references --specs` checks the other half of the migration, the cases' references.
+`--replay` checked that a specs directory describes what the harness does today, before the runs read one, and it's
+gone, now that it has passed. On the focus, copilot-check and regression rounds, the 13 cases' starting projects were
+those the harness built from the requests, file for file, the specs' pattern rules gave the 57 runs it could rebuild
+the verdicts `conventions.ts` gave, and the 68 runs' streams gave the skill reads their results recorded. With
+`--check-references --specs`, every case's reference passed, and failed with its expected value made wrong.
 
 ## Options
 
@@ -607,7 +564,7 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
 - `--unsandboxed` runs `tsc` and `npm test` without a sandbox where `sandbox-exec` isn't available: on another
   system than macOS, or inside another sandbox. They then run the agents' code with your user's access to your files
   and the network, and each run's `result.json` records `checksSandboxed: false`. Where `sandbox-exec` can start, the
-  checks run under it, with or without `--unsandboxed`. It goes with the runs, `--rescore` and `--check-references`
+  checks run under it, with or without `--unsandboxed`. It goes with the runs and `--check-references`
 
 - `--serenity-js` is a compiled clone of `serenity-js/serenity-js`, whose packages are packed; its `bin/test-skills.ts`
   type-checks the layouts' examples
@@ -616,7 +573,7 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   `held-back-<layout>/`
 - `--work` is where the tarballs, the layouts' projects and the runs' working copies go. By default, a directory in the
   system's temporary directory, outside any repository, so the agents find no other project's configuration
-- `--agent <kiro|copilot>` runs, or rescores, only that agent's runs; without it, every agent's. `fixtures.json` lists
+- `--agent <kiro|copilot>` runs, or summarises, only that agent's runs; without it, every agent's. `fixtures.json` lists
   every agent that has run in the `--out`, with the model and version `conditions.json` recorded for it. The plan in
   `mapping.json` stays the mode's whole plan, so the runs keep their IDs whichever agent runs first. The harness checks
   the pins, credentials, versions and sandboxes of the agents being run only, so a Kiro-only pilot starts without
@@ -636,11 +593,11 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   Give it an `--out` of its own too. With `--dry-run`, it only writes what the judge would be given, and needs no
   credential: see [Without judging](#without-judging---dry-run)
 - `--validate --specs <dir>` checks a specs directory, and takes nothing else: see [Specs directories](#specs-directories).
-  `--specs` goes with `--validate`, `--check-references`, `--calibrate` or `--replay` only
+  `--specs` goes with `--validate`, `--check-references` or `--calibrate` only
 - `--prepare-only` builds and checks everything up to the runs
 - `--summarise` only reads the results, and writes `summary.md` and `summary.json`. It never changes a run's
-  `result.json`, so it's safe anywhere, including inside a sandbox. It honours `--agent`, as do the summaries
-  written after a round, `--reparse`, `--rescore` and `--rescore-checks`, and `summary.json` then names the agent
+  `result.json`, so it's safe anywhere, including inside a sandbox. It honours `--agent`, as does the summary
+  written after a round, and `summary.json` then names the agent
 - `--compare` only reads the results too, and writes `compare.md`: a section per request, with each layout's runs,
   how many were correct, and how often each checklist item the request exercises passed, the reviewer's verdicts over
   the patterns', leaving out the network failures and the agent failures, which it counts separately; the models
@@ -648,30 +605,11 @@ Run the evaluation from your own terminal, not from inside a sandbox: the harnes
   items a run's code applied to; which skill files each layout's runs loaded, and in how many of its runs; and one
   run's diff per layout, side by side, with the agent's reply. It reads a pilot's results before there are enough of
   them for the decision rule, and honours `--agent`
-- `--reparse` parses each saved `stream.jsonl` again, and rewrites what comes from it in `result.json`: the skill
-  reads and the loading, the model, tokens, credits and cost. It scores the skill reads against the files the result
-  recorded it needed, so a recorded round keeps its needs: only new runs use the needs `requests.json` has now. A
-  result that recorded none is scored against those. It keeps the outcome, the checks and the logs, and runs
-  no agent and no check, so it's safe inside a sandbox. It honours `--agent`. A stream that reports a model other
-  than the pin rewrites nothing, and says which. Use it after a change to a parser, as after the pilot's first half
-- `--rescore-checks` computes each run's checks again, with the patterns as they are, from its saved `diff.patch` and
-  its working copy, and rewrites them in `result.json`, keeping the rest. Where `--work` no longer has a run's working
-  copy, it rebuilds one, from `--template` at the commit `conditions.json` recorded, the request's fixture and the
-  TypeScript files of the diff, and removes it again. It prints what changed in each run, such as
-  `answerable-parameters: n/a → fail`, gives `review/scores.json` a blank for every item the reviewer hasn't got yet,
-  keeping their verdicts, writes the review packets again, and summarises. It runs no agent and no check, so it's safe
-  inside a sandbox, and honours `--agent`. A diff that doesn't apply rescores nothing, and says which. Use it after a
-  change to the checklist or the patterns. It rebuilds from the fixtures as they are now, so a run made before its
-  fixture changed only applies in a checkout of the commit it was made with: the focused round's request 9 runs, for
-  example, were made before `CalculationJobs` moved to `system-under-test/`
-- `--rescore` scores the network failures again, as an evaluation does at the end of its runs, then summarises. It
-  reruns `tsc` and `npm test` in the runs' directories in `--work`, so it first checks that `sandbox-exec` can start,
-  and, unless it's given `--unsandboxed`, refuses to rescore anything otherwise, leaving every `result.json` as it was.
-  A rescored run's `checksSandboxed` says whether the rescore's checks ran under `sandbox-exec`. It also refuses when `config.json`
-  sets another port for the local API server than `conditions.json` recorded, since the runs' code calls that port,
-  and refuses results whose `conditions.json` records no port, which come from before the local server: their runs'
-  code calls the public APIs, so a rescore with the local server would still score the public APIs' latency. Inside
-  a sandbox, it refuses, so it's safe there too
+
+`--reparse`, `--rescore` and `--rescore-checks` rewrote recorded results after a change to a parser, to the patterns
+or to the local API server. They're gone, with what read the fields older results lack: the recorded rounds are
+read as they are, and are to be converted once, into the results' new format. At the end of an evaluation, the
+network failures are still scored again, as before, under `sandbox-exec` unless it's given `--unsandboxed`.
 
 `config.json` pins the judge, in `judge`, to Kiro with `claude-sonnet-5.5`. It pins Kiro to `claude-sonnet-5.5`. Copilot's pin is `auto`, since the Copilot plan the evaluation ran
 on only offers Copilot Fusion, which has no model ID of its own. Where a pin is a model, every model a stream reports has to match it, or the
@@ -764,7 +702,8 @@ server for the rest of the run.
 
 Each run gets a server of its own, from before the agent starts until the harness's `tsc` and `npm test` are done. It
 runs in a process of its own, since the harness's checks block the harness's own event loop. It logs every request to
-the run's `server.jsonl`; `--rescore` starts another, logging to `server.rescored.jsonl`.
+the run's `server.jsonl`. Scoring a network failure again, at the end of an evaluation, starts another, logging to
+`server.rescored.jsonl`.
 
 *Every server of an evaluation listens on the same port*, `apiServer.port` in `config.json`, 4170 by default, which
 `conditions.json` records with the shared conditions. So every run gets the same prompts, and a rescore's server
@@ -874,7 +813,7 @@ make, and of their errors.
      A rerun resumes from that run. Otherwise, the failure is scored as usual, so a URL the agent got wrong, or a
      scenario that fails for a reason of its own, counts as incorrect. So new runs aren't network failures; results
      made with the public APIs can be, and the summary still counts them and leaves them out of the correctness rate.
-     `--rescore`, and the end of an evaluation, rerun `tsc` and `npm test` for network failures, with the local
+     The end of an evaluation reruns `tsc` and `npm test` for network failures, with the local
      server on the evaluation's port, writing `tsc.rescored.log` and `test.rescored.log` next to the run's own logs,
      which stay as the run made them
    - **An agent that errored, or made no tool calls**, leaves the template as it was, which compiles and passes its
@@ -892,7 +831,7 @@ make, and of their errors.
    an agent reports what it did and suggests what it didn't change, which `suggested-the-rest` scores; scoring saves
    it as the run's `reply.md`. The reviewer fills in `review/scores.json`. Their verdict replaces the AST patterns'
    for every item they score, since they see what the patterns can't, and the summary reports how often the two
-   disagree. The checklist, in `src/conventions.ts`, is built from the skills' practices, 1 to 9 in #3616's core
+   disagree. The checklist, in `src/conventions.ts`, is built from the skills' practices, 1 to 9 in serenity-js/serenity-js#3616's core
    skills and M1 to M7 in the Mocha draft, and each item says which practice it comes from, who scores it, and which
    requests exercise it. Every item that applies to the code a run added is
    scored, whatever its request: the requests only group the items, in the packet, which lists those its request
@@ -940,7 +879,7 @@ and here-strings' text aren't commands. Neither agent's shell tool gives a worki
 so each call starts from the project's. A glob, such as `cat *.md`, still doesn't count, and neither does a file the
 command writes, with `>`, or names in a here-string, or one whose name only starts with a skill file's.
 
-Until this was fixed, a read after a `cd` didn't count. `--reparse` turns the loading of 13 recorded runs from not
+Until this was fixed, a read after a `cd` didn't count. `--reparse`, since deleted, turned the loading of 13 recorded runs from not
 right to right, every one of them Kiro on layout B: 10 of request 9's, and one each of requests 4, 6 and 11, across the
 fourth to seventh pilots, the focused round, the regression check, and the regression checks at ad537a6 and 9da96e5.
 
@@ -1037,13 +976,10 @@ session that reads its rules and writes `verdicts.json`, and `kiro-v3.judge-laun
 couldn't start its engine inside another sandbox. A judge's session recorded by `--calibrate`, trimmed as the pilot's
 streams are, can replace the synthetic one.
 
-The recorded streams keep the paths they recorded. They come from before #3616 moved layout B's detail files under
+The recorded streams keep the paths they recorded. They come from before serenity-js/serenity-js#3616 moved layout B's detail files under
 `references/`, so their reads of layout B are of `serenity-js-screenplay/tasks.md` and the like. The specs that check
-what a stream recorded keep those paths. The one spec that scores a recorded stream against layout B, `--reparse` of
-pilot run `8e3a4613`, says so: its read of `serenity-js-screenplay/questions.md` is the file its result recorded it
-needed, so its loading is right, though the request needs `serenity-js-screenplay/references/questions.md` now.
-`--reparse` of a result recorded before the move scores its loading the same way. `copilot-cli.synthetic.jsonl` isn't a record, so it
-reads from `references/`.
+what a stream recorded keep those paths. `copilot-cli.synthetic.jsonl` isn't a record, so it reads from
+`references/`.
 
 - **Copilot**'s `--output-format json` writes the session events the Copilot SDK documents, in
   [Streaming session events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/use-copilot-sdk/streaming-events):
