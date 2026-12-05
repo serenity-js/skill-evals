@@ -11,7 +11,7 @@ import { hashOf } from '../src/conditions.ts';
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { type Request } from '../src/requests.ts';
-import { casesAreRequests, type ConversionContext, convertRound } from '../src/results/conversion.ts';
+import { casesAreRequests, type ConversionContext, convertRound, COPILOT_CALL_IDS } from '../src/results/conversion.ts';
 import { ResultsDirectory } from '../src/results/results-directory.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
@@ -66,6 +66,8 @@ describe('converting a recorded round', () => {
         guide: { cites: (id, item) => id === 'aaaa0001' && item === 'structure' },
         skills: harnessSkillDirectories(),
         hashOf,
+        home: '/home/someone',
+        redactions: [ COPILOT_CALL_IDS ],
     });
 
     beforeEach(() => {
@@ -86,7 +88,7 @@ describe('converting a recorded round', () => {
             },
             agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' } },
         }));
-        write(join(mode, 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/clones/serenity-js', commit: '3'.repeat(40) } }));
+        write(join(mode, 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/home/someone/Projects/serenity-js', commit: '3'.repeat(40) } }));
         write(join(mode, 'review', 'scores.json'), JSON.stringify({ aaaa0001: { 'structure': 'pass', 'actor-names': 'fail', 'grouping': '' }, bbbb0001: { structure: '' } }));
         write(join(mode, 'review', 'aaaa0001.md'), '# the packet\n');
         write(join(mode, 'summary.json'), '{}\n');
@@ -146,7 +148,7 @@ describe('converting a recorded round', () => {
 
         expect(readFileSync(lockfilePath, 'utf8')).toBe(lockfile);
         expect(new ResultsDirectory(join(out, 'b'), nodeFilesystem()).conditions()).toEqual({
-            packages: { kind: 'checkouts', checkouts: [ { path: '/clones/serenity-js', commit: '3'.repeat(40) } ], tarballs: { '@serenity-js/core': 'sha512-core' } },
+            packages: { kind: 'checkouts', checkouts: [ { path: 'Projects/serenity-js', commit: '3'.repeat(40) } ], tarballs: { '@serenity-js/core': 'sha512-core' } },
             skills: { shipped: true, hash: SHA('b'), hidden: [ 'serenity-js-screenplay' ] },
             specs: { commit: 'f'.repeat(40), cases: { '9-new-interface': { request: SHA('9'), rules: SHA('c') } } },
             templates: { [REPOSITORY]: '2'.repeat(40) },
@@ -177,6 +179,42 @@ describe('converting a recorded round', () => {
             expect(of(kept)).toMatchObject({ as: 'originals only', to: [] });
         }
         expect(json(join(out, 'manifest.json'))).toEqual(manifest);
+    });
+
+    it("records the serenity-js checkout by its path from the home directory, and refuses one outside it, so the results name nobody's home", () => {
+        write(join(original, 'pilot', 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/clones/serenity-js', commit: '3'.repeat(40) } }));
+
+        expect(() => convertRound(original, out, context())).toThrow("the round's serenity-js checkout, /clones/serenity-js, isn't in the home directory, /home/someone, which the converted conditions.json records it from");
+        write(join(original, 'pilot', 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/home/someone', commit: '3'.repeat(40) } }));
+        expect(() => convertRound(original, out, context())).toThrow("the round's serenity-js checkout, /home/someone, isn't in the home directory");
+    });
+
+    it('refuses a redaction that would replace only its first match, or has nowhere to put its replacement', () => {
+        expect(() => convertRound(original, out, { ...context(), redactions: [ { rule: 'r', files: [ 'stream.jsonl' ], pattern: /("apiCallId":")[^"]*(")/ } ] }))
+            .toThrow('the redaction r has to be a global pattern, with the value between its two groups');
+        expect(() => convertRound(original, out, { ...context(), redactions: [ { rule: 'r', files: [ 'stream.jsonl' ], pattern: /"apiCallId":"[^"]*"/g } ] }))
+            .toThrow('the redaction r has to be a global pattern, with the value between its two groups');
+    });
+
+    it('redacts what the redactions find in the files it copies, says so in the manifest, and still checks the skill reads', () => {
+        // the ID of a call, as Copilot writes it three times, one with an escaped quote, and a previousResponseId of none
+        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n{"type":"model.call_start","data":{"previousResponseId":"c2VjcmV0","next":null}}\n`
+            + `{"type":"session.usage_checkpoint","data":{"model_call_id": "a\\"b"}}\n{"type":"model.call_start","data":{"previousResponseId":null,"empty":{"model_call_id":""}}}\n`;
+        write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), stream);
+        // a diff that has one too is the agent's change, which is archived as it was reviewed
+        write(join(original, 'pilot', 'runs', 'aaaa0001', 'diff.patch'), '+ {"apiCallId":"c2VjcmV0"}\n');
+
+        const { manifest } = convertRound(original, out, context());
+        const copy = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8');
+
+        expect(copy).toBe(`${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"[redacted: generic-api-key]"}}\n{"type":"model.call_start","data":{"previousResponseId":"[redacted: generic-api-key]","next":null}}\n`
+            + `{"type":"session.usage_checkpoint","data":{"model_call_id": "[redacted: generic-api-key]"}}\n{"type":"model.call_start","data":{"previousResponseId":null,"empty":{"model_call_id":""}}}\n`);
+        expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'diff.patch'), 'utf8')).toBe('+ {"apiCallId":"c2VjcmV0"}\n');
+        expect(manifest.find(entry => entry.path === 'pilot/runs/aaaa0001/stream.jsonl')).toEqual({
+            path: 'pilot/runs/aaaa0001/stream.jsonl', sha256: `sha256:${ createHash('sha256').update(stream).digest('hex') }`, as: 'redacted', to: [ 'b/runs/aaaa0001/stream.jsonl' ],
+            redacted: { 'generic-api-key': 3 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
+        });
+        expect(manifest.find(entry => entry.path === 'pilot/runs/bbbb0001/stream.jsonl')?.as).toBe('copied');
     });
 
     it("refuses a run whose stream, parsed again, doesn't give the skill reads its result recorded", () => {

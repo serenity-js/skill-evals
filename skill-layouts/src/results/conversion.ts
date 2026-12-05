@@ -4,8 +4,8 @@
 // with them, so it uses Node.js's filesystem directly, as those readers do, rather than one it's given. Each converted
 // file is read back through its schema once it's written.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { adapterOf } from '../agents/index.ts';
@@ -41,6 +41,13 @@ export interface ConversionContext {
     /** What a run's stream is parsed for its skill reads with */
     skills: SkillDirectories;
     hashOf: (path: string) => string;
+    /** The home directory the serenity-js checkout's path is recorded from */
+    home: string;
+    /**
+     * What's redacted in the files of a run the conversion copies, by their names, such as `stream.jsonl`: each match
+     * of a global pattern has its value, between the pattern's two groups, replaced with `[redacted: <rule>]`
+     */
+    redactions: ReadonlyArray<{ rule: string, files: readonly string[], pattern: RegExp }>;
 }
 
 /** What an original file became */
@@ -48,9 +55,12 @@ export interface ManifestEntry {
     /** Its path in the original round's directory */
     path: string;
     sha256: string;
-    as: 'converted' | 'copied' | 'originals only';
+    as: 'converted' | 'copied' | 'redacted' | 'originals only';
     /** The converted files it went into, in the converted round's directory */
     to: string[];
+    /** For a redacted copy, how many values each rule redacted, and the copy's SHA-256 */
+    redacted?: Record<string, number>;
+    redactedSha256?: string;
 }
 
 export interface ConvertedRound {
@@ -59,6 +69,17 @@ export interface ConvertedRound {
     layouts: Record<string, number>;
     manifest: ManifestEntry[];
 }
+
+/**
+ * Copilot's encrypted ID of each model call, which gitleaks' generic-api-key rule takes for a key: not a credential
+ * the scans know, but nothing reads it, so the archive has none. Copilot writes each as apiCallId, and again as the
+ * next call's previousResponseId and in a usage checkpoint's model_call_id, in its stream's JSON lines
+ */
+export const COPILOT_CALL_IDS = {
+    rule: 'generic-api-key',
+    files: [ 'stream.jsonl' ],
+    pattern: /("(?:apiCallId|previousResponseId|model_call_id)"\s*:\s*")(?:[^"\\]|\\.)+(")/g,
+} as const;
 
 const PATTERN_RULES = new Set<string>(CHECKLIST.filter(item => item.scoredBy === 'patterns').map(item => item.id));
 
@@ -75,6 +96,16 @@ const MAPPED = new Set([
 const DROPPED = new Set([ 'checksRescored' ]);
 
 const sha256Of = (file: string) => `sha256:${ createHash('sha256').update(readFileSync(file)).digest('hex') }`;
+
+/** `text`, the contents of a run's file named `file`, with what the redactions of that file find replaced, and how many values each replaced */
+function redactedIn(text: string, file: string, redactions: ConversionContext['redactions']): { text: string, counts: Record<string, number> } {
+    const counts: Record<string, number> = {};
+    const redacted = redactions.filter(({ files }) => files.includes(file)).reduce((result, { rule, pattern }) => result.replace(pattern, (_, before: string, after: string) => {
+        counts[rule] = (counts[rule] ?? 0) + 1;
+        return `${ before }[redacted: ${ rule }]${ after }`;
+    }), text);
+    return { text: redacted, counts };
+}
 
 /** A directory's files, at any depth, relative to it; it refuses a link, which would leave its target out of the manifest */
 function filesIn(directory: string): string[] {
@@ -167,6 +198,12 @@ function integritiesOf(lockfile: string): Record<string, string> {
  * stream, parsed again, doesn't give the skill reads its result recorded.
  */
 export function convertRound(original: string, out: string, context: ConversionContext): ConvertedRound {
+    for (const { rule, pattern } of context.redactions) {
+        // a pattern that isn't global replaces only its first match, and one without two groups replaces the match with the input
+        if (! pattern.global || pattern.sticky || new RegExp(`${ pattern.source }|`).exec('')!.length !== 3) {
+            throw new Error(`the redaction ${ rule } has to be a global pattern, with the value between its two groups`);
+        }
+    }
     const mode = join(original, 'pilot');
     const store = new Results(mode);
     const plan = store.plan();
@@ -177,7 +214,12 @@ export function convertRound(original: string, out: string, context: ConversionC
     }
     const fixturesFile = join(mode, 'fixtures.json');
     const fixtures = existsSync(fixturesFile) ? parseJson(readFileSync(fixturesFile, 'utf8'), fixturesFile) as { serenityJs?: { clone?: unknown } } | null : undefined;
-    const clone = typeof fixtures?.serenityJs?.clone === 'string' ? fixtures.serenityJs.clone : 'serenity-js';
+    const absolute = typeof fixtures?.serenityJs?.clone === 'string' ? fixtures.serenityJs.clone : join(context.home, 'serenity-js');
+    // as the paths are recorded, without resolving links
+    const clone = relative(context.home, absolute).split(sep).join('/');
+    if (clone === '' || isAbsolute(clone) || clone.split('/').includes('..')) {
+        throw new Error(`the round's serenity-js checkout, ${ absolute }, isn't in the home directory, ${ context.home }, which the converted conditions.json records it from`);
+    }
     // the reviewer's verdicts on a run without a result, which no results directory would keep
     const converted = new Set(plan.filter(run => (LAYOUTS as readonly string[]).includes(run.layout) && store.hasResult(run.id)).map(run => run.id));
     const lost = Object.entries(scores).filter(([ id ]) => ! converted.has(id)).flatMap(([ id, verdicts ]) => Object.entries(verdicts).filter(([ item, value ]) => asVerdict(value, `${ item } of run ${ id }`)).map(([ item ]) => `${ id }'s ${ item }`));
@@ -208,8 +250,10 @@ export function convertRound(original: string, out: string, context: ConversionC
             const recordedResult = store.result(run.id);
             const converted = convertedRecord(run, recordedResult);
             const stream = store.run(run.id).read('stream');
-            const reparsed = stream === undefined ? undefined : adapterOf(run.agent).parseStream(stream, { timedOut: recordedResult.timedOut, skills: context.skills }).skillReads;
-            if (! isDeepStrictEqual(reparsed, recordedResult.skillReads) || ! isDeepStrictEqual(converted.trace.skillReads, recordedResult.skillReads)) {
+            const readsOf = (text: string | undefined) => text === undefined ? undefined : adapterOf(run.agent).parseStream(text, { timedOut: recordedResult.timedOut, skills: context.skills }).skillReads;
+            // the stream as recorded, and as the redactions leave it, which is the one archived
+            const archived = stream === undefined ? undefined : redactedIn(stream, 'stream.jsonl', context.redactions).text;
+            if (! isDeepStrictEqual(converted.trace.skillReads, recordedResult.skillReads) || [ stream, archived ].some(text => ! isDeepStrictEqual(readsOf(text), recordedResult.skillReads))) {
                 throw new Error(`run ${ run.id }'s stream, parsed again, doesn't give the skill reads its result.json recorded`);
             }
             results.saveResult(converted);
@@ -222,8 +266,21 @@ export function convertRound(original: string, out: string, context: ConversionC
                     throw new Error(`${ from } isn't a file of the round's own, which the manifest lists: is pilot/runs/${ run.id } a link?`);
                 }
                 mkdirSync(dirname(join(out, to)), { recursive: true });
-                copyFileSync(join(original, from), join(out, to));
-                mark(from, 'copied', to);
+                const raw = readFileSync(join(original, from));
+                const content = raw.toString('utf8');
+                const { text, counts } = redactedIn(content, file, context.redactions);
+                if (text !== content && ! Buffer.from(content, 'utf8').equals(raw)) {
+                    throw new Error(`${ from } isn't UTF-8 text, which a redaction could write back as it was`);
+                }
+                if (text === content) {
+                    copyFileSync(join(original, from), join(out, to));
+                    mark(from, 'copied', to);
+                }
+                else {
+                    writeFileSync(join(out, to), text);
+                    mark(from, 'redacted', to);
+                    Object.assign(manifest.get(from)!, { redacted: counts, redactedSha256: sha256Of(join(out, to)) });
+                }
             }
             return converted;
         });
@@ -277,9 +334,9 @@ export function convertRound(original: string, out: string, context: ConversionC
     }
 
     const entries = [ ...manifest.values() ];
-    for (const entry of entries.filter(each => each.as === 'copied')) {
+    for (const entry of entries.filter(each => each.as === 'copied' || each.as === 'redacted')) {
         for (const to of entry.to) {
-            if (sha256Of(join(out, to)) !== entry.sha256) {
+            if (sha256Of(join(out, to)) !== (entry.redactedSha256 ?? entry.sha256)) {
                 throw new Error(`${ to } isn't byte for byte the original ${ entry.path }`);
             }
         }

@@ -99,6 +99,15 @@ describe('ResultsDirectory', () => {
         expect(() => new ResultsDirectory('/out/b', files).plan()).toThrow("/out/b/plan.json isn't JSON");
     });
 
+    it("refuses a checkout's absolute path, which would name whoever made the runs", () => {
+        const conditions = conditionsOf({ templateCommit: '1'.repeat(40), port: 4170 });
+
+        expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: '/Users/someone/serenity-js', commit: '9'.repeat(40) } ] } }, 'conditions.json'))
+            .toEqual([ 'conditions.json: packages.checkouts[0].path is "/Users/someone/serenity-js", not a path relative to the home directory' ]);
+        expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: 'Projects/../../etc', commit: '9'.repeat(40) } ] } }, 'conditions.json'))
+            .toEqual([ 'conditions.json: packages.checkouts[0].path is "Projects/../../etc", not a path relative to the home directory' ]);
+    });
+
     it("says what the conditions' fields have to be", () => {
         const conditions = conditionsOf({ templateCommit: 'abc', port: 0 });
 

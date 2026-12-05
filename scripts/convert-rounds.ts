@@ -6,6 +6,7 @@
 // results directory for each layout, with manifest.json, which lists every original file and what became of it. The
 // specs are those the requests became: the conversion refuses them unless each request is its case.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -17,7 +18,7 @@ import { harnessSkillDirectories, LAYOUTS_SKILLS } from '../skill-layouts/src/ha
 import { ReviewGuide } from '../skill-layouts/src/judging/review-guide.ts';
 import { evalRoot } from '../skill-layouts/src/layouts.ts';
 import { loadRequests } from '../skill-layouts/src/requests.ts';
-import { casesAreRequests, convertRound } from '../skill-layouts/src/results/conversion.ts';
+import { casesAreRequests, convertRound, COPILOT_CALL_IDS } from '../skill-layouts/src/results/conversion.ts';
 import { REVIEW_GUIDE } from '../skill-layouts/src/review.ts';
 import { gitDirectoryDiff } from '../skill-layouts/src/rules.ts';
 import { Specs } from '../skill-layouts/src/specs.ts';
@@ -59,6 +60,8 @@ const context = {
     guide: ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST),
     skills: harnessSkillDirectories(),
     hashOf,
+    home: homedir(),
+    redactions: [ COPILOT_CALL_IDS ],
 };
 
 for (const round of positionals.map(path => resolve(path))) {
@@ -80,5 +83,5 @@ for (const round of positionals.map(path => resolve(path))) {
         }
     })();
     const counts = (as: string) => manifest.filter(entry => entry.as === as).length;
-    console.log(`${ basename(round) }: ${ Object.entries(layouts).map(([ layout, runs ]) => `${ layout } ${ runs }`).join(', ') } runs; of its ${ manifest.length } files, ${ counts('converted') } converted, ${ counts('copied') } copied, ${ counts('originals only') } in the originals only: ${ converted }`);
+    console.log(`${ basename(round) }: ${ Object.entries(layouts).map(([ layout, runs ]) => `${ layout } ${ runs }`).join(', ') } runs; of its ${ manifest.length } files, ${ counts('converted') } converted, ${ counts('copied') } copied, ${ counts('redacted') } copied with redactions, ${ counts('originals only') } in the originals only: ${ converted }`);
 }
