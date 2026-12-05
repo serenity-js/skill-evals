@@ -967,8 +967,10 @@ Scored this way, on the lines they change, the reference solutions fail none of 
 Copilot's recorded streams are two smoke runs. `copilot-cli.smoke-349396b6.jsonl` is a run in which Copilot refused to
 start, because the model the harness asked for wasn't available: it has a `session.error`, no tool calls and no
 `assistant.usage` or `assistant.message` event. `copilot-cli.smoke-e3c01675.jsonl` is a run of Copilot 1.0.114 with a
-pin of `auto`, with tool calls. `copilot-cli.synthetic.jsonl` is written by hand, in the shapes of the recorded events,
-and keeps what 1.0.114 doesn't send but the SDK documents: `assistant.usage` events, with tokens.
+pin of `auto`, with tool calls. Copilot's encrypted ID of each model call, which it writes as `apiCallId`, and again
+as the next call's `previousResponseId` and in a usage checkpoint's `model_call_id`, is redacted as
+`[redacted: generic-api-key]`: nothing reads them, and gitleaks takes them for keys. `copilot-cli.synthetic.jsonl` is
+written by hand, in the shapes of the recorded events, and keeps what 1.0.114 doesn't send but the SDK documents: `assistant.usage` events, with tokens.
 
 Kiro's fixtures, `spec/fixtures/kiro-v3.pilot-*.jsonl` and `kiro-v3.smoke-974a67ed.jsonl`, are two of the pilot's
 streams and the smoke run whose skill load's `rawInput` was `{ name }`, trimmed: message chunks
