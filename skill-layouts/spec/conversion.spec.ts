@@ -67,7 +67,7 @@ describe('converting a recorded round', () => {
         skills: harnessSkillDirectories(),
         hashOf,
         home: '/home/someone',
-        redactions: [ { rule: 'generic-api-key', pattern: /("apiCallId":")[^"]*(")/g } ],
+        redactions: [ { rule: 'generic-api-key', files: [ 'stream.jsonl' ], pattern: /("apiCallId":")[^"]*(")/g } ],
     });
 
     beforeEach(() => {
@@ -185,19 +185,31 @@ describe('converting a recorded round', () => {
         write(join(original, 'pilot', 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/clones/serenity-js', commit: '3'.repeat(40) } }));
 
         expect(() => convertRound(original, out, context())).toThrow("the round's serenity-js checkout, /clones/serenity-js, isn't in the home directory, /home/someone, which the converted conditions.json records it from");
+        write(join(original, 'pilot', 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/home/someone', commit: '3'.repeat(40) } }));
+        expect(() => convertRound(original, out, context())).toThrow("the round's serenity-js checkout, /home/someone, isn't in the home directory");
+    });
+
+    it('refuses a redaction that would replace only its first match, or has nowhere to put its replacement', () => {
+        expect(() => convertRound(original, out, { ...context(), redactions: [ { rule: 'r', files: [ 'stream.jsonl' ], pattern: /("apiCallId":")[^"]*(")/ } ] }))
+            .toThrow('the redaction r has to be a global pattern, with the value between its two groups');
+        expect(() => convertRound(original, out, { ...context(), redactions: [ { rule: 'r', files: [ 'stream.jsonl' ], pattern: /"apiCallId":"[^"]*"/g } ] }))
+            .toThrow('the redaction r has to be a global pattern, with the value between its two groups');
     });
 
     it('redacts what the redactions find in the files it copies, says so in the manifest, and still checks the skill reads', () => {
-        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n`;
+        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n{"type":"assistant.usage","data":{"apiCallId":"b3RoZXI="}}\n`;
         write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), stream);
+        // a diff that has one too is the agent's change, which is archived as it was reviewed
+        write(join(original, 'pilot', 'runs', 'aaaa0001', 'diff.patch'), '+ {"apiCallId":"c2VjcmV0"}\n');
 
         const { manifest } = convertRound(original, out, context());
         const copy = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8');
 
-        expect(copy).toBe(stream.replace('c2VjcmV0', '[redacted: generic-api-key]'));
+        expect(copy).toBe(stream.replace('c2VjcmV0', '[redacted: generic-api-key]').replace('b3RoZXI=', '[redacted: generic-api-key]'));
+        expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'diff.patch'), 'utf8')).toBe('+ {"apiCallId":"c2VjcmV0"}\n');
         expect(manifest.find(entry => entry.path === 'pilot/runs/aaaa0001/stream.jsonl')).toEqual({
             path: 'pilot/runs/aaaa0001/stream.jsonl', sha256: `sha256:${ createHash('sha256').update(stream).digest('hex') }`, as: 'redacted', to: [ 'b/runs/aaaa0001/stream.jsonl' ],
-            redacted: { 'generic-api-key': 1 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
+            redacted: { 'generic-api-key': 2 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
         });
         expect(manifest.find(entry => entry.path === 'pilot/runs/bbbb0001/stream.jsonl')?.as).toBe('copied');
     });

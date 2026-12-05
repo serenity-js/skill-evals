@@ -5,7 +5,7 @@
 // file is read back through its schema once it's written.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { adapterOf } from '../agents/index.ts';
@@ -44,10 +44,10 @@ export interface ConversionContext {
     /** The home directory the serenity-js checkout's path is recorded from */
     home: string;
     /**
-     * What's redacted in the files the conversion copies: each match of a pattern has its value, between the pattern's
-     * first and second groups, replaced with `[redacted: <rule>]`
+     * What's redacted in the files of a run the conversion copies, by their names, such as `stream.jsonl`: each match
+     * of a global pattern has its value, between the pattern's two groups, replaced with `[redacted: <rule>]`
      */
-    redactions: ReadonlyArray<{ rule: string, pattern: RegExp }>;
+    redactions: ReadonlyArray<{ rule: string, files: readonly string[], pattern: RegExp }>;
 }
 
 /** What an original file became */
@@ -86,10 +86,10 @@ const DROPPED = new Set([ 'checksRescored' ]);
 
 const sha256Of = (file: string) => `sha256:${ createHash('sha256').update(readFileSync(file)).digest('hex') }`;
 
-/** `text` with what each redaction finds replaced, and how many values each replaced */
-function redactedIn(text: string, redactions: ConversionContext['redactions']): { text: string, counts: Record<string, number> } {
+/** `text`, the contents of a run's file named `file`, with what the redactions of that file find replaced, and how many values each replaced */
+function redactedIn(text: string, file: string, redactions: ConversionContext['redactions']): { text: string, counts: Record<string, number> } {
     const counts: Record<string, number> = {};
-    const redacted = redactions.reduce((result, { rule, pattern }) => result.replace(pattern, (_, before: string, after: string) => {
+    const redacted = redactions.filter(({ files }) => files.includes(file)).reduce((result, { rule, pattern }) => result.replace(pattern, (_, before: string, after: string) => {
         counts[rule] = (counts[rule] ?? 0) + 1;
         return `${ before }[redacted: ${ rule }]${ after }`;
     }), text);
@@ -187,6 +187,12 @@ function integritiesOf(lockfile: string): Record<string, string> {
  * stream, parsed again, doesn't give the skill reads its result recorded.
  */
 export function convertRound(original: string, out: string, context: ConversionContext): ConvertedRound {
+    for (const { rule, pattern } of context.redactions) {
+        // a pattern that isn't global replaces only its first match, and one without two groups replaces the match with the input
+        if (! pattern.global || pattern.sticky || new RegExp(`${ pattern.source }|`).exec('')!.length !== 3) {
+            throw new Error(`the redaction ${ rule } has to be a global pattern, with the value between its two groups`);
+        }
+    }
     const mode = join(original, 'pilot');
     const store = new Results(mode);
     const plan = store.plan();
@@ -198,8 +204,9 @@ export function convertRound(original: string, out: string, context: ConversionC
     const fixturesFile = join(mode, 'fixtures.json');
     const fixtures = existsSync(fixturesFile) ? parseJson(readFileSync(fixturesFile, 'utf8'), fixturesFile) as { serenityJs?: { clone?: unknown } } | null : undefined;
     const absolute = typeof fixtures?.serenityJs?.clone === 'string' ? fixtures.serenityJs.clone : join(context.home, 'serenity-js');
-    const clone = relative(context.home, absolute);
-    if (clone.startsWith('..') || clone === '') {
+    // as the paths are recorded, without resolving links
+    const clone = relative(context.home, absolute).split(sep).join('/');
+    if (clone === '' || isAbsolute(clone) || clone.split('/').includes('..')) {
         throw new Error(`the round's serenity-js checkout, ${ absolute }, isn't in the home directory, ${ context.home }, which the converted conditions.json records it from`);
     }
     // the reviewer's verdicts on a run without a result, which no results directory would keep
@@ -234,10 +241,9 @@ export function convertRound(original: string, out: string, context: ConversionC
             const stream = store.run(run.id).read('stream');
             const readsOf = (text: string | undefined) => text === undefined ? undefined : adapterOf(run.agent).parseStream(text, { timedOut: recordedResult.timedOut, skills: context.skills }).skillReads;
             // the stream as recorded, and as the redactions leave it, which is the one archived
-            for (const parsed of [ stream, stream === undefined ? undefined : redactedIn(stream, context.redactions).text ]) {
-                if (! isDeepStrictEqual(readsOf(parsed), recordedResult.skillReads) || ! isDeepStrictEqual(converted.trace.skillReads, recordedResult.skillReads)) {
-                    throw new Error(`run ${ run.id }'s stream, parsed again, doesn't give the skill reads its result.json recorded`);
-                }
+            const archived = stream === undefined ? undefined : redactedIn(stream, 'stream.jsonl', context.redactions).text;
+            if (! isDeepStrictEqual(converted.trace.skillReads, recordedResult.skillReads) || [ stream, archived ].some(text => ! isDeepStrictEqual(readsOf(text), recordedResult.skillReads))) {
+                throw new Error(`run ${ run.id }'s stream, parsed again, doesn't give the skill reads its result.json recorded`);
             }
             results.saveResult(converted);
             mark(`pilot/runs/${ run.id }/result.json`, 'converted', `${ layout }/runs/${ run.id }/result.json`);
@@ -249,8 +255,12 @@ export function convertRound(original: string, out: string, context: ConversionC
                     throw new Error(`${ from } isn't a file of the round's own, which the manifest lists: is pilot/runs/${ run.id } a link?`);
                 }
                 mkdirSync(dirname(join(out, to)), { recursive: true });
-                const content = readFileSync(join(original, from), 'utf8');
-                const { text, counts } = redactedIn(content, context.redactions);
+                const raw = readFileSync(join(original, from));
+                const content = raw.toString('utf8');
+                const { text, counts } = redactedIn(content, file, context.redactions);
+                if (text !== content && ! Buffer.from(content, 'utf8').equals(raw)) {
+                    throw new Error(`${ from } isn't UTF-8 text, which a redaction could write back as it was`);
+                }
                 if (text === content) {
                     copyFileSync(join(original, from), join(out, to));
                     mark(from, 'copied', to);

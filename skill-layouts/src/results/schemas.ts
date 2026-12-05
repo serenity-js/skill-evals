@@ -82,7 +82,7 @@ const integrities = z.record(aString, aString, { error: 'an object' });
 /** Where the packages the runs installed came from, and each installed tarball's npm integrity hash */
 export const PackageSourceRecord = z.discriminatedUnion('kind', [
     // a checkout's path is relative to the home directory, so the results name nobody's
-    z.strictObject({ kind: z.literal('checkouts'), checkouts: z.array(z.strictObject({ path: aString.refine(path => ! isAbsolute(path) && ! path.startsWith('..'), { error: 'a path relative to the home directory' }), commit }, { error: 'an object' }), { error: 'a list' }), tarballs: integrities }),
+    z.strictObject({ kind: z.literal('checkouts'), checkouts: z.array(z.strictObject({ path: aString.refine(path => ! isAbsolute(path) && ! path.split(/[/\\]/).includes('..'), { error: 'a path relative to the home directory' }), commit }, { error: 'an object' }), { error: 'a list' }), tarballs: integrities }),
     z.strictObject({ kind: z.literal('workspace'), root: aString, commit, tarballs: integrities }),
     z.strictObject({ kind: z.literal('registry'), versions: z.record(aString, aString, { error: 'an object' }), tarballs: integrities }),
 ], { error: 'one of checkouts, workspace, registry' });
