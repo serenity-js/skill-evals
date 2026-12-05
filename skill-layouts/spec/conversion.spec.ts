@@ -66,6 +66,8 @@ describe('converting a recorded round', () => {
         guide: { cites: (id, item) => id === 'aaaa0001' && item === 'structure' },
         skills: harnessSkillDirectories(),
         hashOf,
+        home: '/home/someone',
+        redactions: [ { rule: 'generic-api-key', pattern: /("apiCallId":")[^"]*(")/g } ],
     });
 
     beforeEach(() => {
@@ -86,7 +88,7 @@ describe('converting a recorded round', () => {
             },
             agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' } },
         }));
-        write(join(mode, 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/clones/serenity-js', commit: '3'.repeat(40) } }));
+        write(join(mode, 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/home/someone/Projects/serenity-js', commit: '3'.repeat(40) } }));
         write(join(mode, 'review', 'scores.json'), JSON.stringify({ aaaa0001: { 'structure': 'pass', 'actor-names': 'fail', 'grouping': '' }, bbbb0001: { structure: '' } }));
         write(join(mode, 'review', 'aaaa0001.md'), '# the packet\n');
         write(join(mode, 'summary.json'), '{}\n');
@@ -146,7 +148,7 @@ describe('converting a recorded round', () => {
 
         expect(readFileSync(lockfilePath, 'utf8')).toBe(lockfile);
         expect(new ResultsDirectory(join(out, 'b'), nodeFilesystem()).conditions()).toEqual({
-            packages: { kind: 'checkouts', checkouts: [ { path: '/clones/serenity-js', commit: '3'.repeat(40) } ], tarballs: { '@serenity-js/core': 'sha512-core' } },
+            packages: { kind: 'checkouts', checkouts: [ { path: 'Projects/serenity-js', commit: '3'.repeat(40) } ], tarballs: { '@serenity-js/core': 'sha512-core' } },
             skills: { shipped: true, hash: SHA('b'), hidden: [ 'serenity-js-screenplay' ] },
             specs: { commit: 'f'.repeat(40), cases: { '9-new-interface': { request: SHA('9'), rules: SHA('c') } } },
             templates: { [REPOSITORY]: '2'.repeat(40) },
@@ -177,6 +179,27 @@ describe('converting a recorded round', () => {
             expect(of(kept)).toMatchObject({ as: 'originals only', to: [] });
         }
         expect(json(join(out, 'manifest.json'))).toEqual(manifest);
+    });
+
+    it("records the serenity-js checkout by its path from the home directory, and refuses one outside it, so the results name nobody's home", () => {
+        write(join(original, 'pilot', 'fixtures.json'), JSON.stringify({ serenityJs: { clone: '/clones/serenity-js', commit: '3'.repeat(40) } }));
+
+        expect(() => convertRound(original, out, context())).toThrow("the round's serenity-js checkout, /clones/serenity-js, isn't in the home directory, /home/someone, which the converted conditions.json records it from");
+    });
+
+    it('redacts what the redactions find in the files it copies, says so in the manifest, and still checks the skill reads', () => {
+        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n`;
+        write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), stream);
+
+        const { manifest } = convertRound(original, out, context());
+        const copy = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8');
+
+        expect(copy).toBe(stream.replace('c2VjcmV0', '[redacted: generic-api-key]'));
+        expect(manifest.find(entry => entry.path === 'pilot/runs/aaaa0001/stream.jsonl')).toEqual({
+            path: 'pilot/runs/aaaa0001/stream.jsonl', sha256: `sha256:${ createHash('sha256').update(stream).digest('hex') }`, as: 'redacted', to: [ 'b/runs/aaaa0001/stream.jsonl' ],
+            redacted: { 'generic-api-key': 1 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
+        });
+        expect(manifest.find(entry => entry.path === 'pilot/runs/bbbb0001/stream.jsonl')?.as).toBe('copied');
     });
 
     it("refuses a run whose stream, parsed again, doesn't give the skill reads its result recorded", () => {

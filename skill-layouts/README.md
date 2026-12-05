@@ -567,6 +567,13 @@ results from before a reparse, the earlier scores and summaries, `compare.md` an
 results from before `--rescore-checks` stay in the originals only.
 `<out>/<round>/manifest.json` lists every original file once, with its SHA-256, and what became of it.
 
+A copy has one thing redacted: Copilot's `apiCallId`, an encrypted ID it writes into its stream for each model call,
+which nothing reads, and which gitleaks' generic-api-key rule takes for a key. Each becomes
+`[redacted: generic-api-key]`, and the manifest lists the file as redacted, with how many values were redacted and the
+copy's SHA-256. The converted `conditions.json` records the serenity-js checkout the runs were packed from by its path
+from the home directory, such as `Projects/serenity-js`, so the results name nobody's home; the conversion refuses one
+outside it.
+
 The conversion refuses to convert anything unless each request is its case: its prompt is the case's `prompt.md`, its
 fixture is its project's `fixture/`, its reference solution is `expected/`, and the checklist's items it exercises are
 the case's rules. So the converted `conditions.json` records each case's request hash as the specs have it today,

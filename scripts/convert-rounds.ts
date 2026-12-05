@@ -6,6 +6,7 @@
 // results directory for each layout, with manifest.json, which lists every original file and what became of it. The
 // specs are those the requests became: the conversion refuses them unless each request is its case.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -59,6 +60,10 @@ const context = {
     guide: ReviewGuide.parse(readFileSync(REVIEW_GUIDE, 'utf8'), CHECKLIST),
     skills: harnessSkillDirectories(),
     hashOf,
+    home: homedir(),
+    // Copilot's encrypted ID of each model call, which gitleaks' generic-api-key rule takes for a key: not one the scans
+    // know, but nothing reads it, so the archive has none
+    redactions: [ { rule: 'generic-api-key', pattern: /("apiCallId":")[^"]*(")/g } ],
 };
 
 for (const round of positionals.map(path => resolve(path))) {
@@ -80,5 +85,5 @@ for (const round of positionals.map(path => resolve(path))) {
         }
     })();
     const counts = (as: string) => manifest.filter(entry => entry.as === as).length;
-    console.log(`${ basename(round) }: ${ Object.entries(layouts).map(([ layout, runs ]) => `${ layout } ${ runs }`).join(', ') } runs; of its ${ manifest.length } files, ${ counts('converted') } converted, ${ counts('copied') } copied, ${ counts('originals only') } in the originals only: ${ converted }`);
+    console.log(`${ basename(round) }: ${ Object.entries(layouts).map(([ layout, runs ]) => `${ layout } ${ runs }`).join(', ') } runs; of its ${ manifest.length } files, ${ counts('converted') } converted, ${ counts('copied') } copied, ${ counts('redacted') } copied with redactions, ${ counts('originals only') } in the originals only: ${ converted }`);
 }
