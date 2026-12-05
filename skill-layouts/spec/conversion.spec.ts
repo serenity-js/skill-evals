@@ -11,7 +11,7 @@ import { hashOf } from '../src/conditions.ts';
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { nodeFilesystem } from '../src/judging/filesystem.ts';
 import { type Request } from '../src/requests.ts';
-import { casesAreRequests, type ConversionContext, convertRound } from '../src/results/conversion.ts';
+import { casesAreRequests, type ConversionContext, convertRound, COPILOT_CALL_IDS } from '../src/results/conversion.ts';
 import { ResultsDirectory } from '../src/results/results-directory.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
@@ -67,7 +67,7 @@ describe('converting a recorded round', () => {
         skills: harnessSkillDirectories(),
         hashOf,
         home: '/home/someone',
-        redactions: [ { rule: 'generic-api-key', files: [ 'stream.jsonl' ], pattern: /("apiCallId":")[^"]*(")/g } ],
+        redactions: [ COPILOT_CALL_IDS ],
     });
 
     beforeEach(() => {
@@ -197,7 +197,9 @@ describe('converting a recorded round', () => {
     });
 
     it('redacts what the redactions find in the files it copies, says so in the manifest, and still checks the skill reads', () => {
-        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n{"type":"assistant.usage","data":{"apiCallId":"b3RoZXI="}}\n`;
+        // the ID of a call, as Copilot writes it three times, one with an escaped quote, and a previousResponseId of none
+        const stream = `${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"c2VjcmV0"}}\n{"type":"model.call_start","data":{"previousResponseId":"c2VjcmV0","next":null}}\n`
+            + `{"type":"session.usage_checkpoint","data":{"model_call_id": "a\\"b"}}\n{"type":"model.call_start","data":{"previousResponseId":null,"empty":{"model_call_id":""}}}\n`;
         write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), stream);
         // a diff that has one too is the agent's change, which is archived as it was reviewed
         write(join(original, 'pilot', 'runs', 'aaaa0001', 'diff.patch'), '+ {"apiCallId":"c2VjcmV0"}\n');
@@ -205,11 +207,12 @@ describe('converting a recorded round', () => {
         const { manifest } = convertRound(original, out, context());
         const copy = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8');
 
-        expect(copy).toBe(stream.replace('c2VjcmV0', '[redacted: generic-api-key]').replace('b3RoZXI=', '[redacted: generic-api-key]'));
+        expect(copy).toBe(`${ STREAM }{"type":"assistant.usage","data":{"apiCallId":"[redacted: generic-api-key]"}}\n{"type":"model.call_start","data":{"previousResponseId":"[redacted: generic-api-key]","next":null}}\n`
+            + `{"type":"session.usage_checkpoint","data":{"model_call_id": "[redacted: generic-api-key]"}}\n{"type":"model.call_start","data":{"previousResponseId":null,"empty":{"model_call_id":""}}}\n`);
         expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'diff.patch'), 'utf8')).toBe('+ {"apiCallId":"c2VjcmV0"}\n');
         expect(manifest.find(entry => entry.path === 'pilot/runs/aaaa0001/stream.jsonl')).toEqual({
             path: 'pilot/runs/aaaa0001/stream.jsonl', sha256: `sha256:${ createHash('sha256').update(stream).digest('hex') }`, as: 'redacted', to: [ 'b/runs/aaaa0001/stream.jsonl' ],
-            redacted: { 'generic-api-key': 2 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
+            redacted: { 'generic-api-key': 3 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
         });
         expect(manifest.find(entry => entry.path === 'pilot/runs/bbbb0001/stream.jsonl')?.as).toBe('copied');
     });

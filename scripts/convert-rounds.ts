@@ -18,7 +18,7 @@ import { harnessSkillDirectories, LAYOUTS_SKILLS } from '../skill-layouts/src/ha
 import { ReviewGuide } from '../skill-layouts/src/judging/review-guide.ts';
 import { evalRoot } from '../skill-layouts/src/layouts.ts';
 import { loadRequests } from '../skill-layouts/src/requests.ts';
-import { casesAreRequests, convertRound } from '../skill-layouts/src/results/conversion.ts';
+import { casesAreRequests, convertRound, COPILOT_CALL_IDS } from '../skill-layouts/src/results/conversion.ts';
 import { REVIEW_GUIDE } from '../skill-layouts/src/review.ts';
 import { gitDirectoryDiff } from '../skill-layouts/src/rules.ts';
 import { Specs } from '../skill-layouts/src/specs.ts';
@@ -61,10 +61,7 @@ const context = {
     skills: harnessSkillDirectories(),
     hashOf,
     home: homedir(),
-    // Copilot's encrypted ID of each model call, which gitleaks' generic-api-key rule takes for a key: not one the scans
-    // know, but nothing reads it, so the archive has none. Copilot writes it as apiCallId, and again as the next call's
-    // previousResponseId and in a usage checkpoint's model_call_id
-    redactions: [ { rule: 'generic-api-key', files: [ 'stream.jsonl' ], pattern: /("(?:apiCallId|previousResponseId|model_call_id)":")(?:[^"\\]|\\.)*(")/g } ],
+    redactions: [ COPILOT_CALL_IDS ],
 };
 
 for (const round of positionals.map(path => resolve(path))) {

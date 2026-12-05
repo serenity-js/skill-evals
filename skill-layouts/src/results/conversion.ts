@@ -70,6 +70,17 @@ export interface ConvertedRound {
     manifest: ManifestEntry[];
 }
 
+/**
+ * Copilot's encrypted ID of each model call, which gitleaks' generic-api-key rule takes for a key: not a credential
+ * the scans know, but nothing reads it, so the archive has none. Copilot writes each as apiCallId, and again as the
+ * next call's previousResponseId and in a usage checkpoint's model_call_id, in its stream's JSON lines
+ */
+export const COPILOT_CALL_IDS = {
+    rule: 'generic-api-key',
+    files: [ 'stream.jsonl' ],
+    pattern: /("(?:apiCallId|previousResponseId|model_call_id)"\s*:\s*")(?:[^"\\]|\\.)+(")/g,
+} as const;
+
 const PATTERN_RULES = new Set<string>(CHECKLIST.filter(item => item.scoredBy === 'patterns').map(item => item.id));
 
 /** The files of an original run that aren't copied: the result is converted, and the result before a reparse is history */
