@@ -195,7 +195,9 @@ function integritiesOf(lockfile: string): Record<string, string> {
 /**
  * Converts the round in `original`, whose results are in `original/pilot/`, into `out`, a results directory for each
  * layout the round ran, and returns what it wrote, with the manifest of every original file. It refuses a run whose
- * stream, parsed again, doesn't give the skill reads its result recorded.
+ * stream, parsed again, as recorded or as redacted, doesn't give the skill reads its result recorded; a field of a
+ * result.json it has no place for, or one of another run; the reviewer's verdicts on a run it doesn't convert; a link
+ * in the round; a serenity-js checkout outside the home directory; and a redaction that would corrupt what it copies.
  */
 export function convertRound(original: string, out: string, context: ConversionContext): ConvertedRound {
     for (const { rule, pattern } of context.redactions) {
@@ -337,7 +339,7 @@ export function convertRound(original: string, out: string, context: ConversionC
     for (const entry of entries.filter(each => each.as === 'copied' || each.as === 'redacted')) {
         for (const to of entry.to) {
             if (sha256Of(join(out, to)) !== (entry.redactedSha256 ?? entry.sha256)) {
-                throw new Error(`${ to } isn't byte for byte the original ${ entry.path }`);
+                throw new Error(`${ to } isn't byte for byte the ${ entry.as === 'redacted' ? 'redacted copy of' : 'original' } ${ entry.path }`);
             }
         }
     }

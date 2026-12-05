@@ -561,15 +561,15 @@ node scripts/convert-rounds.ts --specs ~/Projects/my-specs --out ~/rounds ~/skil
 ```
 
 Each round's `pilot/` becomes `<out>/<round>/<layout>/`, a results directory for each layout the round ran, with its
-runs that have a result. The runs' streams, logs, diffs and replies are copied byte for byte, `result.json` is
-rewritten in the new shape, and `review/scores.json` becomes each layout's `reviews.json`. The review packets, the
+runs that have a result. The runs' streams, logs, diffs and replies are copied byte for byte, but for the redactions
+below, `result.json` is rewritten in the new shape, and `review/scores.json` becomes each layout's `reviews.json`. The review packets, the
 results from before a reparse, the earlier scores and summaries, `compare.md` and the archive of the focus round's
 results from before `--rescore-checks` stay in the originals only.
 `<out>/<round>/manifest.json` lists every original file once, with its SHA-256, and what became of it.
 
-A stream's copy has one thing redacted: Copilot's encrypted ID of each model call, which it writes as `apiCallId`,
-and again as the next call's `previousResponseId` and in a usage checkpoint's `model_call_id`. Nothing reads it, and
-gitleaks' generic-api-key rule takes it for a key. Each becomes `[redacted: generic-api-key]`,
+A stream's copy has one thing redacted, whichever agent's it is: Copilot's encrypted ID of each model call, which it
+writes as `apiCallId`, and again as the next call's `previousResponseId` and in a usage checkpoint's `model_call_id`.
+Nothing reads it, and gitleaks' generic-api-key rule takes it for a key. Each becomes `[redacted: generic-api-key]`,
 and the manifest lists the file as redacted, with how many values were redacted and the copy's SHA-256. The other
 files, the agents' diffs among them, are copied as they were reviewed. The converted `conditions.json` records the
 serenity-js checkout the runs were packed from by its path from the home directory, such as `Projects/serenity-js`,
