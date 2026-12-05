@@ -567,8 +567,9 @@ results from before a reparse, the earlier scores and summaries, `compare.md` an
 results from before `--rescore-checks` stay in the originals only.
 `<out>/<round>/manifest.json` lists every original file once, with its SHA-256, and what became of it.
 
-A stream's copy has one thing redacted: Copilot's `apiCallId`, an encrypted ID it writes for each model call, which
-nothing reads, and which gitleaks' generic-api-key rule takes for a key. Each becomes `[redacted: generic-api-key]`,
+A stream's copy has one thing redacted: Copilot's encrypted ID of each model call, which it writes as `apiCallId`,
+and again as the next call's `previousResponseId` and in a usage checkpoint's `model_call_id`. Nothing reads it, and
+gitleaks' generic-api-key rule takes it for a key. Each becomes `[redacted: generic-api-key]`,
 and the manifest lists the file as redacted, with how many values were redacted and the copy's SHA-256. The other
 files, the agents' diffs among them, are copied as they were reviewed. The converted `conditions.json` records the
 serenity-js checkout the runs were packed from by its path from the home directory, such as `Projects/serenity-js`,

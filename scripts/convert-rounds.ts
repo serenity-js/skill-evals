@@ -62,8 +62,9 @@ const context = {
     hashOf,
     home: homedir(),
     // Copilot's encrypted ID of each model call, which gitleaks' generic-api-key rule takes for a key: not one the scans
-    // know, but nothing reads it, so the archive has none
-    redactions: [ { rule: 'generic-api-key', files: [ 'stream.jsonl' ], pattern: /("apiCallId":")(?:[^"\\]|\\.)*(")/g } ],
+    // know, but nothing reads it, so the archive has none. Copilot writes it as apiCallId, and again as the next call's
+    // previousResponseId and in a usage checkpoint's model_call_id
+    redactions: [ { rule: 'generic-api-key', files: [ 'stream.jsonl' ], pattern: /("(?:apiCallId|previousResponseId|model_call_id)":")(?:[^"\\]|\\.)*(")/g } ],
 };
 
 for (const round of positionals.map(path => resolve(path))) {
