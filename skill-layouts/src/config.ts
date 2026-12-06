@@ -2,8 +2,10 @@
 // harness's own directory, where config.json and the local API server are.
 import { join } from 'node:path';
 
+import { z } from 'zod';
+
 import { type Agent, AGENTS } from './agents/index.ts';
-import { expecting, fields, read } from './records.ts';
+import { read } from './schemas/problems.ts';
 
 /** The harness's own directory, skill-layouts/ */
 export const evalRoot = import.meta.dirname.replace(/[/\\]src$/, '');
@@ -16,18 +18,19 @@ export interface Config {
     testTimeoutMinutes: number;
 }
 
-const aString = expecting('a string', value => typeof value === 'string');
-const minutes = expecting('a number of minutes, more than 0', value => typeof value === 'number' && value > 0);
-const aPort = expecting('a port, 1 to 65535', value => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65_535);
+const aString = z.string({ error: 'a string' });
+const minutes = z.number({ error: 'a number of minutes, more than 0' }).gt(0, { error: 'a number of minutes, more than 0' });
+const aPort = z.int({ error: 'a port, 1 to 65535' }).min(1, { error: 'a port, 1 to 65535' }).max(65_535, { error: 'a port, 1 to 65535' });
 
-const CONFIG = fields({
-    models: fields(Object.fromEntries(AGENTS.map(agent => [ agent, aString ]))),
-    apiServer: fields({ port: aPort }),
+// fields it doesn't take are left as they are, as a config.json from before a field was removed has them
+const CONFIG = z.looseObject({
+    models: z.looseObject(Object.fromEntries(AGENTS.map(agent => [ agent, aString ])) as Record<Agent, typeof aString>, { error: 'an object' }),
+    apiServer: z.looseObject({ port: aPort }, { error: 'an object' }),
     runTimeoutMinutes: minutes,
     testTimeoutMinutes: minutes,
-});
+}, { error: 'an object' });
 
 /** The harness's config.json, read and checked field by field */
 export function loadConfig(root: string = evalRoot): Config {
-    return read<Config>(join(root, 'config.json'), CONFIG);
+    return read(CONFIG, join(root, 'config.json'));
 }

@@ -7,13 +7,15 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
+import { z } from 'zod';
+
 import { type ApiServerUrls, fillInUrls } from './api-server.ts';
 import { gitEntryProblem, isGitEntry } from './git.ts';
 import { type Api, APIS } from './outcome.ts';
-import { aCommit, aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
 import { isReservedVariable } from './runs.ts';
+import { parseJson, problemsIn } from './schemas/problems.ts';
 import { isVariableName, projectPathProblem } from './working-copy-paths.ts';
 
 /** cases/<case>/case.json. The prompt is cases/<case>/prompt.md, and the reference solution is cases/<case>/expected/ */
@@ -51,28 +53,39 @@ export interface ProjectDefinition {
     ignored?: string[];
 }
 
-const CASE = onlyFields({
+const aString = z.string({ error: 'a string' });
+const listOf = <T extends z.ZodType>(item: T) => z.array(item, { error: 'a list' });
+
+/**
+ * A commit, as the files the harness reads name one: hexadecimal, and nothing else. That's what keeps it out of the
+ * syntax a command would read it as something other than an object: no `-` to make it an option, which
+ * `git archive --output=<file>` would answer by truncating that file before failing, and no `:`, `..` or `@{` to make
+ * it a path or another revision. It takes any length, since how far a commit is abbreviated says nothing about that.
+ */
+const aCommit = aString.regex(/^[0-9a-f]+$/, { error: 'a commit SHA, as hexadecimal' });
+
+const SKILL_FILE_EXPECTED = 'a skill file, as <package>/<skill>/<path>';
+
+const CASE = z.strictObject({
     kind: aString,
     project: aString,
     rules: listOf(aString),
-    skills: listOf(expecting('a skill file, as <package>/<skill>/<path>', value => typeof value === 'string' && SKILL_FILE.test(value))),
-    apis: listOf(oneOf(APIS)),
-});
+    skills: listOf(z.string({ error: SKILL_FILE_EXPECTED }).regex(SKILL_FILE, { error: SKILL_FILE_EXPECTED })),
+    apis: listOf(z.enum(APIS, { error: `one of ${ APIS.join(', ') }` })),
+}, { error: 'an object' });
 
-const PROJECT = onlyFields(
-    { template: onlyFields({ repository: aString, commit: aCommit }) },
-    {
-        replacements: listOf(onlyFields({ file: aString, text: aString, with: aString })),
-        directories: entriesOf(aString),
-        ignored: listOf(aString),
-    },
-);
+const PROJECT = z.strictObject({
+    template: z.strictObject({ repository: aString, commit: aCommit }, { error: 'an object' }),
+    replacements: listOf(z.strictObject({ file: aString, text: aString, with: aString }, { error: 'an object' })).optional(),
+    directories: z.record(z.string(), aString, { error: 'an object' }).optional(),
+    ignored: listOf(aString).optional(),
+}, { error: 'an object' });
 
-/** `location`'s JSON, as `file` names it, when it passes the check; otherwise undefined, with what's wrong with it in `problems` */
-function readJson<T>(location: string, file: string, check: Check, problems: string[]): T | undefined {
+/** `location`'s JSON, as `file` names it, when it passes `schema`; otherwise undefined, with what's wrong with it in `problems` */
+function readJson<T>(location: string, file: string, schema: z.ZodType<T>, problems: string[]): T | undefined {
     try {
         const json = parseJson(readFileSync(location, 'utf8'), file);
-        const found = problemsIn(json, check, file);
+        const found = problemsIn(schema, json, file);
         problems.push(...found);
         return found.length === 0 ? json as T : undefined;
     }

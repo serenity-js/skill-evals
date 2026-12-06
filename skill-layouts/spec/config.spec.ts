@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { loadConfig } from '../src/config.ts';
-import { aString, fields, listOf, onlyFields, problemsIn, read } from '../src/records.ts';
+import { read } from '../src/schemas/problems.ts';
 
 describe('the files the harness reads', () => {
 
@@ -18,41 +19,25 @@ describe('the files the harness reads', () => {
     };
 
     beforeEach(() => {
-        directory = mkdtempSync(join(tmpdir(), 'skill-layouts-records-'));
+        directory = mkdtempSync(join(tmpdir(), 'skill-layouts-config-'));
     });
     afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-    describe('every field that is wrong', () => {
+    it("names the file when it isn't JSON", () => {
+        const file = write('case.json', '{ not json');
 
-        it('is reported, not just the first', () => {
-            const file = write('case.json', { tags: [ 1, 'a', 2 ] });
+        expect(() => read(z.strictObject({ name: z.string() }), file)).toThrow(`${ file } isn't JSON`);
+    });
 
-            expect(() => read(file, fields({ name: aString, tags: listOf(aString) }))).toThrow([
-                `${ file }: name is missing`,
-                `${ file }: tags[0] is 1, not a string`,
-                `${ file }: tags[2] is 2, not a string`,
-            ].join('\n'));
-        });
+    it('reports every field that is wrong, not just the first, each with its path and the file', () => {
+        const file = write('case.json', { tags: [ 1, 'a', 2 ] });
+        const schema = z.strictObject({ name: z.string({ error: 'a string' }), tags: z.array(z.string({ error: 'a string' })) });
 
-        it('is listed by problemsIn, one per field', () => {
-            const check = fields({ name: aString, tags: listOf(aString) });
-
-            expect(problemsIn({ name: 'a', tags: [ 'b' ] }, check, 'case.json')).toEqual([]);
-            expect(problemsIn({ tags: [ 1 ] }, check, 'case.json')).toEqual([ 'case.json: name is missing', 'case.json: tags[0] is 1, not a string' ]);
-        });
-
-        it('includes a field onlyFields doesn\'t take, such as a misspelt optional one', () => {
-            const check = onlyFields({ name: aString }, { tags: listOf(aString) });
-
-            expect(problemsIn({ name: 'a', tag: [ 'b' ] }, check, 'case.json')).toEqual([ "case.json: tag isn't a field it takes: name, tags" ]);
-            expect(problemsIn({ name: 'a', tag: [ 'b' ] }, fields({ name: aString }, { tags: listOf(aString) }), 'case.json')).toEqual([]);
-        });
-
-        it("names the file when it isn't JSON", () => {
-            const file = write('case.json', '{ not json');
-
-            expect(() => read(file, fields({ name: aString }))).toThrow(`${ file } isn't JSON`);
-        });
+        expect(() => read(schema, file)).toThrow([
+            `${ file }: name is missing`,
+            `${ file }: tags[0] is 1, not a string`,
+            `${ file }: tags[2] is 2, not a string`,
+        ].join('\n'));
     });
 
     describe('loadConfig', () => {

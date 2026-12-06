@@ -8,11 +8,12 @@ import { basename, join } from 'node:path';
 
 import { Lang, type NapiConfig, parse, type SgNode } from '@ast-grep/napi';
 import { parse as parseYaml } from 'yaml';
+import { z } from 'zod';
 
 import type { run as runCommand } from './child-processes.ts';
 import { GIT_SETTINGS, gitEnvironment } from './git.ts';
 import { addedLinesOf } from './project.ts';
-import { aString, type Check, expecting, Invalid, oneOf, onlyFields, problemsIn } from './records.ts';
+import { problemsIn, refused } from './schemas/problems.ts';
 import { filesUnder } from './tree.ts';
 import { Verdict } from './verdict.ts';
 
@@ -259,22 +260,29 @@ export interface RuleFrontmatter {
 export const SKILL_FILE = /^(@[\w.-]+\/)?[\w.-]+\/[\w.-]+\/[^#\s]+$/;
 const SKILL_SECTION = /^(@[\w.-]+\/)?[\w.-]+\/[\w.-]+\/[^#\s]+#\S+$/;
 
-const aTitle = expecting('a line of text', value => typeof value === 'string' && value.trim() !== '' && ! value.includes('\n'));
-const FRONTMATTER = onlyFields(
-    { title: aTitle, source: expecting('a section of a skill file, as <package>/<skill>/<path>#<section>', value => typeof value === 'string' && SKILL_SECTION.test(value)) },
-    { followsTheProject: oneOf(FOLLOWS_THE_PROJECT) },
-);
+const aString = z.string({ error: 'a string' });
+const aTitle = z.string({ error: 'a line of text' }).refine(value => value.trim() !== '' && ! value.includes('\n'), { error: 'a line of text' });
+const SKILL_SECTION_EXPECTED = 'a section of a skill file, as <package>/<skill>/<path>#<section>';
+const FRONTMATTER = z.strictObject({
+    title: aTitle,
+    source: z.string({ error: SKILL_SECTION_EXPECTED }).regex(SKILL_SECTION, { error: SKILL_SECTION_EXPECTED }),
+    followsTheProject: z.enum(FOLLOWS_THE_PROJECT, { error: `one of ${ FOLLOWS_THE_PROJECT.join(', ') }` }).optional(),
+}, { error: 'an object' });
 // with \r\n too, as a checkout with core.autocrlf has its files
 const FRONTMATTER_LINES = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?/;
 
-const anObject = expecting('an object', value => typeof value === 'object' && value !== null && ! Array.isArray(value));
-const refused = (why: string): Check => (_, path, file) => {
-    throw new Invalid([ `${ file }: ${ path } isn't allowed: ${ why }` ]);
-};
-const ruleFile = (id: string, what: string) => onlyFields(
-    { id: expecting(`${ id }, ${ what }`, value => value === id), language: expecting('TypeScript', value => value === 'TypeScript'), rule: anObject },
-    { constraints: anObject, utils: anObject, message: aString, note: aString, fix: refused('a rule finds code, and changes none'), transform: refused('a rule finds code, and changes none') },
-);
+const anObject = z.record(z.string(), z.unknown(), { error: 'an object' });
+const ruleFile = (id: string, what: string) => z.strictObject({
+    id: z.literal(id, { error: `${ id }, ${ what }` }),
+    language: z.literal('TypeScript', { error: 'TypeScript' }),
+    rule: anObject,
+    constraints: anObject.optional(),
+    utils: anObject.optional(),
+    message: aString.optional(),
+    note: aString.optional(),
+    fix: refused('a rule finds code, and changes none'),
+    transform: refused('a rule finds code, and changes none'),
+}, { error: 'an object' });
 
 export const isFile = (location: string) => existsSync(location) && statSync(location).isFile();
 export const isDirectory = (location: string) => existsSync(location) && statSync(location).isDirectory();
@@ -368,7 +376,7 @@ export class Rule {
         const text = content.slice(lines[0].length).trim();
         try {
             const frontmatter: unknown = parseYaml(lines[1]);
-            const problems = problemsIn(frontmatter, FRONTMATTER, file);
+            const problems = problemsIn(FRONTMATTER, frontmatter, file);
             return { frontmatter: problems.length === 0 ? frontmatter as RuleFrontmatter : undefined, text, problems };
         }
         catch (error) {
@@ -386,7 +394,7 @@ export class Rule {
             problems.push(`${ file } isn't YAML: ${ oneLine((error as Error).message) }`);
             return undefined;
         }
-        const found = problemsIn(parsed, ruleFile(id, what), file);
+        const found = problemsIn(ruleFile(id, what), parsed, file);
         if (found.length > 0) {
             problems.push(...found);
             return undefined;

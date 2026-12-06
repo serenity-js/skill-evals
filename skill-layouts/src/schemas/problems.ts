@@ -1,12 +1,33 @@
-// zod's issues as the harness's problem lines, so a file checked with a zod schema is reported as records.ts reports
-// the files it checks: `<file>: <path> is missing`, `<file>: <path> is <value>, not <expected>`, and
-// `<file>: <path> isn't a field it takes: <fields>`. Each leaf schema carries what it expects as its error, such as
+// The checks of the files the harness reads, such as a specs directory's, config.json and a results directory's, with
+// zod schemas. Every field that's wrong is reported, not just the first, each with its path and the file, as one line:
+// `<file>: <path> is missing`, `<file>: <path> is <value>, not <expected>`, and
+// `<file>: <path> isn't a field it takes: <fields>`, so a file can be fixed in one go, rather than failing with a
+// TypeError somewhere further on. Each leaf schema carries what it expects as its error, such as
 // `z.string({ error: 'a string' })`.
+import { readFileSync } from 'node:fs';
+
 import { z } from 'zod';
 
-import { Invalid, parseJson } from '../records.ts';
+/** What's wrong with a file: every field that isn't what the harness expects, one per line, each with its path. */
+export class Invalid extends Error {
 
-export { Invalid, parseJson };
+    readonly problems: readonly string[];
+
+    constructor(problems: readonly string[]) {
+        super(problems.join('\n'));
+        this.problems = problems;
+    }
+}
+
+/** `text`, the contents of `file`, parsed; or an error that names the file. */
+export function parseJson(text: string, file: string): unknown {
+    try {
+        return JSON.parse(text);
+    }
+    catch (error) {
+        throw new Error(`${ file } isn't JSON: ${ (error as Error).message }`);
+    }
+}
 
 const shown = (value: unknown) => {
     const json = JSON.stringify(value) ?? String(value);
@@ -59,6 +80,11 @@ function fieldsAt(schema: z.ZodType, path: readonly PropertyKey[], input: unknow
     return [];
 }
 
+const REFUSED = 'refused';
+
+/** A field a file may not have, whatever its value, and why, such as a rule's fix: `<file>: <path> isn't allowed: <why>` */
+export const refused = (why: string) => z.unknown().refine(() => false, { error: why, params: { [REFUSED]: true } }).optional();
+
 function linesOf(schema: z.ZodType, issue: z.core.$ZodIssue, file: string): string[] {
     const path = pathOf(issue.path);
     const input = (issue as { input?: unknown }).input;
@@ -69,6 +95,9 @@ function linesOf(schema: z.ZodType, issue: z.core.$ZodIssue, file: string): stri
     if (issue.code === 'invalid_key') {
         const parent = pathOf(issue.path.slice(0, -1));
         return [ `${ file }: ${ parent ? `${ parent } ` : '' }has the key ${ shown(issue.path.at(-1)) }, which isn't ${ issue.issues[0]?.message ?? 'one it takes' }` ];
+    }
+    if (issue.code === 'custom' && issue.params?.[REFUSED] === true) {
+        return [ `${ file }: ${ path } isn't allowed: ${ issue.message }` ];
     }
     if (issue.code === 'invalid_union' && 'discriminator' in issue && typeof issue.discriminator === 'string') {
         // the issue is on the discriminator, and its input is the object that has it
@@ -97,4 +126,9 @@ export function validated<S extends z.ZodType>(schema: S, value: unknown, file: 
         throw new Invalid(result.error.issues.flatMap(issue => linesOf(schema, issue, file)));
     }
     return result.data;
+}
+
+/** The JSON file `file`, parsed by `schema`; or an error that names the file, and every field that's wrong in it. */
+export function read<S extends z.ZodType>(schema: S, file: string): z.infer<S> {
+    return validated(schema, parseJson(readFileSync(file, 'utf8'), file), file);
 }

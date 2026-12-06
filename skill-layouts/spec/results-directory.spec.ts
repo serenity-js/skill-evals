@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ResultsDirectory } from '../src/results/results-directory.ts';
 import { Conditions, Plan, type PlannedRun, Reviews, type RunRecord } from '../src/results/schemas.ts';
 import { Summary } from '../src/results/summary.ts';
-import { problemsIn, validated } from '../src/schemas/problems.ts';
+import { problemsIn, refused, validated } from '../src/schemas/problems.ts';
 import { MemoryFilesystem } from './memory-filesystem.ts';
 import { conditionsOf } from './recorded-results.ts';
 
@@ -165,6 +165,14 @@ describe('problemsIn', () => {
             .toEqual([ "conditions.json: packages.extra isn't a field it takes: kind, checkouts, tarballs" ]);
         expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, kind: 'git' } }, 'conditions.json'))
             .toEqual([ 'conditions.json: packages.kind is "git", not one of checkouts, workspace, registry' ]);
+    });
+
+    it("says a refused field isn't allowed, and why, whatever its value, and lets a value without it pass", () => {
+        const rule = z.strictObject({ id: z.string({ error: 'a string' }), fix: refused('a rule finds code, and changes none') }, { error: 'an object' });
+
+        expect(problemsIn(rule, { id: 'a', fix: { template: 'x' } }, 'rule.yml')).toEqual([ "rule.yml: fix isn't allowed: a rule finds code, and changes none" ]);
+        expect(problemsIn(rule, { id: 'a', fix: null }, 'rule.yml')).toEqual([ "rule.yml: fix isn't allowed: a rule finds code, and changes none" ]);
+        expect(problemsIn(rule, { id: 'a' }, 'rule.yml')).toEqual([]);
     });
 
     it('names the file itself when the value is of the wrong kind, and returns the value when it passes', () => {

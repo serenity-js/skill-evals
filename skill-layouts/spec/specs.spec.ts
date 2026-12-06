@@ -226,10 +226,11 @@ describe('a specs directory', () => {
             ] ],
             [ "project.json's fields are wrong", () => editJson('projects/greeter/project.json', json => {
                 delete (json.template as Record<string, unknown>).commit;
-                json.directories = { VISITORS_DIR: 1 };
+                json.directories = { VISITORS_DIR: 1, 'NOT A NAME': 2 };
             }), [
                 'projects/greeter/project.json: template.commit is missing',
                 'projects/greeter/project.json: directories.VISITORS_DIR is 1, not a string',
+                'projects/greeter/project.json: directories["NOT A NAME"] is 2, not a string',
             ] ],
             [ "project.json's paths aren't inside the project", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { SHARED_DIR: '../shared', ROOT_DIR: '.', ABSOLUTE_DIR: '/tmp/visitors', EMPTY_DIR: '' };

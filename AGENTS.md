@@ -64,10 +64,10 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
   verdict is one of a list of directories, each with its verdict, so adding one adds an entry, and each agent is an
   adapter of its own
 - **Files the harness reads are validated field by field**, so that a malformed field is reported by its path in the
-  file, whichever file it's in: the results with zod schemas, in `src/results/schemas.ts`, whose issues
-  `src/schemas/problems.ts` reports as the harness's problem lines, and the other files with `records.ts`'s
-  combinators, until they move to zod too. They're read as strictly as their schema says. Don't make the harness's own
-  files lenient
+  file, whichever file it's in: each with a zod schema, such as those in `src/results/schemas.ts`, whose issues
+  `src/schemas/problems.ts` reports as the harness's problem lines. Each leaf schema says what it expects as its error,
+  such as `z.string({ error: 'a string' })`. They're read as strictly as their schema says. Don't make the harness's
+  own files lenient
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 
