@@ -1,10 +1,10 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { hashOf } from '../src/tree.ts';
+import { filesUnder, hashOf } from '../src/tree.ts';
 
 describe('hashOf', () => {
 
@@ -47,5 +47,62 @@ describe('hashOf', () => {
 
     it('hashes a single file too', () => {
         expect(hashOf(join(copy, 'package.json'))).toMatch(/^sha256:/);
+    });
+});
+
+describe('filesUnder', () => {
+
+    let root: string;
+    let directory: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-files-under-'));
+        directory = join(root, 'project');
+        mkdirSync(join(directory, 'spec', 'screenplay'), { recursive: true });
+        writeFileSync(join(directory, 'package.json'), '{}\n');
+        writeFileSync(join(directory, '.env'), 'A=1\n');
+        writeFileSync(join(directory, 'spec', 'screenplay', 'tasks.ts'), 'export const Add = 1;\n');
+        mkdirSync(join(root, 'outside'));
+        writeFileSync(join(root, 'outside', 'secret.txt'), 'secret\n');
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('lists the files at any depth, hidden ones too, relative to the directory, with / between directories, in order', () => {
+        expect(filesUnder(directory)).toEqual([ '.env', 'package.json', 'spec/screenplay/tasks.ts' ]);
+    });
+
+    it('leaves out a linked file, anything under a linked directory, and a link that leads nowhere', () => {
+        symlinkSync(join(root, 'outside', 'secret.txt'), join(directory, 'secret.txt'));
+        symlinkSync(join(root, 'outside'), join(directory, 'spec', 'outside'));
+        symlinkSync(join(root, 'nowhere'), join(directory, 'nowhere'));
+
+        expect(filesUnder(directory)).toEqual([ '.env', 'package.json', 'spec/screenplay/tasks.ts' ]);
+    });
+
+    it('walks into a directory whose name has a line break, as any other, which a glob pattern would skip', () => {
+        mkdirSync(join(directory, 'a\nb'));
+        writeFileSync(join(directory, 'a\nb', 'file.ts'), 'export {};\n');
+
+        expect(filesUnder(directory)).toContain('a\nb/file.ts');
+
+        mkdirSync(join(directory, 'a\nb', '.git'));
+
+        expect(() => filesUnder(directory)).toThrow(/a\nb[/\\]\.git is a \.git/);
+    });
+
+    it('lists nothing in an empty directory', () => {
+        mkdirSync(join(root, 'empty'));
+
+        expect(filesUnder(join(root, 'empty'))).toEqual([]);
+    });
+
+    it.each([
+        [ 'a .git directory', (at: string) => mkdirSync(join(at, '.git')) ],
+        [ 'a .git file', (at: string) => writeFileSync(join(at, '.git'), 'gitdir: /elsewhere\n') ],
+        [ 'a .GIT, in another case', (at: string) => mkdirSync(join(at, '.GIT')) ],
+    ])('throws at %s, at any depth, naming it', (_, make) => {
+        make(join(directory, 'spec', 'screenplay'));
+
+        expect(() => filesUnder(directory)).toThrow(/spec[/\\]screenplay[/\\]\.git is a \.git/i);
     });
 });

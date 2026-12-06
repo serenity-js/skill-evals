@@ -82,6 +82,24 @@ function fieldsAt(schema: z.ZodType, path: readonly PropertyKey[], input: unknow
 
 const REFUSED = 'refused';
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && ! Array.isArray(value);
+
+/**
+ * An object whose every own entry passes `entry`, whatever its key. Unlike z.record, which leaves out a key
+ * `__proto__`, though JSON.parse keeps it as an own key, and `Object.entries` lists it. Its entries are checked, not
+ * parsed: the object comes out as it went in, so `entry` mustn't transform. An unknown field of an object entry is
+ * reported without the fields it takes.
+ */
+export const recordOf = <T extends z.ZodType>(entry: T) => z.custom<Record<string, z.infer<T>>>(isObject, { error: 'an object' })
+    .superRefine((record, context) => {
+        for (const [ key, value ] of Object.entries(record)) {
+            const result = entry.safeParse(value, { reportInput: true });
+            for (const issue of result.success ? [] : result.error.issues) {
+                context.addIssue({ ...issue, path: [ key, ...issue.path ] } as z.core.$ZodRawIssue);
+            }
+        }
+    });
+
 /** A field a file may not have, whatever its value, and why, such as a rule's fix: `<file>: <path> isn't allowed: <why>` */
 export const refused = (why: string) => z.unknown().refine(() => false, { error: why, params: { [REFUSED]: true } }).optional();
 

@@ -232,6 +232,18 @@ describe('a specs directory', () => {
                 'projects/greeter/project.json: directories.VISITORS_DIR is 1, not a string',
                 'projects/greeter/project.json: directories["NOT A NAME"] is 2, not a string',
             ] ],
+            [ "project.json's commit isn't a string, and a directory's key is __proto__", () => editJson('projects/greeter/project.json', json => {
+                (json.template as Record<string, unknown>).commit = 123;
+                json.directories = JSON.parse('{ "__proto__": 1 }');
+            }), [
+                'projects/greeter/project.json: template.commit is 123, not a commit SHA, as hexadecimal',
+                'projects/greeter/project.json: directories.__proto__ is 1, not a string',
+            ] ],
+            [ "project.json's directories aren't an object", () => editJson('projects/greeter/project.json', json => {
+                json.directories = [ 'visitors' ];
+            }), [
+                'projects/greeter/project.json: directories is ["visitors"], not an object',
+            ] ],
             [ "project.json's paths aren't inside the project", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { SHARED_DIR: '../shared', ROOT_DIR: '.', ABSOLUTE_DIR: '/tmp/visitors', EMPTY_DIR: '' };
                 json.replacements = [ { file: '../package.json', text: 'a', with: 'b' }, { file: 'src/../../outside.ts', text: 'a', with: 'b' } ];
@@ -277,8 +289,12 @@ describe('a specs directory', () => {
                 // an example is read too, as runs are scored
                 symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/leak.ts'));
                 symlinkSync('/etc', path('rules/descriptive-names/fail/one-letter-names/after/secrets'));
+                // under a name with a line break, which a glob pattern would skip
+                mkdirSync(path('projects/greeter/fixture/a\nb'));
+                symlinkSync('/etc/passwd', path('projects/greeter/fixture/a\nb/passwd'));
             }, [
                 'cases/greet-a-visitor/expected/secrets is a symbolic link, which a specs directory may not have',
+                'projects/greeter/fixture/a\nb/passwd is a symbolic link, which a specs directory may not have',
                 'projects/greeter/fixture/escape is a symbolic link, which a specs directory may not have',
                 'rules/descriptive-names/fail/one-letter-names/after/secrets is a symbolic link, which a specs directory may not have',
                 'rules/descriptive-names/pass/leak.ts is a symbolic link, which a specs directory may not have',

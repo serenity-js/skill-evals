@@ -105,6 +105,15 @@ describe('a .git in a specs directory', () => {
         ]);
     });
 
+    it('is refused under a directory whose name has a line break, which a glob pattern would skip', () => {
+        rmSync(join(specs, EXAMPLE, '.git'), { recursive: true });
+        mkdirSync(join(specs, 'projects', 'greeter', 'fixture', 'a\nb', '.git'), { recursive: true });
+
+        expect(Specs.read(specs, () => '').validate()).toEqual([
+            'projects/greeter/fixture/a\nb/.git is a .git, which a specs directory may not have: git would take it for a repository\'s, and run what its configuration names',
+        ]);
+    });
+
     it('is allowed beside cases/, rules/ and projects/, where a specs directory that is a clone of its own has it', () => {
         rmSync(join(specs, EXAMPLE, '.git'), { recursive: true });
         setUpGit([ 'init', '--quiet' ], specs);

@@ -20,7 +20,7 @@ export interface Config {
 
 const aString = z.string({ error: 'a string' });
 const minutes = z.number({ error: 'a number of minutes, more than 0' }).gt(0, { error: 'a number of minutes, more than 0' });
-const aPort = z.int({ error: 'a port, 1 to 65535' }).min(1, { error: 'a port, 1 to 65535' }).max(65_535, { error: 'a port, 1 to 65535' });
+const aPort = z.number({ error: 'a port, 1 to 65535' }).refine(port => Number.isInteger(port) && port >= 1 && port <= 65_535, { error: 'a port, 1 to 65535' });
 
 // fields it doesn't take are left as they are, as a config.json from before a field was removed has them
 const CONFIG = z.looseObject({

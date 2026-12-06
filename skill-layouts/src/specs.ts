@@ -15,7 +15,7 @@ import { type Api, APIS } from './outcome.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
 import { isReservedVariable } from './runs.ts';
-import { parseJson, problemsIn } from './schemas/problems.ts';
+import { parseJson, problemsIn, recordOf } from './schemas/problems.ts';
 import { isVariableName, projectPathProblem } from './working-copy-paths.ts';
 
 /** cases/<case>/case.json. The prompt is cases/<case>/prompt.md, and the reference solution is cases/<case>/expected/ */
@@ -62,7 +62,7 @@ const listOf = <T extends z.ZodType>(item: T) => z.array(item, { error: 'a list'
  * `git archive --output=<file>` would answer by truncating that file before failing, and no `:`, `..` or `@{` to make
  * it a path or another revision. It takes any length, since how far a commit is abbreviated says nothing about that.
  */
-const aCommit = aString.regex(/^[0-9a-f]+$/, { error: 'a commit SHA, as hexadecimal' });
+const aCommit = z.string({ error: 'a commit SHA, as hexadecimal' }).regex(/^[0-9a-f]+$/, { error: 'a commit SHA, as hexadecimal' });
 
 const SKILL_FILE_EXPECTED = 'a skill file, as <package>/<skill>/<path>';
 
@@ -77,7 +77,7 @@ const CASE = z.strictObject({
 const PROJECT = z.strictObject({
     template: z.strictObject({ repository: aString, commit: aCommit }, { error: 'an object' }),
     replacements: listOf(z.strictObject({ file: aString, text: aString, with: aString }, { error: 'an object' })).optional(),
-    directories: z.record(z.string(), aString, { error: 'an object' }).optional(),
+    directories: recordOf(aString).optional(),
     ignored: listOf(aString).optional(),
 }, { error: 'an object' });
 
