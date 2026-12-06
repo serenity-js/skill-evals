@@ -67,6 +67,28 @@ describe("a project's replacements", () => {
     });
 });
 
+describe("--check-references' results", () => {
+
+    const results = ReferenceResults.in('/out');
+
+    it('go in <out>/check-references/', () => {
+        expect(results.directory).toBe(join('/out', 'check-references'));
+    });
+
+    it('keep the lockfile a resume installs next to the cases, not among them', () => {
+        expect(results.savedLockfile).toBe(join('/out', 'check-references', 'package-lock.json'));
+    });
+
+    it("keep each case's logs in cases/<case>/, so that no case's name clashes with the lockfile", () => {
+        expect(results.referenceLogs('package-lock.json')).toBe(join('/out', 'check-references', 'cases', 'package-lock.json'));
+        expect(results.referenceLogs('greet-a-visitor')).toBe(join('/out', 'check-references', 'cases', 'greet-a-visitor'));
+    });
+
+    it("keep the local API server's log with the case's logs", () => {
+        expect(results.referenceServerLog('greet-a-visitor')).toBe(join('/out', 'check-references', 'cases', 'greet-a-visitor', 'server.jsonl'));
+    });
+});
+
 describe("checking a specs directory's references", () => {
 
     let root: string;
@@ -93,7 +115,7 @@ describe("checking a specs directory's references", () => {
         return checksWith(command).check(found, read.projects.get(found.definition.project)!, templateProject, urls);
     };
     const directory = (name = 'greet-a-visitor') => join(work, 'references', name);
-    const logOf = (name: string) => join(results, 'greet-a-visitor', name);
+    const logOf = (name: string) => join(results, 'cases', 'greet-a-visitor', name);
 
     beforeEach(() => {
         root = mkdtempSync(join(tmpdir(), 'skill-layouts-case-references-'));

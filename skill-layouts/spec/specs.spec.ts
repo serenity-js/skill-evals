@@ -76,7 +76,7 @@ describe('a specs directory', () => {
             expect(greeter.fixture).toBe(join(FIXTURE, 'projects', 'greeter', 'fixture'));
         });
 
-        it('has its rules: those patterns score, and those only the judge does', () => {
+        it('has its rules: those patterns score, and those without patterns', () => {
             const rules = specs.rules;
 
             expect([ ...rules.keys() ]).toEqual([ 'const-over-let', 'descriptive-names', 'strict-equality' ]);
@@ -182,7 +182,7 @@ describe('a specs directory', () => {
                 'rules/descriptive-names/pass is a file, not a directory',
                 'rules/descriptive-names has no pass/ example: every rule has at least one pass/ and one fail/',
             ] ],
-            [ "a judged rule's directory example has after as a file", () => {
+            [ "a rule without patterns' directory example has after as a file", () => {
                 rmSync(path('rules/descriptive-names/fail/one-letter-names/after'), { recursive: true });
                 write('rules/descriptive-names/fail/one-letter-names/after', '');
             }, [
@@ -264,7 +264,7 @@ describe('a specs directory', () => {
             }), [
                 'projects/greeter/project.json: template.commit is "--output=/tmp/x", not a commit SHA, as hexadecimal',
             ] ],
-            [ "a rule has a hidden symbolic link in an example, which the judge's copy would keep", () => {
+            [ 'a rule has a hidden symbolic link in an example', () => {
                 write('rules/descriptive-names/pass/dotfiles/after/greeting.ts', 'export const greeting = () => `Hello!`;\n');
                 symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/dotfiles/after/.env'));
             }, [
@@ -273,7 +273,7 @@ describe('a specs directory', () => {
             [ 'a case, a project or a rule has a symbolic link in it', () => {
                 symlinkSync('/etc', path('cases/greet-a-visitor/expected/secrets'));
                 symlinkSync('../../../outside', path('projects/greeter/fixture/escape'));
-                // an example is read and copied too, into what the judge is given
+                // an example is read too, as runs are scored
                 symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/leak.ts'));
                 symlinkSync('/etc', path('rules/descriptive-names/fail/one-letter-names/after/secrets'));
             }, [
@@ -301,7 +301,7 @@ describe('a specs directory', () => {
             [ "a README's source isn't a skill's section", () => edit('rules/strict-equality/README.md', content => content.replace('SKILL.md#comparing-values', 'SKILL.md')), [
                 'rules/strict-equality/README.md: source is "@example/greetings/writing-greetings/SKILL.md", not a section of a skill file, as <package>/<skill>/<path>#<section>',
             ] ],
-            [ 'a judged rule follows the project', () => edit('rules/descriptive-names/README.md', content => content.replace('title:', 'followsTheProject: file\ntitle:')), [
+            [ 'a rule without patterns follows the project', () => edit('rules/descriptive-names/README.md', content => content.replace('title:', 'followsTheProject: file\ntitle:')), [
                 "rules/descriptive-names/README.md: followsTheProject only applies to a rule.yml's violations, and the rule has no rule.yml",
             ] ],
             [ "rule.yml isn't what the harness takes", () => edit('rules/strict-equality/rule.yml', content => content
@@ -321,7 +321,7 @@ describe('a specs directory', () => {
                 'rules/strict-equality/applies.yml: id is "strict-equality", not strict-equality.applies, the rule\'s directory and .applies',
             ] ],
             [ 'a rule has applies.yml without rule.yml', () => write('rules/descriptive-names/applies.yml', 'id: descriptive-names.applies\nlanguage: TypeScript\nrule:\n  kind: identifier\n'), [
-                'rules/descriptive-names has applies.yml, but no rule.yml: a pattern rule has both, and a rule the judge scores has README.md only',
+                'rules/descriptive-names has applies.yml, but no rule.yml: a pattern rule has both, and a rule without patterns has README.md only',
             ] ],
             [ 'a rule has no fail/ example', () => rmSync(path('rules/descriptive-names/fail'), { recursive: true }), [
                 'rules/descriptive-names has no fail/ example: every rule has at least one pass/ and one fail/',
@@ -339,7 +339,7 @@ describe('a specs directory', () => {
                 "rules/strict-equality/pass/compares-strictly.ts: the rule's verdict is fail, from compares-strictly.ts:1: name != '', not pass",
             ] ],
             [ 'a rule has rule.yml without applies.yml', () => rmSync(path('rules/strict-equality/applies.yml')), [
-                'rules/strict-equality has rule.yml, but no applies.yml: a pattern rule has both, and a rule the judge scores has README.md only',
+                'rules/strict-equality has rule.yml, but no applies.yml: a pattern rule has both, and a rule without patterns has README.md only',
             ] ],
         ])('%s', (_, breakIt, problems) => {
             breakIt();
@@ -371,7 +371,7 @@ describe('a specs directory', () => {
             expect(specs.rules.get('strict-equality')!.frontmatter?.followsTheProject).toBe('file');
         });
 
-        it("isn't judged: a judged rule's examples are only checked to be there", () => {
+        it("isn't scored: the examples of a rule without patterns are only checked to be there", () => {
             write('rules/descriptive-names/pass/one-letter.ts', 'export const g = 1;\n');
 
             expect(read(root).validate()).toEqual([]);

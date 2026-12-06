@@ -131,9 +131,9 @@ or reference files lead outside its working copy, or to the working copy itself,
 saying where. The specs must pass `--validate` first, and their projects must all start from the same template and
 commit, which `--template` is a clone of.
 
-Its logs go in `<out>/check-references/<case>/`, the lockfile npm generated the first time it prepared the project in
-`<out>/check-references/package-lock.json`, which a check with the same `--out` installs again, and its working copies
-in `<work>/references/<case>/`.
+Its logs go in `<out>/check-references/cases/<case>/`, the lockfile npm generated the first time it prepared the
+project in `<out>/check-references/package-lock.json`, which a check with the same `--out` installs again, and its
+working copies in `<work>/references/<case>/`.
 
 ## The local API server
 
@@ -245,9 +245,9 @@ npx tsc --noEmit
 npx vitest run
 ```
 
-The specs replay recorded event streams, in `spec/fixtures/`, and the diffs of earlier runs, in
-`spec/fixtures/runs/`. The specs that run commands under `sandbox-exec`, under `sandboxed > under sandbox-exec` in
-`spec/runs.spec.ts`, are skipped where it can't start: on Linux, and inside another sandbox, such as a coding agent's.
+The specs replay recorded event streams, in `spec/fixtures/`. The specs that run commands under `sandbox-exec`, under
+`sandboxed > under sandbox-exec` in `spec/runs.spec.ts`, are skipped where it can't start: on Linux, and inside
+another sandbox, such as a coding agent's.
 
 CI runs the specs on Linux and on macOS. On macOS, the job fails if any spec is skipped, so the `sandbox-exec` specs
 can't stop running there unnoticed. On Linux, it fails if any spec other than those is skipped. Both read vitest's

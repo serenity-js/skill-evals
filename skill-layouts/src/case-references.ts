@@ -1,8 +1,7 @@
 // The reference solutions of a specs directory's cases, and the check that each one works: in its case's starting
 // project, the template's project with the project's fixture and replacements, tsc and npm test pass; and with its
 // expected value made wrong, as its one `// wrong:` marker says, tsc still passes, and npm test fails. A case without a
-// marker is only checked to pass, as the control is. This is references.ts's check, from cases/ and projects/ rather
-// than requests.json and fixtures/.
+// marker is only checked to pass, as the control is. references.ts finds their markers, and makes them wrong.
 import { join } from 'node:path';
 
 import { type ApiServerUrls, fillInUrls } from './api-server.ts';
@@ -161,7 +160,7 @@ export class CaseReferenceCheck {
     }
 }
 
-/** What --check-references writes, in `<out>/check-references/`: each case's logs, and the lockfile saved for a resume. The only code that knows their layout. */
+/** What --check-references writes, in `<out>/check-references/`: each case's logs, in `cases/<case>/`, and the lockfile saved for a resume. The only code that knows their layout. */
 export class ReferenceResults {
 
     static in(out: string): ReferenceResults {
@@ -179,9 +178,9 @@ export class ReferenceResults {
         return join(this.directory, 'package-lock.json');
     }
 
-    /** Where a case's logs go: its tsc and npm test logs */
+    /** Where a case's logs go: its tsc and npm test logs, in cases/<case>/, so that no case's name clashes with the lockfile */
     referenceLogs(name: string): string {
-        return join(this.directory, name);
+        return join(this.directory, 'cases', name);
     }
 
     /** The log of the local API server a case's check starts */

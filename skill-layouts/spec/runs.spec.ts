@@ -286,7 +286,7 @@ describe('versionOf', () => {
 
 describe('preflightProblems', () => {
 
-    const config = { models: { kiro: 'claude-sonnet-5.5', copilot: '' }, template: { commit: 'abc' }, apiServer: { port: 4170 }, judge: { agent: 'kiro' as const, model: 'claude-sonnet-5.5' }, runTimeoutMinutes: 1, testTimeoutMinutes: 1 };
+    const config = { models: { kiro: 'claude-sonnet-5.5', copilot: '' }, apiServer: { port: 4170 }, runTimeoutMinutes: 1, testTimeoutMinutes: 1 };
 
     it("lets a Kiro-only pilot start without Copilot's pin, token or CLI, and checks only Kiro's", () => {
         expect(preflightProblems([ 'kiro' ], config, { KIRO_API_KEY: 'key' }, { home: '/nowhere', sandboxProblems: () => [] })).toEqual([]);

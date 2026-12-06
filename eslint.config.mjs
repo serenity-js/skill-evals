@@ -15,8 +15,7 @@ export default defineConfig(
         ignores: [
             '**/node_modules/**',
             '**/*.d.ts',
-            // the projects runs work in, and what they're compared with: the agents' code, and the templates', as they wrote it
-            '*/fixtures/**',
+            // the specs fixtures' projects, and the event streams the specs replay
             '*/spec/fixtures/**',
         ],
     },

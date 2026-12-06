@@ -33,7 +33,7 @@ export function filesUnder(directory: string): string[] {
     return files.sort();
 }
 
-/** A SHA-256 of a file, or of a directory's files: their paths, relative to it, and their contents. */
+/** A SHA-256 of a file, or of a directory's files: their paths, relative to it, and their contents. Like filesUnder, it leaves out the symbolic links under a directory, and throws at a .git. A path that isn't there hashes as nothing. */
 export function hashOf(path: string): string {
     const hash = createHash('sha256');
     if (existsSync(path) && statSync(path).isFile()) {

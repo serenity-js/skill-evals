@@ -63,15 +63,13 @@ describe('making a reference wrong', () => {
 
 describe('--check-references', () => {
 
-    it('takes --specs, the specs directory whose cases\' references it checks, and nothing else checks the requests\' any more', () => {
+    it('takes --specs, the specs directory whose cases\' references it checks, and nothing else', () => {
         expect(() => parseArguments([ '--check-references', '--serenity-js', '/clone', '--out', '/out' ], '/'))
             .toThrow("--check-references and --specs <dir> go together: the specs directory whose cases' references to check");
     });
 
-    it("doesn't combine with another command, since it runs no agent and no judge", () => {
-        for (const other of [ [ '--calibrate', '--rounds', 'r/pilot' ], [ '--calibrate' ], [ '--validate' ] ]) {
-            expect(() => parseArguments([ '--check-references', '--specs', '/specs', ...other, '--serenity-js', '/clone', '--out', '/out' ], '/'), other.join(' ')).toThrow(/^usage/);
-        }
+    it("doesn't combine with another command", () => {
+        expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--validate', '--serenity-js', '/clone', '--out', '/out' ], '/')).toThrow(/^usage/);
     });
 
     it('refuses to check anything without the specs directory, when it\'s called without one', async () => {

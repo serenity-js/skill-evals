@@ -29,7 +29,7 @@ const PROBES: Record<Api, (urls: { mathjs: string, frankfurter: string }) => str
     frankfurter: urls => `${ urls.frankfurter }/latest`,
 };
 
-/** The probes of the APIs a run's request needs, as `requests.json` lists them, on the run's local API server. */
+/** The probes of the APIs a run's case needs, as its case.json lists them, on the run's local API server. */
 export function probesFor(apis: Api[], urls: { mathjs: string, frankfurter: string }): string[] {
     return apis.map(api => PROBES[api](urls));
 }
@@ -96,7 +96,7 @@ export function agentFailureOf({ exitCode, timedOut, completedToolCalls }: { exi
 
 /**
  * The outcome of a run, given its tsc, the npm test it's scored on, whether every attempt failed with the APIs down,
- * and why the agent failed, if it did, which comes first: the run says nothing about the code or the layout.
+ * and why the agent failed, if it did, which comes first: the run says nothing about the code or the skills.
  */
 export function outcomeOf({ tsc, test, networkFailure, agentFailure }: { tsc: CommandResult, test: CommandResult, networkFailure: boolean, agentFailure?: string }): Outcome {
     if (agentFailure) {

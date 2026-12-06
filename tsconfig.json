@@ -13,5 +13,5 @@
     "types": [ "node" ]
   },
   "include": [ "*/src/**/*.ts", "*/server/**/*.ts", "*/spec/**/*.ts", "scripts/**/*.ts", "vitest.config.ts" ],
-  "exclude": [ "*/spec/fixtures/**", "*/fixtures/**" ]
+  "exclude": [ "*/spec/fixtures/**" ]
 }

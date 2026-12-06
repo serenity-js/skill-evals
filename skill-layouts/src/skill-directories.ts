@@ -1,6 +1,6 @@
 // Where skills are kept: the project directories the agents read skills from, as each agent's adapter declares them,
 // and the packed packages' own skills/, in node_modules. A skill file is `<root>/<skill>/<file>.md` in one of them,
-// which is how the streams' reads are recognised, and what the review packets and the judge's inputs hide.
+// which is how the streams' reads are recognised.
 import type { ShellCommand } from './shell-command.ts';
 
 /** What an adapter says about where its agent reads skills from. */

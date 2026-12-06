@@ -55,7 +55,7 @@ export function prepareAgentHomes(directory: string, npmCache: string): AgentHom
 }
 
 /** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
-export function agentHomesIn(directory: string, npmCache: string): AgentHomes {
+function agentHomesIn(directory: string, npmCache: string): AgentHomes {
     const homes: AgentHomes = { HOME: join(directory, 'home'), npm_config_cache: npmCache };
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);

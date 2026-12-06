@@ -25,7 +25,7 @@ another sandbox, such as a coding agent's, so a change to the checks' sandbox al
 - Conventional Commits, scoped by the directory the change is in, such as `fix(skill-layouts): …`
 - The code follows serenity-js/serenity-js's ESLint conventions, in `eslint.config.mjs`: four-space indents, sorted
   imports, and strings in single quotes, with double quotes only for a string that has a single quote in it, such as
-  `"the judge's verdict"`, and template literals for strings with values in them. `pnpm run lint` checks them, with
+  `"the agent's reply"`, and template literals for strings with values in them. `pnpm run lint` checks them, with
   the relative links in the Markdown guidance
 - A refactoring changes no behaviour. Show that it doesn't: compare what the code writes, before and after, byte for
   byte, rather than relying on the specs alone
@@ -71,6 +71,6 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 
-The older modules, such as `runs.ts`, `results.ts` and `cli.ts`, are written as functions over plain structs. **They
+The older modules, such as `runs.ts`, `project.ts` and `cli.ts`, are written as functions over plain structs. **They
 move to this style when a pull request changes them**, one module at a time, as part of that change. Don't rewrite them
 in one sweep.

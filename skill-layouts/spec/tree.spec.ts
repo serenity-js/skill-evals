@@ -39,6 +39,12 @@ describe('hashOf', () => {
         expect(hashOf(copy)).toMatch(/^sha256:[\da-f]{64}$/);
     });
 
+    it('throws at a .git, at any depth, rather than read it as files', () => {
+        mkdirSync(join(copy, 'spec', '.git'));
+
+        expect(() => hashOf(copy)).toThrow(`${ join(copy, 'spec', '.git') } is a .git`);
+    });
+
     it('hashes a single file too', () => {
         expect(hashOf(join(copy, 'package.json'))).toMatch(/^sha256:/);
     });

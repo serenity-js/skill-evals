@@ -1,5 +1,5 @@
-// The summary of one results directory, one condition: the statistics of each agent's runs, which the layouts
-// evaluation's decision rule read, and how the reviewer's verdicts compare with the patterns'.
+// The summary of one results directory, one condition: the statistics of each agent's runs, and how the reviewer's
+// verdicts, if any, compare with the patterns'.
 import { type Agent, AGENTS } from '../agents/index.ts';
 import type { Reviews, RunRecord } from './schemas.ts';
 
