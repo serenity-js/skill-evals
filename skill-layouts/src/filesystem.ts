@@ -1,10 +1,10 @@
-// The filesystem operations judging/ uses, as one interface, so each class is given the ones it needs at construction,
+// The filesystem operations the harness's classes use, as one interface, so each class is given the ones it needs at construction,
 // and the command line chooses the real ones. Every path is absolute, or relative to the process's directory.
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { filesUnder } from '../tree.ts';
+import { filesUnder } from './tree.ts';
 
 export interface Filesystem {
     /** A file's contents, or undefined when there's no such file */

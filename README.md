@@ -6,7 +6,7 @@ agents do with them.
 
 | Evaluation | What it answers |
 |---|---|
-| [`skill-layouts/`](skill-layouts/README.md) | How a package should split its skills. It chose one skill per package. Its layouts are retired |
+| [`skill-layouts/`](skill-layouts/README.md) | What coding agents do with the skills Serenity/JS packages ship, from a specs directory's cases and rules |
 
 ## Getting started
 

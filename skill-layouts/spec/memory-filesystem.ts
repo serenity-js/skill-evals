@@ -2,7 +2,7 @@
 // given: files by their paths, with a directory as a path its files' paths start with.
 import { posix } from 'node:path';
 
-import type { Filesystem } from '../src/judging/filesystem.ts';
+import type { Filesystem } from '../src/filesystem.ts';
 
 export class MemoryFilesystem implements Filesystem {
 

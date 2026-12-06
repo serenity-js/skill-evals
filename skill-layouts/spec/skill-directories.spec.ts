@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { harnessBlinding, harnessSkillDirectories } from '../src/harness-skills.ts';
-import { Blinding } from '../src/shell/blinding.ts';
+import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { ShellCommand } from '../src/shell-command.ts';
 import { SkillDirectories } from '../src/skill-directories.ts';
 
@@ -53,39 +52,5 @@ describe('SkillDirectories', () => {
 
     it('finds the skill files a shell command reads, from the directory it runs in', () => {
         expect(directories.filesReadBy(ShellCommand.parse('cd .kiro/skills/a && cat SKILL.md references/b.md'), '/work')).toEqual([ 'a/SKILL.md', 'a/references/b.md' ]);
-    });
-
-    it('replaces every path into a skill directory, with what follows it', () => {
-        expect(directories.withPathsReplaced('see .kiro/skills/a/SKILL.md, and .github/workflows/check.yml', '[skill file]'))
-            .toBe('see [skill file], and .github/workflows/check.yml');
-    });
-});
-
-describe('Blinding', () => {
-
-    const directories = SkillDirectories.of([ '.kiro/skills' ]);
-
-    it("hides the paths into the skill directories, and every word that starts with a skill's name", () => {
-        const blinding = Blinding.of(directories, [ 'serenity-js-screenplay', 'serenity-js-writing-tests' ]);
-
-        expect(blinding.blind('As .kiro/skills/serenity-js-screenplay/SKILL.md and the serenity-js-writing-tests skill say, and serenity-js-screenplay-draft too'))
-            .toBe('As [skill file] and the [skill] skill say, and [skill] too');
-    });
-
-    it("leaves the names of things that aren't skills, such as a template's", () => {
-        expect(Blinding.of(directories, [ 'serenity-js-screenplay' ]).blind('serenity-js-mocha-template')).toBe('serenity-js-mocha-template');
-    });
-
-    it('hides only the paths, without any skills to name', () => {
-        expect(Blinding.of(directories, []).blind('.kiro/skills/a/SKILL.md, serenity-js-screenplay')).toBe('[skill file], serenity-js-screenplay');
-    });
-
-    it("hides, for the harness, the names of every layout's skills, which the recorded rounds' diffs and replies name", () => {
-        const skills = [
-            'serenity-js-screenplay', 'serenity-js-screenplay-pattern', 'serenity-js-writing-abilities', 'serenity-js-writing-interactions',
-            'serenity-js-writing-interactions-and-abilities', 'serenity-js-writing-questions', 'serenity-js-writing-tasks', 'serenity-js-writing-tests',
-        ];
-
-        expect(harnessBlinding().blind(skills.join(' '))).toBe(skills.map(() => '[skill]').join(' '));
     });
 });

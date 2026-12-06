@@ -1,102 +1,22 @@
-// One run: a copy of the project, the agent working on one request in it, and the scoring of what it did. Nothing runs
-// these since the layouts evaluation went; the command that runs the specs' cases is to use them.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// What the agents and the harness's checks get to see, and how the checks run: each with the basics of an environment,
+// without credentials but an agent's own, and the checks sandboxed. --check-references runs its checks with these, and
+// the command that runs the specs' cases is to.
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { adapterOf, type AgentHomes, credentialProblems, otherProblems, prepareAgentHomes } from './agents/index.ts';
-import { type ApiServer, type ApiServerUrls, localServerDown, serverRequestsOf, withApiServer } from './api-server.ts';
-import { complete, type Finished, run, spawnWithTimeout } from './child-processes.ts';
-import { type ChangedFile, type Check, checkConventions, type ProjectFiles, type SourceFile } from './conventions.ts';
-import { harnessSkillDirectories } from './harness-skills.ts';
-import { evalRoot } from './layouts.ts';
-import { type LoadingScore, scoreLoading } from './loading.ts';
-import { agentFailureOf, type CommandResult, type Outcome, outcomeOf, probesFor, rescore, testWithRetries, unreachable } from './outcome.ts';
-import { addedLinesOf, withLocalApi } from './project.ts';
-import { readConfig } from './records.ts';
-import { promptFor, type Request } from './requests.ts';
-import { Results, type RunFiles, runFiles, writeJson } from './results.ts';
-import { type Agent, AGENTS, type PlannedRun } from './review.ts';
+import { adapterOf, type Agent, type AgentHomes, AGENTS, credentialProblems, otherProblems } from './agents/index.ts';
+import type { ApiServerUrls } from './api-server.ts';
+import { complete } from './child-processes.ts';
+import type { Config } from './config.ts';
+import type { CommandResult } from './outcome.ts';
+import { withLocalApi } from './project.ts';
 import { checksSandboxFor, SANDBOX_EXEC, SANDBOX_VARIABLES, type SandboxPaths, sandboxPathsOf } from './sandbox.ts';
-import type { AutoMode, SkillRead, Tokens } from './streams.ts';
-import { Work } from './work.ts';
 
 /** The command that runs an agent on a request, as its adapter, in agents/, says. */
 export function agentCommand(agent: Agent, model: string, prompt: string): { command: string, args: string[] } {
     return adapterOf(agent).command(model, prompt);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-export interface Config {
-    models: Record<Agent, string>;
-    /** The commit of serenity-js-mocha-template the projects are made from */
-    template: { commit: string };
-    /** The port of the local API server, on 127.0.0.1, the same for every run of the evaluation, so their prompts and URLs are */
-    apiServer: { port: number };
-    /** The agent and the model that judge the runs' code, in sessions of their own: see judging/judge.ts */
-    judge: { agent: Agent, model: string };
-    runTimeoutMinutes: number;
-    testTimeoutMinutes: number;
-}
-
-export function loadConfig(root: string = evalRoot): Config {
-    return readConfig(join(root, 'config.json'));
-}
-
-/** What scoring records about a run, without its layout, agent or request, which only mapping.json holds. */
-export interface RunRecord {
-    id: string;
-    outcome: Outcome;
-    tsc: { exitCode: number };
-    test: { exitCode: number };
-    loading: LoadingScore | undefined;
-    skillReads: SkillRead[];
-    checks: Check[];
-    tokens: Tokens;
-    durationMs: number;
-    agentExitCode: number;
-    timedOut: boolean;
-    /** How many times npm test ran: again, while a probe of the scenarios' APIs failed after it failed */
-    testAttempts: number;
-    /** The APIs the harness couldn't reach after the last attempt at npm test failed */
-    unreachable: string[];
-    /** `undefined` when the agent doesn't report a cost */
-    costUsd: number | undefined;
-    /** Whether the stream reports tokens; Kiro's doesn't, so its tokens stay 0 */
-    tokensReported: boolean;
-    /** The credits the session used, as Kiro reports them, or `undefined` */
-    credits: number | undefined;
-    /** Copilot's premium requests, or `undefined` */
-    premiumRequests?: number;
-    /** Copilot's total nano AIUs, as its last usage checkpoint reports them, unconverted */
-    totalNanoAiu?: number;
-    /** What Copilot's auto mode chose, and the models it could choose from, when the pin is "auto" */
-    autoMode?: AutoMode;
-    /** How many tool calls completed, and the shell commands among them */
-    completedToolCalls?: number;
-    shellCommands?: string[];
-    /** Both of the harness's checks ran under sandbox-exec */
-    checksSandboxed?: boolean;
-    /** The names of the variables the agent's environment held */
-    agentEnvironment?: string[];
-    /** The requests the local API server logged while the agent ran, and while the harness's tsc and npm test ran */
-    serverRequests?: { agent: number, checks: number };
-    /** Every model the stream says answered the run: with a pin of "auto", the ones the agent picked, which may be several */
-    models: string[];
-    /** Whether a model answered at all: for Copilot, the stream has an assistant.usage or assistant.message event. Results scored before this was recorded have none */
-    modelAnswered?: boolean;
-    /** The stream didn't say which model the run used, so it couldn't be checked against the pin */
-    modelUnreported: boolean;
-    /** Why the agent didn't do the run's work, when the outcome is an agent failure */
-    agentFailure?: string;
-    agentVersion: string;
-    /** When a network failure was scored again, after the evaluation's runs, and how that went */
-    rescored?: { at: string, outcome: Outcome };
-    /** When an earlier harness's --rescore-checks computed the checks again, from the run's saved diff */
-    checksRescored?: string;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // What the agents and the harness's commands get to see
 
 // what a command line needs to work, and nothing that would identify or authorise anything
@@ -184,7 +104,7 @@ export function agentEnvironment(agent: Agent, homes: AgentHomes, env: NodeJS.Pr
 
 /**
  * What keeps the runs from starting, for the agents about to run only: their pins and credentials, Copilot's personal
- * skills, and the sandbox of the harness's checks. So a Kiro-only pilot starts without anything of Copilot's.
+ * skills, and the sandbox of the harness's checks. So a Kiro-only run starts without anything of Copilot's.
  */
 export function preflightProblems(
     agents: Agent[], config: Config, env: NodeJS.ProcessEnv,
@@ -217,51 +137,13 @@ export function modelProblem(pinned: string, reported: string[]): { stop: string
     return { stop: `the run used ${ others.join(', ') }, but config.json pins ${ pinned }`, unreported: false };
 }
 
-/** The models a run's record names. */
-export function modelsOf(record: { models?: string[] }): string[] {
-    return record.models ?? [];
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-const git = (cwd: string, args: string[]) =>
-    run('git', [ '-c', 'user.name=skill-layouts', '-c', 'user.email=skill-layouts@localhost', '-c', 'commit.gpgsign=false', ...args ], { cwd, maxBuffer: 64 * 1024 * 1024 });
-
-const isTypeScript = (path: string) => path.endsWith('.ts') && ! path.split('/').includes('node_modules');
-
-/** A working copy's TypeScript files, as the commit before the run has them, and as they are now. */
-export function projectFilesOf(directory: string): ProjectFiles {
-    const before = git(directory, [ 'ls-tree', '-r', '--name-only', 'HEAD' ]).split('\n').filter(isTypeScript);
-    const after = git(directory, [ 'ls-files', '--cached', '--others', '--exclude-standard' ]).split('\n').filter(isTypeScript)
-        .filter(path => existsSync(join(directory, path)));
-    return {
-        before: before.map((path): SourceFile => ({ path, content: git(directory, [ 'show', `HEAD:${ path }` ]) })),
-        after: after.map((path): SourceFile => ({ path, content: readFileSync(join(directory, path), 'utf8') })),
-    };
-}
-
-/**
- * What the patterns decide about a run's code: in the lines its diff added, as they are in its working copy, with the
- * project's files before and after the run.
- */
-export function checksOf(directory: string, diff: string): Check[] {
-    return checkConventions(changedFilesOf(directory, diff), projectFilesOf(directory));
-}
-
-/** The files a run's diff added lines to, as they are in its working copy, with the lines it added. */
-export function changedFilesOf(directory: string, diff: string): ChangedFile[] {
-    return [ ...addedLinesOf(diff) ]
-        .filter(([ path ]) => existsSync(join(directory, path)))
-        .map(([ path, addedLines ]) => ({ path, content: readFileSync(join(directory, path), 'utf8'), addedLines }));
-}
-
-// what the harness installed, or the tests wrote, rather than what the agent changed; skills-lock.json and the skill
-// directories would give the layout away to the reviewer. As the adapters declare them, they're the agents' own
-// directories, such as .kiro, whole, and the skill directories the agents read outside them, such as .github/skills
+// what the harness installed, or the tests wrote, rather than what the agent changed. As the adapters declare them,
+// they're the agents' own directories, such as .kiro, whole, and the skill directories the agents read outside them,
+// such as .github/skills
 const AGENT_DIRECTORIES = AGENTS.flatMap(agent => adapterOf(agent).skills.agentDirectories);
 /** What the project's tests write, and its code's directories, rather than what the agent changed */
 export const PROJECT_EXCLUSIONS = [ 'reports/', 'target/', `${ JOBS_DIRECTORY }/`, `${ RESULTS_DIRECTORY }/` ];
-const NOT_THE_AGENTS_CHANGES = [
+export const NOT_THE_AGENTS_CHANGES = [
     'node_modules/',
     ...new Set([
         ...AGENT_DIRECTORIES.map(directory => `${ directory }/`),
@@ -276,58 +158,6 @@ const NOT_THE_AGENTS_CHANGES = [
 export function pointAtLocalApi(directory: string, urls: ApiServerUrls): void {
     const manifest = join(directory, 'package.json');
     writeFileSync(manifest, `${ JSON.stringify(withLocalApi(JSON.parse(readFileSync(manifest, 'utf8')), urls.mathjs), null, 2) }\n`);
-}
-
-/**
- * A copy of the layout's project, with the request's fixture and its test script pointed at the run's local API server,
- * committed, so the run's changes are a diff.
- */
-export function startRun(run: PlannedRun, request: Request, project: string, work: string, urls: ApiServerUrls): string {
-    const directory = new Work(work).run(run.id);
-    rmSync(directory, { recursive: true, force: true });
-    cpSync(project, directory, { recursive: true, verbatimSymlinks: true });
-    if (request.fixture) {
-        cpSync(join(evalRoot, 'fixtures', request.fixture), directory, { recursive: true });
-    }
-    pointAtLocalApi(directory, urls);
-    git(directory, [ 'init', '--quiet' ]);
-    writeFileSync(join(directory, '.git', 'info', 'exclude'), `${ NOT_THE_AGENTS_CHANGES.join('\n') }\n`);
-    git(directory, [ 'add', '--all' ]);
-    git(directory, [ 'commit', '--quiet', '--message', 'before the run' ]);
-    return directory;
-}
-
-export interface Spawned extends Finished {
-    /** The names of the variables the agent's environment held, without their values */
-    environment?: string[];
-    /** How many requests the local API server had logged when the agent finished */
-    serverRequests?: number;
-    /** What the agent's --version printed when the evaluation started, for a stream that doesn't report a version */
-    agentVersion?: string;
-}
-
-/** The agent's version: the one its stream reports, as Copilot's does, or else the installed one, as for Kiro. */
-export function agentVersionOf(trace: { agentVersion: string }, installed: string | undefined): string {
-    return trace.agentVersion || installed || '';
-}
-
-/**
- * Starts the agent in the run's directory, with the request, naming the run's local API server, and homes of its own,
- * and waits for it to finish or time out.
- */
-export function performRun(run: PlannedRun, request: Request, directory: string, results: string, work: string, config: Config, server: ApiServer): Promise<Spawned> {
-    const { command, args } = agentCommand(run.agent, config.models[run.agent], promptFor(request, server.urls));
-    const homes = prepareAgentHomes(new Work(work).homes(run.id), new Work(work).npmCache);
-    const files = runFiles(results);
-    mkdirSync(files.directory, { recursive: true });
-    const env = agentEnvironment(run.agent, homes, process.env, directory);
-    return spawnWithTimeout(command, args, {
-        cwd: directory,
-        env,
-        stdout: files.stream,
-        stderr: files.agentLog,
-        timeoutMs: config.runTimeoutMinutes * 60_000,
-    }).then(spawned => ({ ...spawned, environment: environmentNames(env), serverRequests: server.requests().length }));
 }
 
 export type RunCommand = (command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number) => CommandResult;
@@ -365,143 +195,5 @@ export function resultOf(command: string, args: string[], cwd: string, logFile: 
         : { exitCode: 0, log: done.stdout, sandboxed: isSandboxed };
     writeFileSync(logFile, result.log);
     return result;
-}
-
-const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-
-/**
- * tsc, then npm test, with its log. When npm test fails, the harness probes the local API server, and when that doesn't
- * answer, the server failed, not the run's code, so scoring stops, rather than recording a network failure.
- */
-async function runChecks(runId: string, directory: string, files: RunFiles, request: Request, config: Config, server: Pick<ApiServer, 'urls' | 'requests' | 'output'>, options: CheckOptions) {
-    emptyJobDirectories(directory);
-    const tsc = resultOf('npx', [ 'tsc', '--noEmit' ], directory, files.tscLog, config.testTimeoutMinutes, options);
-    let attempt = 0;
-    const tests = await testWithRetries({
-        runTest: () => resultOf('npm', [ 'test' ], directory, files.testAttemptLog(++attempt), config.testTimeoutMinutes, options),
-        probe: () => unreachable(probesFor(request.apis, server.urls)),
-        wait,
-        retries: 0,
-    });
-    if (tests.networkFailure) {
-        throw localServerDown(runId, tests.unreachable, server);
-    }
-    writeFileSync(files.testLog, tests.test.log);
-    return { tsc, ...tests };
-}
-
-/**
- * Scores the network failures again, once the evaluation's runs are done: in each one's directory,
- * with the local API server on the evaluation's port, tsc and npm test run again, and the run is scored as usual. When
- * the server doesn't answer, the rescore stops, since that's the harness's failure, not the run's. Returns how many
- * were rescored, and how many remain, because their run directories are gone.
- */
-export async function rescoreNetworkFailures(
-    planned: PlannedRun[], requests: Map<string, Request>, results: string, work: string, config: Config,
-    { probe = urls => unreachable(urls), checks = {}, runCommand = (command, args, cwd, logFile, timeoutMinutes) => resultOf(command, args, cwd, logFile, timeoutMinutes, checks) }:
-        { probe?: (urls: string[]) => Promise<string[]>, checks?: CheckOptions, runCommand?: RunCommand } = {},
-): Promise<{ rescored: number, remaining: number, missing: string[] }> {
-    const counts = { rescored: 0, remaining: 0, missing: [] as string[] };
-    const store = new Results(results);
-    for (const run of planned) {
-        const record = store.hasResult(run.id) ? store.result(run.id) : undefined;
-        if (record?.outcome !== 'network-failure') {
-            continue;
-        }
-        const directory = new Work(work).run(run.id);
-        if (! existsSync(directory)) {
-            counts.missing.push(run.id);
-            counts.remaining++;
-            continue;
-        }
-        const request = requests.get(run.request)!;
-        const files = store.run(run.id);
-        // on the evaluation's port, so the URLs in the run's test script and code, from its prompt, answer as they did
-        const rescored = await withApiServer(files.rescored.serverLog, config.apiServer.port, async server => {
-            emptyJobDirectories(directory);
-            const result = await rescore({
-                // next to the run's own logs, which stay as the run made them
-                runTsc: () => runCommand('npx', [ 'tsc', '--noEmit' ], directory, files.rescored.tscLog, config.testTimeoutMinutes),
-                runTest: () => runCommand('npm', [ 'test' ], directory, files.rescored.testLog, config.testTimeoutMinutes),
-                probe: () => probe(probesFor(request.apis, server.urls)),
-                wait,
-            });
-            if (! ('test' in result) || result.outcome === 'network-failure') {
-                throw localServerDown(run.id, result.unreachable, server);
-            }
-            return result;
-        });
-        counts.rescored++;
-        store.saveResult(run.id, {
-            ...record,
-            outcome: rescored.outcome,
-            tsc: { exitCode: rescored.tsc.exitCode },
-            test: { exitCode: rescored.test.exitCode },
-            testAttempts: record.testAttempts + rescored.attempts,
-            // the rescore's checks, given --unsandboxed, may not have run under sandbox-exec, as the run's did
-            checksSandboxed: rescored.tsc.sandboxed === true && rescored.test.sandboxed === true,
-            unreachable: rescored.unreachable,
-            rescored: { at: new Date().toISOString(), outcome: rescored.outcome },
-        });
-    }
-    return counts;
-}
-
-/** Scores a finished run: correctness, the skills it loaded, the conventions in its diff, and its cost. */
-export async function scoreRun(run: PlannedRun, request: Request, directory: string, results: string, performed: Spawned, config: Config, server: Pick<ApiServer, 'urls' | 'requests' | 'output'>, options: CheckOptions = {}): Promise<RunRecord> {
-    const files = runFiles(results);
-    git(directory, [ 'add', '--all' ]);
-    const diff = git(directory, [ 'diff', '--cached', 'HEAD' ]);
-    writeFileSync(files.diff, diff);
-
-    const checks = checksOf(directory, git(directory, [ 'diff', '--cached', '--unified=0', 'HEAD' ]));
-
-    // the stream first: a format the parser doesn't recognise, or another model, stops the evaluation before anything else
-    const stream = readFileSync(files.stream, 'utf8');
-    const trace = adapterOf(run.agent).parseStream(stream, { timedOut: performed.timedOut, skills: harnessSkillDirectories() });
-    const model = modelProblem(config.models[run.agent], trace.models);
-    if (model.stop) {
-        throw new Error(`run ${ run.id }: ${ model.stop }`);
-    }
-    // the reviewer reads it in the review packet, for the suggestions the skills ask an agent to make in its report
-    writeFileSync(files.reply, trace.reply ? `${ trace.reply }\n` : '');
-
-    const { tsc, ...tests } = await runChecks(run.id, directory, files, request, config, server, options);
-    const test = tests.test;
-    const agentFailure = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls });
-
-    const record: RunRecord = {
-        id: run.id,
-        outcome: outcomeOf({ tsc, test, networkFailure: tests.networkFailure, agentFailure }),
-        agentFailure,
-        tsc: { exitCode: tsc.exitCode },
-        test: { exitCode: test.exitCode },
-        loading: scoreLoading(run.layout, request.needs, trace.skillReads),
-        skillReads: trace.skillReads,
-        checks,
-        tokens: trace.tokens,
-        durationMs: performed.durationMs,
-        agentExitCode: performed.exitCode,
-        timedOut: performed.timedOut,
-        agentEnvironment: performed.environment ?? [],
-        serverRequests: serverRequestsOf(server.requests(), performed.serverRequests ?? 0),
-        checksSandboxed: tsc.sandboxed === true && tests.test.sandboxed === true,
-        completedToolCalls: trace.completedToolCalls,
-        shellCommands: trace.shellCommands,
-        premiumRequests: trace.premiumRequests,
-        totalNanoAiu: trace.totalNanoAiu,
-        autoMode: trace.autoMode,
-        testAttempts: tests.attempts,
-        unreachable: tests.unreachable,
-        costUsd: trace.costUsd,
-        tokensReported: trace.tokensReported,
-        credits: trace.credits,
-        models: trace.models,
-        modelAnswered: trace.modelAnswered,
-        modelUnreported: model.unreported,
-        agentVersion: agentVersionOf(trace, performed.agentVersion),
-    };
-    writeJson(files.result, record);
-    return record;
 }
 

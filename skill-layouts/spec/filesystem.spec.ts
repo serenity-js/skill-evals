@@ -4,13 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CalibrationFiles } from '../src/judging/calibration.ts';
-import { nodeFilesystem, writeJsonTo } from '../src/judging/filesystem.ts';
-import { JudgeAttempt, JudgeSession } from '../src/judging/judge.ts';
-import { CalibrationProtocol } from '../src/judging/protocol.ts';
-import { CalibrationReport } from '../src/judging/report.ts';
-import { JudgeVerdicts } from '../src/judging/rule-verdict.ts';
-import { Fingerprint, JudgeIdentity } from '../src/judging/session-store.ts';
+import { nodeFilesystem, writeJsonTo } from '../src/filesystem.ts';
 import { MemoryFilesystem } from './memory-filesystem.ts';
 
 describe('the filesystem', () => {
@@ -89,51 +83,6 @@ describe('the filesystem', () => {
             expect(filesystem.exists(join(root, 'to', 'empty'))).toBe(true);
             expect(filesystem.readFile(join(root, 'to', 'kept.txt'))).toBe('kept');
             expect(filesystem.exists(join(root, 'also-nothing'))).toBe(true);
-        });
-    });
-
-    describe('in memory, for the session store and the calibration\'s files', () => {
-
-        const key = { round: 'focus', run: 'aaaaaaaa', repeat: 1 };
-        const identity = JudgeIdentity.of('kiro', 'claude-sonnet-5.5', 'kiro-cli 3.5.0');
-        const verdicts = JudgeVerdicts.read(JSON.stringify({ verdicts: [ { rule: 'awaiting', verdict: 'pass', evidence: [ 'after/a.ts:1: a' ], reason: 'Awaited.' } ] }), [ 'awaiting' ], 'verdicts.json');
-        const session = JudgeSession.of([ JudgeAttempt.of({ exitCode: 0, durationMs: 10, timedOut: false }, { credits: 0.5, models: [ 'claude-sonnet-5.5' ] }, verdicts) ]);
-
-        it('saves a session, with its verdicts, and finds it again by its fingerprint only', () => {
-            const filesystem = new MemoryFilesystem();
-            const { sessions } = new CalibrationFiles('/out', filesystem);
-
-            sessions.save(key, Fingerprint.of('abc'), identity, session);
-
-            expect([ ...filesystem.files.keys() ]).toEqual([ '/out/calibration/sessions/focus/aaaaaaaa/1/session.json', '/out/calibration/sessions/focus/aaaaaaaa/1/verdicts.json' ]);
-            expect(JSON.parse(filesystem.readFile('/out/calibration/sessions/focus/aaaaaaaa/1/session.json')!)).toMatchObject({ fingerprint: 'abc', judge: identity.toJSON() });
-            expect(sessions.find(key, Fingerprint.of('abc'))?.verdicts?.map(verdict => verdict.rule)).toEqual([ 'awaiting' ]);
-            expect(sessions.find(key, Fingerprint.of('other'))).toBeUndefined();
-            expect(sessions.find({ ...key, repeat: 2 }, Fingerprint.of('abc'))).toBeUndefined();
-        });
-
-        it('clears a session that is to be judged again, and only that one', () => {
-            const filesystem = new MemoryFilesystem();
-            const { sessions } = new CalibrationFiles('/out', filesystem);
-            sessions.save(key, Fingerprint.of('abc'), identity, session);
-            sessions.save({ ...key, repeat: 2 }, Fingerprint.of('abc'), identity, session);
-
-            sessions.clear(key);
-
-            expect(sessions.find(key, Fingerprint.of('abc'))).toBeUndefined();
-            expect(sessions.find({ ...key, repeat: 2 }, Fingerprint.of('abc'))).toBeDefined();
-        });
-
-        it('writes the report, as calibration.json and calibration.md', () => {
-            const filesystem = new MemoryFilesystem();
-            const files = new CalibrationFiles('/out', filesystem);
-            const protocol = new CalibrationProtocol();
-            const report = CalibrationReport.of([], { items: [], protocol, judge: identity, sessions: { sessions: 0, withoutVerdicts: 0, retried: 0, credits: 0, durationMs: 0 }, withoutProject: [] });
-
-            files.saveReport(report, [], protocol);
-
-            expect(JSON.parse(filesystem.readFile('/out/calibration/calibration.json')!)).toMatchObject({ judge: identity.toJSON(), entries: [] });
-            expect(filesystem.readFile('/out/calibration/calibration.md')).toContain('# Calibrating the judge');
         });
     });
 });

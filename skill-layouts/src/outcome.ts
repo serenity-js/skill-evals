@@ -4,8 +4,7 @@
 // says nothing about the code, so the run gets an outcome of its own, which the correctness rate leaves out. The log
 // can't tell that apart from a host the agent got wrong, or a scenario that fails for a reason of its own, so after a
 // failed npm test the harness probes the APIs the run's request needs itself, and while a probe fails, waits and runs
-// npm test again. A run is a network failure only when every attempt failed while a probe failed too, and even then not
-// for good: once the evaluation's runs are done, the harness scores it again, with rescore.
+// npm test again. A run is a network failure only when every attempt failed while a probe failed too.
 
 import { Agent as HttpAgent, get as httpGet } from 'node:http';
 import { Agent as HttpsAgent, get as httpsGet } from 'node:https';
@@ -110,33 +109,4 @@ export function outcomeOf({ tsc, test, networkFailure, agentFailure }: { tsc: Co
         return 'correct';
     }
     return networkFailure ? 'network-failure' : 'incorrect';
-}
-
-export type Rescored =
-    | { outcome: 'network-failure', unreachable: string[] }
-    | { outcome: Outcome, tsc: CommandResult, test: CommandResult, attempts: number, unreachable: string[] };
-
-/**
- * A network failure, scored again once the evaluation's runs are done: while the APIs are still down, it stays one,
- * without running anything; once they're reachable, tsc and npm test run again, and the run is scored as usual.
- */
-export async function rescore({ runTsc, runTest, probe, wait }: {
-    runTsc: () => CommandResult,
-    runTest: () => CommandResult,
-    probe: () => Promise<string[]>,
-    wait: (ms: number) => Promise<void>,
-}): Promise<Rescored> {
-    const down = await probe();
-    if (down.length > 0) {
-        return { outcome: 'network-failure', unreachable: down };
-    }
-    const tsc = runTsc();
-    const tests = await testWithRetries({ runTest, probe, wait });
-    return {
-        outcome: outcomeOf({ tsc, test: tests.test, networkFailure: tests.networkFailure }),
-        tsc,
-        test: tests.test,
-        attempts: tests.attempts,
-        unreachable: tests.unreachable,
-    };
 }

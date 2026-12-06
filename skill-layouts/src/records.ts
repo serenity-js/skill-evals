@@ -1,14 +1,7 @@
-// Reading the files the harness writes and reads back: mapping.json, each run's result.json, the reviewer's
-// scores.json, conditions.json and config.json. results.ts says where they are. Each is checked where it's read, so a missing or wrong field stops the harness with
-// the field's name and the file, rather than with a TypeError somewhere further on, or a wrong summary. A check reports
-// every field that's wrong, not just the first, so that a specs directory's files can be fixed in one go.
-import { existsSync, readFileSync } from 'node:fs';
-
-import type { Conditions } from './conditions.ts';
-import { LAYOUTS } from './layouts.ts';
-import { type Agent, AGENTS, type PlannedRun, type ReviewScores } from './review.ts';
-import type { Config, RunRecord } from './runs.ts';
-import { isSafeName } from './working-copy-paths.ts';
+// The checks of the files the harness reads, such as a specs directory's and config.json, field by field. A check
+// reports every field that's wrong, not just the first, each with its path and the file, so a file can be fixed in one
+// go, rather than failing with a TypeError somewhere further on.
+import { readFileSync } from 'node:fs';
 
 /** Checks a value, at a path in a file, and throws, naming both, when it isn't what the harness expects. */
 export type Check = (value: unknown, path: string, file: string) => void;
@@ -64,11 +57,6 @@ export const expecting = (expected: string, ok: (value: unknown) => boolean): Ch
 };
 
 export const aString = expecting('a string', value => typeof value === 'string');
-const aNumber = expecting('a number', value => typeof value === 'number' && Number.isFinite(value));
-const aBoolean = expecting('true or false', value => typeof value === 'boolean');
-const minutes = expecting('a number of minutes, more than 0', value => typeof value === 'number' && value > 0);
-const aPort = expecting('a port, 1 to 65535', value => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65_535);
-const aRepeat = expecting('a whole number, 1 or more', value => Number.isInteger(value) && (value as number) >= 1);
 export const oneOf = (values: readonly string[]) =>
     expecting(`one of ${ values.join(', ') }`, value => typeof value === 'string' && values.includes(value));
 
@@ -147,7 +135,7 @@ export function problemsIn(value: unknown, check: Check, file: string): string[]
     }
 }
 
-function read<T>(file: string, check: Check): T {
+export function read<T>(file: string, check: Check): T {
     return validated<T>(parseJson(readFileSync(file, 'utf8'), file), check, file);
 }
 
@@ -159,96 +147,3 @@ function read<T>(file: string, check: Check): T {
  * and the files the harness reads include conditions.json of rounds recorded before it pinned full ones.
  */
 export const aCommit = expecting('a commit SHA, as hexadecimal', value => typeof value === 'string' && /^[0-9a-f]+$/.test(value));
-
-/**
- * A name of its own, which the harness joins onto a directory it builds and deletes, such as a run's id. Without this,
- * an id of `../..` would reach a recursive delete outside the harness's work directory.
- */
-const aName = expecting('a name of its own, without a path separator', value => typeof value === 'string' && isSafeName(value));
-
-const PLAN = listOf(fields({ id: aName, agent: oneOf(AGENTS), layout: oneOf(LAYOUTS), request: aString, repeat: aRepeat }));
-
-const OUTCOMES = [ 'correct', 'incorrect', 'network-failure', 'agent-failure' ] as const;
-const VERDICTS = [ 'pass', 'fail', 'n/a' ] as const;
-const names = listOf(aString);
-const aCount = fields({ agent: aNumber, checks: aNumber });
-
-// the fields every result.json has, from the first pilot's on, and those results scored by earlier versions of the
-// harness may not have, or that only some runs have
-const RECORD = fields(
-    {
-        id: aString,
-        outcome: oneOf(OUTCOMES),
-        checks: listOf(fields({ item: aString, verdict: oneOf(VERDICTS) })),
-        skillReads: listOf(fields({ file: aString })),
-        tokens: fields({ input: aNumber, cacheRead: aNumber, cacheWrite: aNumber, output: aNumber }),
-        durationMs: aNumber,
-        timedOut: aBoolean,
-        modelUnreported: aBoolean,
-    },
-    {
-        loading: fields({ right: aBoolean }),
-        costUsd: aNumber,
-        tokensReported: aBoolean,
-        credits: aNumber,
-        premiumRequests: aNumber,
-        autoMode: fields({ availableModels: names }),
-        completedToolCalls: aNumber,
-        shellCommands: names,
-        checksSandboxed: aBoolean,
-        agentEnvironment: names,
-        serverRequests: aCount,
-        models: names,
-        modelAnswered: aBoolean,
-    },
-);
-
-const SCORES = entriesOf(entriesOf(aString));
-
-// every field is optional, and checked when it's there: the recorded rounds have no shared.fixtures, results from
-// before the local API server have no shared.apiServer, and some from before agents were recorded have no agents
-const CONDITIONS = fields({ shared: fields({}, {
-    template: fields({ commit: aCommit }),
-    serenityJs: fields({ commit: aCommit }),
-    requests: aString,
-    skills: entriesOf(aString),
-    lockfiles: entriesOf(aString),
-    apiServer: fields({ port: aPort }),
-    fixtures: entriesOf(aString),
-}) }, {
-    agents: entriesOf(fields({ model: aString, version: aString })),
-});
-
-const CONFIG = fields({
-    models: fields(Object.fromEntries(AGENTS.map(agent => [ agent, aString ]))),
-    template: fields({ commit: aCommit }),
-    apiServer: fields({ port: aPort }),
-    judge: fields({ agent: oneOf(AGENTS), model: aString }),
-    runTimeoutMinutes: minutes,
-    testTimeoutMinutes: minutes,
-});
-
-/** The runs planned in a mode's mapping.json, of the given agents only. */
-export function readMapping(file: string, agents: readonly Agent[] = AGENTS): PlannedRun[] {
-    return read<PlannedRun[]>(file, PLAN).filter(run => agents.includes(run.agent));
-}
-
-/** A run's result.json. */
-export function readRecord(file: string): RunRecord {
-    return read<RunRecord>(file, RECORD);
-}
-
-/** The reviewer's scores.json, or no scores, before there is one. Whether each is a verdict is the summary's to say. */
-export function readScores(file: string): ReviewScores {
-    return existsSync(file) ? read<ReviewScores>(file, SCORES) : {};
-}
-
-/** A mode's conditions.json. */
-export function readConditions(file: string): Conditions {
-    return read<Conditions>(file, CONDITIONS);
-}
-
-/** The evaluation's config.json. */
-export function readConfig(file: string): Config {
-    return read<Config>(file, CONFIG);
-}

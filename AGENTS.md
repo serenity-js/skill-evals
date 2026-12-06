@@ -32,38 +32,42 @@ another sandbox, such as a coding agent's, so a change to the checks' sandbox al
 
 ## How the code is designed
 
-New code is written as a domain model: the concepts of the evaluation, such as a verdict, a ballot or a judge, as types
-that hold their data and the behaviour that uses it. `skill-layouts/src/judging/` is written this way.
+**Prefer an open-source library to code of our own** for anything that isn't specific to evaluating skills: validating
+files with zod, the command line, running processes, walking directories, parsing. Write code of our own only for what
+is, such as the checks' sandbox, how each agent runs and what its stream says it did, and the scoring, and keep it as
+small as it can be, since every line of it is ours to maintain.
+
+New code is written as a domain model: the concepts of the evaluation, such as a verdict, a results directory or a
+summary, as types that hold their data and the behaviour that uses it. `skill-layouts/src/results/` is written this way.
 
 - **Values are small, immutable classes with static factories**, as `@serenity-js/core`'s `Duration` and `Timestamp`
-  are: `Share.of(17, 20)`, `Verdict.of('pass')`, `JudgeIdentity.of(agent, model, version)`. Their fields are
+  are: `Verdict.of('pass')`, `PatternVerdict.of(verdict, evidence)`, `Summary.of(records, reviews)`. Their fields are
   `readonly`, their constructors private, and each says how it's rendered and serialised, with `toString()` and
   `toJSON()`
 - **A static factory builds a value from data in memory only.** Anything that reads or writes files, runs a process
-  or uses the clock is an instance method of an object given those dependencies at construction. `JudgeBrief.of`
-  makes what the judge is given, as files and their contents, and `JudgeWorkspace.prepare` writes it, with the
-  filesystem operations the workspace was constructed with. Likewise, `RecordedRounds.read` reads a round's results,
-  and the `RecordedRound` it returns is a plain value
-- **Behaviour lives with the data it uses.** A ballot knows its majority, a comparison knows whether it agrees, and a
-  share renders its own percentage, rather than functions elsewhere filtering plain structs. Compute a derived value
-  once, where its data is, rather than every time it's needed
+  or uses the clock is an instance method of an object given those dependencies at construction. `Summary.of` works
+  out the statistics of the records it's given, and `ResultsDirectory.saveSummary` writes them, with the filesystem
+  operations the directory was constructed with
+- **Behaviour lives with the data it uses.** A summary works out its own statistics, and a pattern rule its own
+  verdict on a change, rather than functions elsewhere filtering plain structs. Compute a derived value once, where
+  its data is, rather than every time it's needed
 - **Dependencies are given at construction**: the process runner, the clock, the log, random names, the
   environment, and the filesystem. A class doesn't import them, and they don't travel in options bags. The command
-  line is where they're chosen, as `calibrationOf` in `cli.ts` composes a `Calibration`. A class that reads or writes
-  files takes only the operations of `Filesystem`, in `judging/filesystem.ts`, that it uses, as a `Pick<Filesystem, …>`.
-  `cli.ts` gives it `nodeFilesystem()`; a spec can give it an in-memory one, as `spec/memory-filesystem.ts` is
+  line is where they're chosen, as `checkCaseReferences` in `cli.ts` composes a `CaseReferenceChecks`. A class that
+  reads or writes files takes only the operations of `Filesystem`, in `filesystem.ts`, that it uses, as a
+  `Pick<Filesystem, …>`. `cli.ts` gives it `nodeFilesystem()`; a spec can give it an in-memory one, as
+  `spec/memory-filesystem.ts` is
 - **No module-level mutable state, and no module-level configuration.** Only true constants live at a module's top
-  level, such as a validator or a file's fixed name. A threshold, a number of repeats or a model is configuration: a
+  level, such as a validator or a file's fixed name. A timeout, a number of repeats or a model is configuration: a
   constructor argument, with its default where the class is defined, or a field of `config.json`
-- **A decision with several outcomes is a list, or a polymorphic type, not a chain of ifs.** The calibration
-  protocol's criteria are an ordered list, each with its own status and message, so adding one adds an entry.
-  `Comparison.differences` and the results a `Ballot` comes to work the same way
+- **A decision with several outcomes is a list, or a polymorphic type, not a chain of ifs.** An example's expected
+  verdict is one of a list of directories, each with its verdict, so adding one adds an entry, and each agent is an
+  adapter of its own
 - **Files the harness reads are validated field by field**, so that a malformed field is reported by its path in the
   file, whichever file it's in: the results with zod schemas, in `src/results/schemas.ts`, whose issues
   `src/schemas/problems.ts` reports as the harness's problem lines, and the other files with `records.ts`'s
-  combinators. They're read as strictly as their schema says, with one
-  exception, for the judge's output only: `verdicts.json`'s evidence given as one line, rather than a list, is read as
-  a list of that line, since a retried session costs more than the leniency. Don't make the harness's own files lenient
+  combinators, until they move to zod too. They're read as strictly as their schema says. Don't make the harness's own
+  files lenient
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 

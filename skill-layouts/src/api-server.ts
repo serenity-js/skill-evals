@@ -6,13 +6,18 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 
 import { startDaemon } from './child-processes.ts';
-import { evalRoot } from './layouts.ts';
+import { evalRoot } from './config.ts';
 
 export interface ApiServerUrls {
     /** The math.js API's base URL, as the template's test script gives it to the scenarios */
     mathjs: string;
     /** The Frankfurter API's base URL, which request 4's prompt names */
     frankfurter: string;
+}
+
+/** `text` with `{{frankfurter}}` and `{{mathjs}}` replaced by the local API server's URLs, as in a prompt or a reference solution. */
+export function fillInUrls(text: string, urls: ApiServerUrls): string {
+    return text.replaceAll('{{frankfurter}}', urls.frankfurter).replaceAll('{{mathjs}}', urls.mathjs);
 }
 
 export interface ServerRequest {

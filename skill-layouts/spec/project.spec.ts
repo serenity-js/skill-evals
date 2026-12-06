@@ -297,8 +297,8 @@ describe('withoutSkills', () => {
         expect(gzipTime).toEqual([ 0, 0, 0, 0 ]);
     });
 
-    it("puts them where layout None's went, so the file: paths of a lockfile saved before still match", () => {
-        expect(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha']).toBe(join(root, 'work', 'tarballs', '2a87fce3', 'serenity-js-mocha-3.49.0.tgz'));
+    it('puts them in the work directory, apart from the packed ones', () => {
+        expect(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha']).toBe(join(root, 'work', 'tarballs', 'without-skills', 'serenity-js-mocha-3.49.0.tgz'));
     });
 });
 

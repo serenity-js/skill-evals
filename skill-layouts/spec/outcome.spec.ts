@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { agentFailureOf, outcomeOf, probesFor, rescore, testWithRetries } from '../src/outcome.ts';
+import { agentFailureOf, outcomeOf, probesFor, testWithRetries } from '../src/outcome.ts';
 
 describe('outcomeOf', () => {
 
@@ -137,38 +137,6 @@ describe('probesFor', () => {
 
         expect(attempts).toMatchObject({ networkFailure: false, attempts: 1 });
         expect(outcomeOf({ tsc: { exitCode: 0, log: '' }, test: attempts.test, networkFailure: attempts.networkFailure })).toBe('incorrect');
-    });
-});
-
-describe('rescore', () => {
-
-    const passed = { exitCode: 0, log: 'passing' };
-    const failed = { exitCode: 1, log: 'Error: getaddrinfo ENOTFOUND api.mathjs.org' };
-    const down = [ 'https://api.mathjs.org/v4/?expr=1' ];
-
-    it('scores a run on the rerun, once the APIs that were down during the run are reachable again', async () => {
-        expect(await rescore({ runTsc: () => passed, runTest: () => passed, probe: async () => [], wait: async () => {} })).toEqual({
-            outcome: 'correct', tsc: passed, test: passed, attempts: 1, unreachable: [],
-        });
-    });
-
-    it('scores the rerun as incorrect when the APIs are back but the tests still fail', async () => {
-        const assertion = { exitCode: 1, log: 'AssertionError: Expected 4' };
-
-        expect((await rescore({ runTsc: () => passed, runTest: () => assertion, probe: async () => [], wait: async () => {} })).outcome).toBe('incorrect');
-    });
-
-    it('keeps a run a network failure while the APIs are still down, without running anything', async () => {
-        const calls: string[] = [];
-        const result = await rescore({
-            runTsc: () => { calls.push('tsc'); return passed; },
-            runTest: () => { calls.push('test'); return failed; },
-            probe: async () => down,
-            wait: async () => {},
-        });
-
-        expect(result).toEqual({ outcome: 'network-failure', unreachable: down });
-        expect(calls).toEqual([]);
     });
 });
 

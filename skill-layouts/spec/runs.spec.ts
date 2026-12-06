@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { versionOf } from '../src/agents/index.ts';
 import { spawnWithTimeout } from '../src/child-processes.ts';
 import { parseArguments } from '../src/cli.ts';
-import { agentCommand, agentEnvironment, checksProcessOf, environmentNames, loadConfig, modelProblem, preflightProblems, resultOf, testEnvironment } from '../src/runs.ts';
+import { loadConfig } from '../src/config.ts';
+import { agentCommand, agentEnvironment, checksProcessOf, environmentNames, modelProblem, preflightProblems, resultOf, testEnvironment } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
 
 describe('loadConfig', () => {
@@ -54,63 +55,12 @@ describe('parseArguments', () => {
             work: expect.stringContaining('skill-layouts'),
             checkReferencesOnly: true,
             unsandboxed: false,
-            calibrateOnly: false,
-            dryRun: false,
-            rounds: [],
             validateOnly: false,
             specs: '/specs',
         });
     });
 
-    it('takes --calibrate with the rounds it judges, without the serenity-js clone, since it runs no evaluation', () => {
-        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot,/rounds/regression/pilot', '--template', '/t', ...out ], '/cwd')).toMatchObject({
-            calibrateOnly: true,
-            rounds: [ '/cwd/focus/pilot', '/rounds/regression/pilot' ],
-            template: '/t',
-            out: '/out',
-        });
-    });
-
-    it('takes --dry-run with --calibrate, to write what the judge would be given without judging, and judges without it', () => {
-        expect(parseArguments([ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', ...out ], '/cwd')).toMatchObject({ calibrateOnly: true, dryRun: true });
-        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').dryRun).toBe(false);
-    });
-
-    it.each([
-        [ 'without --calibrate', [ '--dry-run', '--serenity-js', '/s' ] ],
-        [ 'with --validate', [ '--validate', '--dry-run', '--specs', '/specs' ] ],
-    ])('refuses --dry-run %s, since only a calibration has a judge to leave out', (_, argv) => {
-        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow('--dry-run goes with --calibrate: it writes what the judge would be given, in <out>/calibration/inputs.json, and starts no judge');
-    });
-
-    it('takes --rules with --calibrate, to judge and report only those rules of the checklist', () => {
-        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', '--rules', 'grouping,suggested-the-rest', ...out ], '/cwd').rules).toEqual([ 'grouping', 'suggested-the-rest' ]);
-        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').rules).toBeUndefined();
-    });
-
-    it.each([
-        [ 'without --calibrate', [ '--rules', 'grouping', '--serenity-js', '/s' ], '--rules goes with --calibrate' ],
-        [ "that names a rule the checklist doesn't have", [ '--calibrate', '--rounds', 'focus/pilot', '--rules', 'grouping,naming' ], "--rules names naming, which isn't an item of the checklist" ],
-    ])('refuses --rules %s', (_, argv, problem) => {
-        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(problem);
-    });
-
-    it.each([
-        [ 'without its rounds', [ '--calibrate' ] ],
-        [ 'rounds without --calibrate', [ '--rounds', 'focus/pilot', '--serenity-js', '/s' ] ],
-    ])('refuses --calibrate %s', (_, argv) => {
-        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow("--calibrate and --rounds <dir>,<dir> go together: the recorded rounds' results");
-    });
-
-    it.each([
-        [ 'with another command', [ '--calibrate', '--rounds', 'focus/pilot', '--check-references', '--specs', '/specs' ] ],
-        [ 'with --unsandboxed, since it runs no checks', [ '--calibrate', '--rounds', 'focus/pilot', '--unsandboxed' ] ],
-        [ 'with --dry-run and --unsandboxed', [ '--calibrate', '--dry-run', '--rounds', 'focus/pilot', '--unsandboxed' ] ],
-    ])('refuses --calibrate %s', (_, argv) => {
-        expect(() => parseArguments([ ...argv, ...out ], '/cwd')).toThrow(/^usage/);
-    });
-
-    it("takes --unsandboxed, for the checks where sandbox-exec isn't available, also with --check-references", () => {
+    it("takes --unsandboxed, for the checks where sandbox-exec isn't available", () => {
         expect(parseArguments([ '--check-references', '--specs', '/specs', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
     });
 
@@ -120,26 +70,21 @@ describe('parseArguments', () => {
         expect(parsed).toMatchObject({ specs: '/cwd/here/specs', serenityJs: '/cwd/serenity-js', out: '/cwd/here/results', work: '/cwd/here/runs', template: '/cwd/here/template' });
     });
 
-    it('needs to be told where the results go, in every mode', () => {
+    it('needs to be told where the results go, and the serenity-js clone, to check the references', () => {
         expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--serenity-js', '/s' ], '/cwd')).toThrow(/^--out <dir> is required/);
-        expect(() => parseArguments([ '--calibrate', '--rounds', 'focus/pilot' ], '/cwd')).toThrow(/^--out <dir> is required/);
-    });
-
-    it('needs the serenity-js clone to check the references, and not to calibrate the judge', () => {
         expect(() => parseArguments([ '--check-references', '--specs', '/specs', ...out ], '/cwd')).toThrow(/^--serenity-js <clone> is required/);
-        expect(parseArguments([ '--calibrate', '--rounds', 'focus/pilot', ...out ], '/cwd').calibrateOnly).toBe(true);
     });
 
-    it('refuses to run without a command, or with two, since there\'s no evaluation to run any more', () => {
+    it('refuses to run without a command, or with two', () => {
         expect(() => parseArguments([ '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
-        expect(() => parseArguments([ '--validate', '--calibrate', '--specs', '/specs', '--rounds', 'focus/pilot', ...out ], '/cwd')).toThrow(/^usage/);
+        expect(() => parseArguments([ '--validate', '--check-references', '--specs', '/specs', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
     });
 
-    it.each([ '--rescore', '--reparse', '--rescore-checks', '--replay', '--pilot', '--smoke', '--prepare-only', '--summarise', '--compare' ])('refuses %s, which no longer exists', flag => {
+    it.each([ '--calibrate', '--dry-run', '--pilot', '--smoke', '--summarise', '--compare' ])('refuses %s, which no longer exists', flag => {
         expect(() => parseArguments([ '--check-references', '--specs', '/specs', flag, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
     });
 
-    it.each([ '--held-back', '--agent', '--layouts', '--requests', '--repeats' ])('refuses %s, an option of the layouts evaluation, which no longer exists', option => {
+    it.each([ '--rounds', '--rules', '--agent', '--layouts' ])('refuses %s, an option that no longer exists', option => {
         expect(() => parseArguments([ '--check-references', '--specs', '/specs', option, 'b', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
     });
 

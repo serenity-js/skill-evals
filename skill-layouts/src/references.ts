@@ -1,12 +1,9 @@
-// The reference solutions of the requests, and their markers: the expected value each one makes wrong, which
-// --check-references --specs checks the cases' references with, in case-references.ts.
+// The reference solutions of the cases, and their markers: the expected value each one makes wrong, which
+// --check-references checks the cases' references with, in case-references.ts.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { evalRoot } from './layouts.ts';
 import { filesUnder } from './tree.ts';
-
-export const REFERENCE_SOLUTIONS = join(evalRoot, 'fixtures', 'reference-solutions');
 
 /**
  * Marks the expected value of a reference solution, at the end of its line, e.g.
@@ -22,11 +19,10 @@ export interface Marker {
     to: string;
 }
 
-/** The files of a request's reference solution, by their paths relative to it, e.g. `spec/math-js_api.spec.ts`. */
-export function referenceFilesOf(id: string, solutions: string = REFERENCE_SOLUTIONS): Map<string, string> {
-    const directory = join(solutions, id);
+/** The files of a reference solution, in `directory`, by their paths relative to it, e.g. `spec/math-js_api.spec.ts`. */
+export function referenceFilesOf(directory: string): Map<string, string> {
     if (! existsSync(directory)) {
-        throw new Error(`there's no reference solution of ${ id } in ${ solutions }`);
+        throw new Error(`there's no reference solution in ${ directory }`);
     }
     return new Map(filesUnder(directory).map(path => [ path, readFileSync(join(directory, path), 'utf8') ]));
 }
@@ -36,11 +32,6 @@ export function markersIn(files: Map<string, string>): Marker[] {
         const marker = MARKER.exec(text);
         return marker ? [ { file, line: index + 1, from: marker[1], to: marker[2] } ] : [];
     }));
-}
-
-/** The reference's files without the marker of their expected value, as an exemplar shows them: the code alone. */
-export function withoutMarkers(files: Map<string, string>): Map<string, string> {
-    return new Map([ ...files ].map(([ file, content ]) => [ file, content.split('\n').map(line => line.replace(MARKER, '')).join('\n') ]));
 }
 
 /** The reference's files with its expected value made wrong, as its one marker says, and nothing else changed. */

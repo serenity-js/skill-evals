@@ -7,12 +7,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import type { ApiServerUrls } from './api-server.ts';
+import { type ApiServerUrls, fillInUrls } from './api-server.ts';
 import { gitEntryProblem, isGitEntry } from './git.ts';
 import { type Api, APIS } from './outcome.ts';
 import { aCommit, aString, type Check, entriesOf, expecting, listOf, oneOf, onlyFields, parseJson, problemsIn } from './records.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
-import { fillInUrls } from './requests.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
 import { isReservedVariable } from './runs.ts';
 import { isVariableName, projectPathProblem } from './working-copy-paths.ts';
@@ -99,7 +98,7 @@ export class Case {
 
     /** At most one `// wrong:` marker, with the value it makes wrong on its line; a reference without one is only checked to pass */
     private static markerProblems(expected: string, shown: string): string[] {
-        const files = referenceFilesOf('.', expected);
+        const files = referenceFilesOf(expected);
         const markers = markersIn(files);
         if (markers.length > 1) {
             return [ `${ shown } has ${ markers.length } markers of its expected value, and may have one at most` ];

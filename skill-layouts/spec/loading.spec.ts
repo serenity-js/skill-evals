@@ -1,71 +1,37 @@
 import { describe, expect, it } from 'vitest';
 
-import { scoreLoading, scoreReads } from '../src/loading.ts';
+import { scoreReads } from '../src/loading.ts';
 import type { SkillRead } from '../src/streams.ts';
 
 const read = (file: string): SkillRead => ({ file, via: 'read' });
 
-describe('scoreLoading', () => {
+describe('scoreReads', () => {
 
-    it('counts a run as loading the right skills when it read the file that holds each building block the request needs', () => {
-        const score = scoreLoading('b', [ 'tasks', 'questions' ], [
-            read('serenity-js-screenplay/SKILL.md'),
-            read('serenity-js-screenplay/references/tasks.md'),
-            read('serenity-js-screenplay/references/questions.md'),
-        ]);
-
-        expect(score).toEqual({
-            needed: [ 'serenity-js-screenplay/references/questions.md', 'serenity-js-screenplay/references/tasks.md' ],
-            read: [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/questions.md', 'serenity-js-screenplay/references/tasks.md' ],
+    it('counts a run as loading the right skills when it read every file its case needs, whatever else it read', () => {
+        expect(scoreReads([ 'serenity-js-screenplay/references/questions.md' ], [ read('serenity-js-screenplay/references/questions.md'), read('serenity-js-screenplay/SKILL.md') ])).toEqual({
+            needed: [ 'serenity-js-screenplay/references/questions.md' ],
+            read: [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/questions.md' ],
             missing: [],
             right: true,
         });
     });
 
-    it("doesn't, when a needed file wasn't read, even if the skill's SKILL.md was", () => {
-        const score = scoreLoading('b', [ 'tasks' ], [ { file: 'serenity-js-screenplay/SKILL.md', via: 'skill-tool' } ]);
+    it("doesn't, when a needed file wasn't read, even if the skill's SKILL.md was, and says which", () => {
+        const score = scoreReads([ 'serenity-js-screenplay/references/tasks.md' ], [ { file: 'serenity-js-screenplay/SKILL.md', via: 'skill-tool' } ]);
 
-        expect(score?.missing).toEqual([ 'serenity-js-screenplay/references/tasks.md' ]);
-        expect(score?.right).toBe(false);
+        expect(score).toMatchObject({ missing: [ 'serenity-js-screenplay/references/tasks.md' ], right: false });
     });
 
-    it('needs one file for building blocks that share one, as interactions and abilities do in layout A', () => {
-        const score = scoreLoading('a', [ 'interactions', 'abilities' ], [ read('serenity-js-writing-interactions-and-abilities/SKILL.md') ]);
-
-        expect(score?.needed).toEqual([ 'serenity-js-writing-interactions-and-abilities/SKILL.md' ]);
-        expect(score?.right).toBe(true);
+    it.each([ 'read', 'skill-tool', 'shell' ] as const)('counts a file read with %s', via => {
+        expect(scoreReads([ 'serenity-js-writing-tests/SKILL.md' ], [ { file: 'serenity-js-writing-tests/SKILL.md', via } ]).right).toBe(true);
     });
 
-    it.each([
-        [ 'reading its SKILL.md with a file-reading tool', 'read' ],
-        [ "loading it with the agent's skill tool",       'skill-tool' ],
-    ] as const)('counts %s as loading a skill', (_, via) => {
-        const score = scoreLoading('a', [ 'tasks' ], [ { file: 'serenity-js-writing-tasks/SKILL.md', via } ]);
-
-        expect(score?.right).toBe(true);
+    it('counts a run of a case that needs no skill as right only when it read none', () => {
+        expect(scoreReads([], []).right).toBe(true);
+        expect(scoreReads([], [ read('serenity-js-writing-tests/SKILL.md') ]).right).toBe(false);
     });
 
-    it('counts a run of the control as right only when it read no skills', () => {
-        expect(scoreLoading('c', [], [])?.right).toBe(true);
-        expect(scoreLoading('c', [], [ read('serenity-js-writing-tests/SKILL.md') ])?.right).toBe(false);
-    });
-
-    it('needs, for changing existing code, the file that holds it: its own in layout B, and the tasks skill in A and C, which keep its sections there', () => {
-        expect(scoreLoading('b', [ 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-screenplay/references/changing-existing-code.md' ]);
-        expect(scoreLoading('a', [ 'tasks', 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-writing-tasks/SKILL.md' ]);
-        expect(scoreLoading('c', [ 'changing-existing-code' ], [])?.needed).toEqual([ 'serenity-js-writing-tasks/SKILL.md' ]);
-    });
-
-    it('scores reads against the files it is given as needed', () => {
-        expect(scoreReads([ 'serenity-js-screenplay/questions.md' ], [ read('serenity-js-screenplay/questions.md') ])).toEqual({
-            needed: [ 'serenity-js-screenplay/questions.md' ],
-            read: [ 'serenity-js-screenplay/questions.md' ],
-            missing: [],
-            right: true,
-        });
-    });
-
-    it("doesn't score the layout without skills", () => {
-        expect(scoreLoading('none', [ 'tasks' ], [])).toBeUndefined();
+    it('lists each file once, in order', () => {
+        expect(scoreReads([ 'b.md', 'a.md', 'b.md' ], [ read('a.md'), read('a.md') ])).toEqual({ needed: [ 'a.md', 'b.md' ], read: [ 'a.md' ], missing: [ 'b.md' ], right: false });
     });
 });

@@ -2,8 +2,6 @@
 // repository, so the agents find no other project's configuration. The only code that knows its layout.
 import { join } from 'node:path';
 
-import type { Layout } from './layouts.ts';
-
 export class Work {
 
     readonly directory: string;
@@ -27,13 +25,13 @@ export class Work {
         return join(this.directory, 'npm-cache');
     }
 
-    /** A layout's project, and the template's archive it's made from: layout None's is where the references are checked */
-    layout(layout: Layout): { project: string, templateArchive: string } {
-        const directory = join(this.directory, 'layouts', layout);
+    /** The template's project, with the packages installed, and the template's archive it's made from */
+    get project(): { project: string, templateArchive: string } {
+        const directory = join(this.directory, 'project');
         return { project: join(directory, 'project'), templateArchive: join(directory, 'template.tar') };
     }
 
-    /** The tarballs packed from the clone, `packed`, or a layout's, under a name that doesn't give the layout away */
+    /** The tarballs packed from the clone, `packed`, or those repacked without their skills, `without-skills` */
     tarballs(name: string): string {
         return join(this.directory, 'tarballs', name);
     }

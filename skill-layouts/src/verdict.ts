@@ -1,9 +1,8 @@
-import type { Verdict as VerdictName } from '../conventions.ts';
-import { asVerdict } from '../review.ts';
+// A verdict on a rule: pass, fail or n/a.
 
-export type { VerdictName };
+export type VerdictName = 'pass' | 'fail' | 'n/a';
 
-/** A verdict on a rule: pass, fail or n/a, whether the patterns, the reviewer or the judge gives it. */
+/** A verdict on a rule: pass, fail or n/a, as the patterns give it, or an example's directory says it */
 export class Verdict {
 
     static readonly pass = new Verdict('pass');
@@ -16,12 +15,6 @@ export class Verdict {
 
     static of(name: VerdictName): Verdict {
         return Verdict.all.find(verdict => verdict.name === name)!;
-    }
-
-    /** The reviewer's verdict in scores.json, undefined while it's blank; anything other than pass, fail or n/a is refused, naming `what` */
-    static fromReview(value: string | undefined, what: string): Verdict | undefined {
-        const name = asVerdict(value, what);
-        return name === undefined ? undefined : Verdict.of(name);
     }
 
     readonly name: VerdictName;

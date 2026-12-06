@@ -4,7 +4,7 @@
 // checks, and through whatever links the working copy has, which only the working copy can tell.
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
 
-import type { Filesystem } from './judging/filesystem.ts';
+import type { Filesystem } from './filesystem.ts';
 
 /** Why a path a project.json names isn't inside the project: it's outside it, or it's the project itself */
 export type ProjectPathProblem = 'outside' | 'itself';

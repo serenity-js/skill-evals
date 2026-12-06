@@ -54,9 +54,4 @@ export class SkillDirectories {
     filesReadBy(command: ShellCommand, cwd?: string): string[] {
         return command.fileReads(cwd).flatMap(path => this.fileAt(path) ?? []);
     }
-
-    /** `text` with every path into a skill directory, and whatever of it follows, replaced by `replacement` */
-    withPathsReplaced(text: string, replacement: string): string {
-        return text.replace(new RegExp(`${ this.anyRoot }\\/[\\w./-]*`, 'g'), replacement);
-    }
 }

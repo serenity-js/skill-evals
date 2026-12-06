@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
-import { Verdict } from '../src/judging/verdict.ts';
 import { Change, Example, gitDirectoryDiff, RulePatterns } from '../src/rules.ts';
+import { Verdict } from '../src/verdict.ts';
 
 const LOOSE = { rule: { kind: 'binary_expression', has: { field: 'operator', regex: '^(==|!=)$' } } };
 const STRICT = { rule: { kind: 'binary_expression', has: { field: 'operator', regex: '^(===|!==)$' } } };

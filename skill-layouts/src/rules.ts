@@ -10,13 +10,23 @@ import { Lang, type NapiConfig, parse, type SgNode } from '@ast-grep/napi';
 import { parse as parseYaml } from 'yaml';
 
 import type { run as runCommand } from './child-processes.ts';
-import type { ChangedFile, SourceFile } from './conventions.ts';
 import { GIT_SETTINGS, gitEnvironment } from './git.ts';
-import type { JudgeRule } from './judging/brief.ts';
-import { Verdict } from './judging/verdict.ts';
 import { addedLinesOf } from './project.ts';
 import { aString, type Check, expecting, Invalid, oneOf, onlyFields, problemsIn } from './records.ts';
 import { filesUnder } from './tree.ts';
+import { Verdict } from './verdict.ts';
+
+/** A file of a project, by its path in it */
+export interface SourceFile {
+    path: string;
+    content: string;
+}
+
+/** A file a change added or changed, with the lines it added */
+export interface ChangedFile extends SourceFile {
+    /** The 1-based numbers of the lines the change added or changed */
+    addedLines: Set<number>;
+}
 
 /** Where a violation doesn't count, because the project already did the same before the change */
 export type FollowsTheProject = 'file' | 'project';
@@ -413,22 +423,9 @@ export class Rule {
         this.problems = problems;
     }
 
-    /** Whether the judge scores it: a rule with its README alone, and no patterns */
-    isJudged(): boolean {
-        return this.patterns === undefined;
-    }
-
-    /** The rule as the judge reads it: its name, its title and its text */
-    judgeRule(): JudgeRule {
-        return {
-            id: this.name,
-            readme: [ `# ${ this.name }`, '', ...(this.frontmatter ? [ this.frontmatter.title, '' ] : []), this.text ].join('\n'),
-        };
-    }
-
     /**
-     * Each example the patterns give another verdict than its directory says, with the verdict and its evidence. The
-     * judge's rules have none: CI doesn't judge their examples, since a judge session costs credits.
+     * Each example the patterns give another verdict than its directory says, with the verdict and its evidence. A
+     * rule without patterns has none: nothing scores it yet.
      */
     exampleProblems(diff: DirectoryDiff): string[] {
         const patterns = this.patterns;

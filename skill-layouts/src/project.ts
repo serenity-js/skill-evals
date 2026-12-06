@@ -1,7 +1,6 @@
 // Builds what the references are checked in, and what the runs are to start from: tarballs of the Serenity/JS
 // packages, and a copy of the Mocha template that installs them, with the skills linked for Kiro and Copilot as
 // `npx skills` links them.
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
@@ -235,11 +234,10 @@ export function packPackages(clone: string, out: string): Packed {
 
 /**
  * The packed tarballs, with the packages that ship skills repacked without their skills/, for a project without
- * skills, such as the one the references are checked in. They go where layout None's went, under the name that hid
- * the layout, so that a lockfile a check of the references saved before still matches them.
+ * skills, such as the one the references are checked in, in `<work>/tarballs/without-skills/`.
  */
 export function withoutSkills(packed: Packed, out: string): Record<string, string> {
-    const destination = new Work(out).tarballs(createHash('sha256').update('skill-layouts:none').digest('hex').slice(0, 8));
+    const destination = new Work(out).tarballs('without-skills');
     rmSync(destination, { recursive: true, force: true });
     mkdirSync(destination, { recursive: true });
 
@@ -275,9 +273,9 @@ export function checkTemplateCommit(template: string, commit: string): void {
 }
 
 /**
- * Installs the project's dependencies: the first time a layout is prepared for an --out, resolving them with npm
- * install and saving npm's lockfile in `savedLockfile`; after that, from that lockfile, with npm ci, so a resume, such
- * as the second agent's half of the pilot, gets the same third-party versions as the first.
+ * Installs the project's dependencies: the first time the project is prepared for an --out, resolving them with npm
+ * install and saving npm's lockfile in `savedLockfile`; after that, from that lockfile, with npm ci, so a resume gets
+ * the same third-party versions as the first.
  */
 export function installDependencies(project: string, savedLockfile: string, npm: (command: string, args: string[], cwd: string) => string = run): void {
     const lockfile = join(project, 'package-lock.json');
@@ -295,10 +293,9 @@ export function installDependencies(project: string, savedLockfile: string, npm:
 /**
  * A copy of the template, at its commit, with tarballs without skills installed, and `npx skills` run as a user runs
  * it, checked: one copy of `@serenity-js/core`, installed from its tarball, and no skill linked for either agent.
- * It's where the references are checked, in the directory layout None's project had.
  */
 export function prepareProject(template: { directory: string, commit: string }, tarballs: Record<string, string>, out: string, savedLockfile: string): string {
-    const { project, templateArchive: archive } = new Work(out).layout('none');
+    const { project, templateArchive: archive } = new Work(out).project;
     rmSync(project, { recursive: true, force: true });
     mkdirSync(project, { recursive: true });
 

@@ -2,7 +2,8 @@
 // untrusted, so a walk that followed a link could read files outside the specs directory, or crash on one it can't
 // read. A specs directory may have no links (specs.ts refuses them), so a link here is skipped, not descended into. Nor
 // may it have a .git, which git would take for a repository's, so the walk refuses one, rather than read it as files.
-import { readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { gitEntryProblem, isGitEntry } from './git.ts';
@@ -30,4 +31,18 @@ export function filesUnder(directory: string): string[] {
     };
     walk(directory);
     return files.sort();
+}
+
+/** A SHA-256 of a file, or of a directory's files: their paths, relative to it, and their contents. */
+export function hashOf(path: string): string {
+    const hash = createHash('sha256');
+    if (existsSync(path) && statSync(path).isFile()) {
+        hash.update(readFileSync(path));
+    }
+    else if (existsSync(path)) {
+        for (const file of filesUnder(path)) {
+            hash.update(file).update('\0').update(readFileSync(join(path, file))).update('\0');
+        }
+    }
+    return `sha256:${ hash.digest('hex') }`;
 }

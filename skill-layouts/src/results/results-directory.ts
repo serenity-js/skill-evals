@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import type { z } from 'zod';
 
-import { type Filesystem, writeJsonTo } from '../judging/filesystem.ts';
+import { type Filesystem, writeJsonTo } from '../filesystem.ts';
 import { parseJson, validated } from '../schemas/problems.ts';
 import { isSafeName } from '../working-copy-paths.ts';
 import { Conditions, Plan, type PlannedRun, Reviews, RunRecord } from './schemas.ts';

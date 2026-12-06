@@ -5,13 +5,11 @@
 // than requests.json and fixtures/.
 import { join } from 'node:path';
 
-import type { ApiServerUrls } from './api-server.ts';
-import type { SourceFile } from './conventions.ts';
-import type { Filesystem } from './judging/filesystem.ts';
+import { type ApiServerUrls, fillInUrls } from './api-server.ts';
+import type { Filesystem } from './filesystem.ts';
 import type { CommandResult } from './outcome.ts';
 import { madeWrong, markersIn } from './references.ts';
-import { fillInUrls } from './requests.ts';
-import type { Results } from './results.ts';
+import type { SourceFile } from './rules.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
 import { RefusedPath, type WorkingCopy, type WorkingCopyPaths } from './working-copy-paths.ts';
@@ -163,6 +161,35 @@ export class CaseReferenceCheck {
     }
 }
 
+/** What --check-references writes, in `<out>/check-references/`: each case's logs, and the lockfile saved for a resume. The only code that knows their layout. */
+export class ReferenceResults {
+
+    static in(out: string): ReferenceResults {
+        return new ReferenceResults(join(out, 'check-references'));
+    }
+
+    readonly directory: string;
+
+    private constructor(directory: string) {
+        this.directory = directory;
+    }
+
+    /** The lockfile npm generated the first time the project was prepared for this --out, which a resume installs */
+    get savedLockfile(): string {
+        return join(this.directory, 'package-lock.json');
+    }
+
+    /** Where a case's logs go: its tsc and npm test logs */
+    referenceLogs(name: string): string {
+        return join(this.directory, name);
+    }
+
+    /** The log of the local API server a case's check starts */
+    referenceServerLog(name: string): string {
+        return join(this.referenceLogs(name), 'server.jsonl');
+    }
+}
+
 /** What CaseReferenceChecks works with. */
 export interface CaseReferenceChecksDependencies {
     projects: CaseProjects;
@@ -175,8 +202,8 @@ export interface CaseReferenceChecksDependencies {
     command: CheckCommand;
     /** Where each case's working copy goes: `<work>/references/<case>` */
     work: Pick<Work, 'reference'>;
-    /** Where each case's logs go: `<results>/<case>` */
-    results: Pick<Results, 'referenceLogs'>;
+    /** Where each case's logs go */
+    results: Pick<ReferenceResults, 'referenceLogs'>;
     testTimeoutMinutes: number;
 }
 

@@ -4,11 +4,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CaseProjects, CaseReferenceChecks, type CheckCommand } from '../src/case-references.ts';
+import { CaseProjects, CaseReferenceChecks, type CheckCommand, ReferenceResults } from '../src/case-references.ts';
 import { run } from '../src/child-processes.ts';
 import { checkReferences, parseArguments } from '../src/cli.ts';
-import { nodeFilesystem } from '../src/judging/filesystem.ts';
-import { Results } from '../src/results.ts';
+import { nodeFilesystem } from '../src/filesystem.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
 import { Work } from '../src/work.ts';
@@ -85,7 +84,7 @@ describe("checking a specs directory's references", () => {
         filesIn,
         command,
         work: new Work(work),
-        results: new Results(results),
+        results: ReferenceResults.in(join(root, 'out')),
         testTimeoutMinutes: 1,
     });
     const checkOf = async (command: CheckCommand, name = 'greet-a-visitor') => {
@@ -101,7 +100,7 @@ describe("checking a specs directory's references", () => {
         specsDirectory = join(root, 'specs');
         templateProject = join(root, 'project');
         work = join(root, 'work');
-        results = join(root, 'results');
+        results = join(root, 'out', 'check-references');
         cpSync(FIXTURE, specsDirectory, { recursive: true });
         mkdirSync(join(templateProject, 'node_modules'), { recursive: true });
         writeFileSync(join(templateProject, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
