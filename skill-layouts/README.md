@@ -211,9 +211,9 @@ them, as a shell would.
 
 These are to be fixed before the harness moves to serenity-js/serenity-js, each with a failing spec first:
 
-- **An agent that commits its own work leaves an empty diff.** The harness diffs the working copy against `HEAD`,
-  so a run whose agent ran `git commit` would be scored on nothing. It should diff against the commit the run started
-  from
+- **Diffing a run against `HEAD` would miss an agent's commits.** The command that runs the
+  cases has to diff each working copy against the commit its run started from, or a run whose agent ran `git commit`
+  is scored on nothing
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open. The harness should kill the group,
   and keep the timer running until the output closes

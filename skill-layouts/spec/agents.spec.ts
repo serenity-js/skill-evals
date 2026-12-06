@@ -103,13 +103,6 @@ describe('the agents', () => {
         expect(adapterOf('copilot').parseStream(copilotStream, { timedOut: true, skills })).toEqual(parseCopilotStream(copilotStream, { timedOut: true, skills }));
     });
 
-    it("check the usage each reports in the smoke run: Kiro's credits, Copilot's premium requests", () => {
-        expect(adapterOf('kiro').usageProblem({ premiumRequests: 1 })).toBe('no credits recorded');
-        expect(adapterOf('kiro').usageProblem({ credits: 0.4 })).toBeUndefined();
-        expect(adapterOf('copilot').usageProblem({ credits: 0.4 })).toBe('no premium requests recorded');
-        expect(adapterOf('copilot').usageProblem({ premiumRequests: 1 })).toBeUndefined();
-    });
-
     it("say how npx skills links their skills: Kiro's into .kiro/skills, once there's a .kiro, Copilot's into .agents/skills", () => {
         expect(AGENTS.map(agent => { const { cliAgent, directory, needs } = adapterOf(agent).skills; return { cliAgent, directory, ...(needs ? { needs } : {}) }; })).toEqual([
             { cliAgent: 'kiro-cli', directory: '.kiro/skills', needs: '.kiro' },

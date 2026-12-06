@@ -55,5 +55,4 @@ export const copilot: AgentAdapter<'copilot'> = {
     // Copilot reads project skills from .github/skills, .agents/skills and .claude/skills; npx skills links .agents/skills.
     // .agents and .claude hold agents' configuration, not the project's, while .github holds the project's own workflows
     skills: { reads: [ '.github/skills', '.agents/skills', '.claude/skills' ], cliAgent: 'github-copilot', directory: '.agents/skills', agentDirectories: [ '.agents', '.claude' ] },
-    usageProblem: ({ premiumRequests }) => premiumRequests === undefined ? 'no premium requests recorded' : undefined,
 };

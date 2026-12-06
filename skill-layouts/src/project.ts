@@ -64,21 +64,6 @@ export function withTarballs(manifest: Manifest, tarballs: Record<string, string
     };
 }
 
-const BASE_API_URL = /BASE_API_URL=\S*/;
-
-/**
- * The manifest with its test script pointing the scenarios at the local API server, e.g. `http://127.0.0.1:4567/v4/`,
- * instead of api.mathjs.org. Every run's server listens on the one port config.json sets, so every run gets the same
- * script.
- */
-export function withLocalApi<M extends { scripts?: Record<string, string> }>(manifest: M, mathjsUrl: string): M & { scripts: Record<string, string> } {
-    const test = manifest.scripts?.test ?? '';
-    if (! BASE_API_URL.test(test)) {
-        throw new Error(`the test script, ${ JSON.stringify(test) }, doesn't set BASE_API_URL, so it can't be pointed at the local API server`);
-    }
-    return { ...manifest, scripts: { ...manifest.scripts, test: test.replace(BASE_API_URL, `BASE_API_URL=${ mathjsUrl }`) } };
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Checks
 

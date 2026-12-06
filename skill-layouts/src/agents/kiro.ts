@@ -34,5 +34,4 @@ export const kiro: AgentAdapter<'kiro'> = {
     // Kiro reads project skills from .kiro/skills; npx skills only links into it when the project has a .kiro directory,
     // as a Kiro user's project would
     skills: { reads: [ '.kiro/skills' ], cliAgent: 'kiro-cli', directory: '.kiro/skills', needs: '.kiro', agentDirectories: [ '.kiro' ] },
-    usageProblem: ({ credits }) => credits === undefined ? 'no credits recorded' : undefined,
 };

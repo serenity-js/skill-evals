@@ -5,7 +5,7 @@ import type { Trace } from '../streams.ts';
 
 /**
  * The hosts the agents' sandboxes let shell commands reach: the local API server, which stands in for the template's
- * math.js API and the exchange rates API request 4 asks for. The public APIs themselves aren't reachable.
+ * math.js API and the exchange rates API, as the cases' `apis` name them. The public APIs themselves aren't reachable.
  */
 export const ALLOWED_HOSTS = [ '127.0.0.1', 'localhost' ];
 
@@ -41,9 +41,7 @@ export interface AgentAdapter<Id extends string = string> {
      * - directory: the project directory the CLI links them into, one of `reads`
      * - needs: a directory the project needs before the CLI links into it at all
      * - agentDirectories: the project directories that hold agents' own configuration and skills, rather than the
-     *   project's, which a run's diff leaves out whole
+     *   project's, which the command that runs the cases is to leave out of a run's diff whole
      */
     readonly skills: { readonly reads: readonly string[], readonly cliAgent: string, readonly directory: string, readonly needs?: string, readonly agentDirectories: readonly string[] };
-    /** The smoke run's check of the usage the agent reports: credits, or premium requests */
-    usageProblem(record: { credits?: number, premiumRequests?: number }): string | undefined;
 }

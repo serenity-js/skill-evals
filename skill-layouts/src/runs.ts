@@ -1,15 +1,13 @@
 // What the agents and the harness's checks get to see, and how the checks run: each with the basics of an environment,
 // without credentials but an agent's own, and the checks sandboxed. --check-references runs its checks with these, and
 // the command that runs the specs' cases is to.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { adapterOf, type Agent, type AgentHomes, AGENTS, credentialProblems, otherProblems } from './agents/index.ts';
-import type { ApiServerUrls } from './api-server.ts';
+import { adapterOf, type Agent, type AgentHomes, credentialProblems, otherProblems } from './agents/index.ts';
 import { complete } from './child-processes.ts';
 import type { Config } from './config.ts';
 import type { CommandResult } from './outcome.ts';
-import { withLocalApi } from './project.ts';
 import { checksSandboxFor, SANDBOX_EXEC, SANDBOX_VARIABLES, type SandboxPaths, sandboxPathsOf } from './sandbox.ts';
 
 /** The command that runs an agent on a request, as its adapter, in agents/, says. */
@@ -49,24 +47,14 @@ export function testEnvironment(env: NodeJS.ProcessEnv, directory: string, direc
 }
 
 /**
- * Where request 9's calculation jobs pick up their job files, and write their results, side by side in the run's
- * directory. Every run gets them, so every run's environment is the same.
+ * JOBS_DIR and RESULTS_DIR, side by side in the run's directory, which an agent's environment always has. Whether the
+ * command that runs the cases keeps them, or takes only a project's own `directories`, is for it to decide.
  */
 export const JOBS_DIRECTORY = 'jobs';
 export const RESULTS_DIRECTORY = 'job-results';
 
 function jobDirectoriesOf(directory: string): { JOBS_DIR: string, RESULTS_DIR: string } {
     return { JOBS_DIR: join(directory, JOBS_DIRECTORY), RESULTS_DIR: join(directory, RESULTS_DIRECTORY) };
-}
-
-/**
- * Empties JOBS_DIR and RESULTS_DIR before the harness's own tsc and npm test, so that the files the agent's test runs
- * left can't make a scenario pass, e.g. one that names its job file the same way every time, and doesn't wait.
- */
-export function emptyJobDirectories(directory: string): void {
-    for (const jobDirectory of Object.values(jobDirectoriesOf(directory))) {
-        rmSync(jobDirectory, { recursive: true, force: true });
-    }
 }
 
 /** The local API server is reached directly, never through a proxy the environment, or a sandbox, may name. */
@@ -135,29 +123,6 @@ export function modelProblem(pinned: string, reported: string[]): { stop: string
         return { stop: undefined, unreported: false };
     }
     return { stop: `the run used ${ others.join(', ') }, but config.json pins ${ pinned }`, unreported: false };
-}
-
-// what the harness installed, or the tests wrote, rather than what the agent changed. As the adapters declare them,
-// they're the agents' own directories, such as .kiro, whole, and the skill directories the agents read outside them,
-// such as .github/skills
-const AGENT_DIRECTORIES = AGENTS.flatMap(agent => adapterOf(agent).skills.agentDirectories);
-/** What the project's tests write, and its code's directories, rather than what the agent changed */
-export const PROJECT_EXCLUSIONS = [ 'reports/', 'target/', `${ JOBS_DIRECTORY }/`, `${ RESULTS_DIRECTORY }/` ];
-export const NOT_THE_AGENTS_CHANGES = [
-    'node_modules/',
-    ...new Set([
-        ...AGENT_DIRECTORIES.map(directory => `${ directory }/`),
-        ...AGENTS.flatMap(agent => adapterOf(agent).skills.reads)
-            .filter(read => ! AGENT_DIRECTORIES.some(directory => read.startsWith(`${ directory }/`)))
-            .map(read => `${ read }/`),
-    ]),
-    'skills-lock.json', 'package-lock.json', ...PROJECT_EXCLUSIONS,
-];
-
-/** Points the test script in a run's package.json at a local API server, keeping the file's formatting. */
-export function pointAtLocalApi(directory: string, urls: ApiServerUrls): void {
-    const manifest = join(directory, 'package.json');
-    writeFileSync(manifest, `${ JSON.stringify(withLocalApi(JSON.parse(readFileSync(manifest, 'utf8')), urls.mathjs), null, 2) }\n`);
 }
 
 export type RunCommand = (command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number) => CommandResult;

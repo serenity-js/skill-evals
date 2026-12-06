@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, SKILLS_SYNC, withLocalApi, withoutSkills, withTarballs } from '../src/project.ts';
+import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, SKILLS_SYNC, withoutSkills, withTarballs } from '../src/project.ts';
 
 describe('withTarballs', () => {
 
@@ -302,23 +302,3 @@ describe('withoutSkills', () => {
     });
 });
 
-describe('withLocalApi', () => {
-
-    const template = { name: 'template', scripts: { test: 'cross-env BASE_API_URL=http://api.mathjs.org/v4/ mocha', lint: 'eslint .' } };
-
-    it('points the test script at the local API server, and changes nothing else', () => {
-        expect(withLocalApi(template, 'http://127.0.0.1:4567/v4/')).toEqual({
-            name: 'template', scripts: { test: 'cross-env BASE_API_URL=http://127.0.0.1:4567/v4/ mocha', lint: 'eslint .' },
-        });
-    });
-
-    it('points it at another port on a run of its own', () => {
-        const first = withLocalApi(template, 'http://127.0.0.1:4567/v4/');
-
-        expect(withLocalApi(first, 'http://127.0.0.1:5678/v4/').scripts.test).toBe('cross-env BASE_API_URL=http://127.0.0.1:5678/v4/ mocha');
-    });
-
-    it("refuses a test script that doesn't give the scenarios BASE_API_URL", () => {
-        expect(() => withLocalApi({ scripts: { test: 'mocha' } }, 'http://127.0.0.1:4567/v4/')).toThrow(/BASE_API_URL/);
-    });
-});
