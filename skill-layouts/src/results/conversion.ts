@@ -97,6 +97,9 @@ const MAPPED = new Set([
 ]);
 const DROPPED = new Set([ 'checksRescored' ]);
 
+/** The files of a run the judge is given, which the conversion mustn't change */
+const JUDGED_FILES = new Set([ 'diff.patch', 'reply.md' ]);
+
 const sha256Of = (file: string) => `sha256:${ createHash('sha256').update(readFileSync(file)).digest('hex') }`;
 
 /** What ends a path in a log, a command or a JSON string */
@@ -213,7 +216,7 @@ const added = (...counts: Array<Record<string, number>>) => counts.reduce<Record
 /**
  * The line, counting from 1, where `text` still names the user: by their home directory, as a path, or encoded as agents
  * name directories after one, with dashes, or as a URL or a JSON escape does; by the user's temporary directory; or by
- * their name, as a word of its own. A name in a word or an e-mail address, such as `jan.molak@…`, isn't the user's
+ * their name, as a word of its own. A name in a word or an e-mail address, such as `someone.else@…`, isn't the user's
  */
 function lineNamingUser(text: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): number | undefined {
     // the home, in each form, where it ends: not /home/someonelse for /home/someone
@@ -441,6 +444,10 @@ export function convertRound(original: string, out: string, context: ConversionC
                 const raw = readFileSync(join(original, from));
                 const content = raw.toString('utf8');
                 const { text, counts } = archivedFile(content, file);
+                // the judge is given a run's diff and reply, as the reviewer reviewed them, so they're archived as they are
+                if (JUDGED_FILES.has(file) && text !== content) {
+                    throw new Error(`${ from } names a path in the home directory, which the conversion would rewrite, changing what the judge is given and the reviewer reviewed`);
+                }
                 refuseNamingUser(text, from);
                 if (text !== content && ! Buffer.from(content, 'utf8').equals(raw)) {
                     throw new Error(`${ from } isn't UTF-8 text, which a redaction could write back as it was`);

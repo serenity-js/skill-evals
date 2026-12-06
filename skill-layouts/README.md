@@ -579,7 +579,7 @@ shell commands and the saved lockfiles, is rewritten relative to where it was us
 copy, so the working copy itself is `.` and its files `./spec/…`, and a lockfile's from the project it was saved in,
 so its tarballs are `file:../../../tarballs/…`. A tool call's input that Copilot streams in pieces is rewritten whole,
 so a path split across two pieces is rewritten too. The user's temporary directory becomes `$TMPDIR`, and the owner
-a long listing shows becomes `user`. The manifest counts each kind of rewrite with the redactions. A path that's in
+a long listing shows becomes `user`. The manifest counts each kind of rewrite in a copied file with the redactions. A path that's in
 the home directory, where no run of the round names its working copy, is refused, since there's nothing to write it
 relative to.
 
@@ -587,7 +587,9 @@ The conversion refuses a run whose archived files still name the user: by their 
 dashes, as agents name directories after one, or encoded as a URL or a JSON escape does; by their temporary
 directory; or by their name, as a word of its own. It doesn't refuse the name in another word, or in an e-mail
 address, such as a `package.json`'s author, and the name is matched in the case it's given in. None of this reaches
-the judge: the agents' diffs and replies name no path outside the project, so they're archived as they were reviewed.
+the judge: the conversion refuses to rewrite a run's diff or reply, which the judge is given, so they're archived as
+they were reviewed. A shell command's paths are written relative to the run's working copy, whatever directory a `cd`
+before them moved to. The rewritten lockfiles' hashes are what the converted `conditions.json` records.
 
 The conversion refuses to convert anything unless each request is its case: its prompt is the case's `prompt.md`, its
 fixture is its project's `fixture/`, its reference solution is `expected/`, and the checklist's items it exercises are

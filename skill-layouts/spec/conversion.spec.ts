@@ -270,6 +270,13 @@ describe('converting a recorded round', () => {
             expect(() => convertRound(original, out, context())).toThrow('pilot/runs/aaaa0001/result.json names /home/someone/.gitconfig, but no run of the round names its working copy, which the conversion writes the paths relative to');
         });
 
+        it("refuses to rewrite a run's diff or reply, which the judge is given, and the reviewer reviewed", () => {
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ `cd ${ work }/runs/aaaa0001` ] })));
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'reply.md'), `I changed ${ work }/runs/aaaa0001/spec/a.ts\n`);
+
+            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/aaaa0001/reply.md names a path in the home directory, which the conversion would rewrite, changing what the judge is given and the reviewer reviewed');
+        });
+
         it("refuses a stream line that isn't JSON where a tool call's input is streamed, naming the run and the line", () => {
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), `${ STREAM }{"type":"assistant.tool_call_delta","data":{"toolCallId":"c1","inputDelta":"cut off\n`);
 
