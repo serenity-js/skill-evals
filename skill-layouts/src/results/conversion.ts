@@ -446,7 +446,7 @@ export function convertRound(original: string, out: string, context: ConversionC
                 const { text, counts } = archivedFile(content, file);
                 // the judge is given a run's diff and reply, as the reviewer reviewed them, so they're archived as they are
                 if (JUDGED_FILES.has(file) && text !== content) {
-                    throw new Error(`${ from } names a path in the home directory, which the conversion would rewrite, changing what the judge is given and the reviewer reviewed`);
+                    throw new Error(`${ from } has what the conversion would rewrite, ${ Object.keys(counts).join(', ') }, which would change what the judge is given and the reviewer reviewed`);
                 }
                 refuseNamingUser(text, from);
                 if (text !== content && ! Buffer.from(content, 'utf8').equals(raw)) {
