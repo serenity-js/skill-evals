@@ -143,15 +143,21 @@ function relativeIn(text: string, base: string | undefined, { home, user }: Pick
     return { text: rewritten, counts };
 }
 
+/** A piece of a tool call's input, as Copilot streams it */
+interface DeltaEvent {
+    type: 'assistant.tool_call_delta';
+    data: { toolCallId: string, inputDelta: string };
+}
+
 /** The JSON lines of a stream that stream a tool call's input in pieces, parsed, by their index, naming the run and the line of one that isn't JSON */
-function deltaLinesOf(stream: string, run: string): Array<{ index: number, event: { type?: string, data?: { toolCallId?: string, inputDelta?: string } } }> {
+function deltaLinesOf(stream: string, run: string): Array<{ index: number, event: DeltaEvent }> {
     return stream.split('\n').flatMap((line, index) => {
         if (! line.includes('"assistant.tool_call_delta"')) {
             return [];
         }
         try {
             const event = JSON.parse(line) as { type?: string, data?: { toolCallId?: string, inputDelta?: string } };
-            return event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string' ? [ { index, event } ] : [];
+            return event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string' ? [ { index, event: event as DeltaEvent } ] : [];
         }
         catch (error) {
             throw new Error(`run ${ run }'s stream.jsonl, line ${ index + 1 }, isn't JSON: ${ (error as Error).message }`);
@@ -166,9 +172,9 @@ function deltaLinesOf(stream: string, run: string): Array<{ index: number, event
  */
 function relativeDeltasIn(stream: string, run: string, base: string | undefined, context: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
     const lines = stream.split('\n');
-    const calls = new Map<string, Array<{ index: number, event: { data: { inputDelta: string } } }>>();
-    for (const { index, event } of deltaLinesOf(stream, run)) {
-        calls.set(event.data!.toolCallId!, [ ...calls.get(event.data!.toolCallId!) ?? [], { index, event: event as { data: { inputDelta: string } } } ]);
+    const calls = new Map<string, Array<{ index: number, event: DeltaEvent }>>();
+    for (const piece of deltaLinesOf(stream, run)) {
+        calls.set(piece.event.data.toolCallId, [ ...calls.get(piece.event.data.toolCallId) ?? [], piece ]);
     }
     const counts: Record<string, number> = {};
     for (const pieces of calls.values()) {
@@ -191,7 +197,7 @@ function relativeDeltasIn(stream: string, run: string, base: string | undefined,
 function deltaInputsOf(stream: string, run: string): string[] {
     const inputs = new Map<string, string>();
     for (const { event } of deltaLinesOf(stream, run)) {
-        inputs.set(event.data!.toolCallId!, `${ inputs.get(event.data!.toolCallId!) ?? '' }${ event.data!.inputDelta! }`);
+        inputs.set(event.data.toolCallId, `${ inputs.get(event.data.toolCallId) ?? '' }${ event.data.inputDelta }`);
     }
     return [ ...inputs.values() ];
 }
@@ -212,7 +218,7 @@ const added = (...counts: Array<Record<string, number>>) => counts.reduce<Record
 function lineNamingUser(text: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): number | undefined {
     // the home, in each form, where it ends: not /home/someonelse for /home/someone
     const forms = [ home, home.replaceAll('/', '-'), home.replaceAll('/', '%2f'), home.replaceAll('/', '\\u002f') ]
-        .map(form => new RegExp(`${ escaped(form) }(?=[/\\-%${ PATH_ENDS }]|$)`, 'i'));
+        .map(form => new RegExp(`${ escaped(form) }(?=[/\\-%.@${ PATH_ENDS }]|$)`, 'i'));
     const named = new RegExp(`(?<![\\w.@-])${ escaped(user) }(?![\\w.@-])`);
     const temporary = new RegExp(TEMPORARY_DIRECTORY.source);
     const index = text.split('\n').findIndex(line => forms.some(form => form.test(line)) || named.test(line) || temporary.test(line));
@@ -345,8 +351,8 @@ export function convertRound(original: string, out: string, context: ConversionC
         throw new Error(`the round's serenity-js checkout, ${ absolute }, isn't in the home directory, ${ context.home }, which the converted conditions.json records it from`);
     }
     // the reviewer's verdicts on a run without a result, which no results directory would keep
-    const converted = new Set(plan.filter(run => (LAYOUTS as readonly string[]).includes(run.layout) && store.hasResult(run.id)).map(run => run.id));
-    const lost = Object.entries(scores).filter(([ id ]) => ! converted.has(id)).flatMap(([ id, verdicts ]) => Object.entries(verdicts).filter(([ item, value ]) => asVerdict(value, `${ item } of run ${ id }`)).map(([ item ]) => `${ id }'s ${ item }`));
+    const convertedIds = new Set(plan.filter(run => (LAYOUTS as readonly string[]).includes(run.layout) && store.hasResult(run.id)).map(run => run.id));
+    const lost = Object.entries(scores).filter(([ id ]) => ! convertedIds.has(id)).flatMap(([ id, verdicts ]) => Object.entries(verdicts).filter(([ item, value ]) => asVerdict(value, `${ item } of run ${ id }`)).map(([ item ]) => `${ id }'s ${ item }`));
     if (lost.length > 0) {
         throw new Error(`the reviewer gave verdicts on runs without a result, which the conversion would lose: ${ lost.join(', ') }`);
     }
@@ -361,7 +367,7 @@ export function convertRound(original: string, out: string, context: ConversionC
 
     // the work directory the runs had their working copies in, as their streams and commands name it, which the paths
     // they used are rewritten relative to: each run's from its working copy, and a lockfile's from its layout's project
-    const named = plan.filter(run => converted.has(run.id)).flatMap(run => {
+    const named = plan.filter(run => convertedIds.has(run.id)).flatMap(run => {
         const stream = store.run(run.id).read('stream') ?? '';
         const text = [ stream, ...deltaInputsOf(stream, run.id), ...(store.result(run.id).shellCommands ?? []) ].join('\n');
         return [ ...text.matchAll(new RegExp(`${ escaped(context.home) }/([^/${ PATH_ENDS }]+)/runs/${ escaped(run.id) }`, 'g')) ].map(match => match[1]);

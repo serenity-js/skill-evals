@@ -261,6 +261,8 @@ describe('converting a recorded round', () => {
         it('refuses a round whose runs had their working copies in two work directories, and one whose home paths name no working copy to make them relative to', () => {
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ `cd ${ work }/runs/aaaa0001` ] })));
             write(join(original, 'pilot', 'runs', 'bbbb0001', 'result.json'), JSON.stringify(originalResult('bbbb0001', { loading: undefined, shellCommands: [ 'cd /home/someone/other-work/runs/bbbb0001' ] })));
+            // a planned run without a result isn't converted, so where its working copy was doesn't count
+            write(join(original, 'pilot', 'runs', 'cccc0001', 'stream.jsonl'), '{"cd":"/home/someone/third-work/runs/cccc0001"}\n');
 
             expect(() => convertRound(original, out, context())).toThrow("the round's runs had their working copies in 2 work directories, other-work, skill-layouts-work, and a round's runs have one");
             write(join(original, 'pilot', 'runs', 'bbbb0001', 'result.json'), JSON.stringify(originalResult('bbbb0001', { loading: undefined })));
@@ -288,7 +290,7 @@ describe('converting a recorded round', () => {
 
         it('writes the owner a long listing shows as user, and refuses a run that still names the user, so the archive can be published', () => {
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'agent.log'), 'drwxr-xr-x@  2 someone  staff  64 spec\n-rw-r--r--   1 someone  staff  9 a.ts\n{"output":"drwxr-xr-x@ 3 someone  staff  96 reports\\ntotal 0\\n-rw-r--r-- 1 someone  staff 1 b"}\n');
-            for (const naming of [ 'signed in as someone', '~/.claude/projects/-home-someone-skill-layouts-work-runs-x', 'url=%2Fhome%2Fsomeone%2Fx', '"\\u002fhome\\u002fsomeone\\u002fx"' ]) {
+            for (const naming of [ 'signed in as someone', 'your files are in /home/someone.', 'cp x /home/someone.bak', 'ssh /home/someone@host', '~/.claude/projects/-home-someone-skill-layouts-work-runs-x', 'url=%2Fhome%2Fsomeone%2Fx', '"\\u002fhome\\u002fsomeone\\u002fx"' ]) {
                 write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), `${ naming }\n`);
                 rmSync(out, { recursive: true, force: true });
                 expect(() => convertRound(original, out, context()), naming).toThrow('pilot/runs/bbbb0001/agent.log still names the user someone, on line 1');
