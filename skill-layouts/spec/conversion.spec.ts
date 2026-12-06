@@ -274,7 +274,7 @@ describe('converting a recorded round', () => {
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ `cd ${ work }/runs/aaaa0001` ] })));
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'reply.md'), `I changed ${ work }/runs/aaaa0001/spec/a.ts\n`);
 
-            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/aaaa0001/reply.md names a path in the home directory, which the conversion would rewrite, changing what the judge is given and the reviewer reviewed');
+            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/aaaa0001/reply.md has what the conversion would rewrite, relative-path, which would change what the judge is given and the reviewer reviewed');
         });
 
         it("refuses a stream line that isn't JSON where a tool call's input is streamed, naming the run and the line", () => {

@@ -579,7 +579,7 @@ shell commands and the saved lockfiles, is rewritten relative to where it was us
 copy, so the working copy itself is `.` and its files `./spec/…`, and a lockfile's from the project it was saved in,
 so its tarballs are `file:../../../tarballs/…`. A tool call's input that Copilot streams in pieces is rewritten whole,
 so a path split across two pieces is rewritten too. The user's temporary directory becomes `$TMPDIR`, and the owner
-a long listing shows becomes `user`. The manifest counts each kind of rewrite in a copied file with the redactions. A path that's in
+a long listing shows becomes `user`. The manifest counts each kind of rewrite with the redactions. A path that's in
 the home directory, where no run of the round names its working copy, is refused, since there's nothing to write it
 relative to.
 
