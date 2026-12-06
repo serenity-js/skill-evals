@@ -1,7 +1,7 @@
 // The results format: the files of a results directory, which holds the runs of one condition, as zod schemas, with
 // their types inferred from them. Every field is required: a value only some runs have is a list, or null with a
 // meaning, never an optional field. results-directory.ts says where each file is.
-import { isAbsolute, posix } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 import { z } from 'zod';
 
@@ -82,7 +82,9 @@ const integrities = z.record(aString, aString, { error: 'an object' });
 /** A path from the home directory to a directory in it, rather than to the home directory itself, or out of it */
 function isInTheHomeDirectory(path: string): boolean {
     const normalised = posix.normalize(path.replaceAll('\\', '/'));
-    return ! isAbsolute(path) && normalised !== '.' && normalised !== './' && ! normalised.split('/').includes('..');
+    // absolute on any system, as a POSIX path or a Windows one, whichever system reads it
+    const absolute = posix.isAbsolute(normalised) || win32.isAbsolute(path) || /^[A-Za-z]:/.test(path);
+    return ! absolute && normalised !== '.' && normalised !== './' && ! normalised.split('/').includes('..');
 }
 
 /** Where the packages the runs installed came from, and each installed tarball's npm integrity hash */

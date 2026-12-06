@@ -106,7 +106,7 @@ describe('ResultsDirectory', () => {
             .toEqual([ 'conditions.json: packages.checkouts[0].path is "/Users/someone/serenity-js", not a path relative to the home directory' ]);
         expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: 'Projects/../../etc', commit: '9'.repeat(40) } ] } }, 'conditions.json'))
             .toEqual([ 'conditions.json: packages.checkouts[0].path is "Projects/../../etc", not a path relative to the home directory' ]);
-        for (const home of [ '', '.', './', '.\\', 'Projects/..' ]) {
+        for (const home of [ '', '.', './', '.\\', 'Projects/..', '\\etc', '\\\\server\\share', 'C:\\Users\\someone', 'C:/x', 'C:x' ]) {
             expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: home, commit: '9'.repeat(40) } ] } }, 'conditions.json'))
                 .toEqual([ `conditions.json: packages.checkouts[0].path is ${ JSON.stringify(home) }, not a path relative to the home directory` ]);
         }
