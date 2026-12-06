@@ -18,7 +18,7 @@ import { Results } from '../results.ts';
 import { asVerdict, type PlannedRun as OriginalRun } from '../review.ts';
 import type { RunRecord as OriginalRecord } from '../runs.ts';
 import { parseJson, validated } from '../schemas/problems.ts';
-import type { SkillDirectories } from '../skill-directories.ts';
+import { escaped, type SkillDirectories } from '../skill-directories.ts';
 import type { Specs } from '../specs.ts';
 import { ResultsDirectory } from './results-directory.ts';
 import { Conditions, type PlannedRun, Reviews, RunRecord } from './schemas.ts';
@@ -99,63 +99,85 @@ const DROPPED = new Set([ 'checksRescored' ]);
 
 const sha256Of = (file: string) => `sha256:${ createHash('sha256').update(readFileSync(file)).digest('hex') }`;
 
-/** An absolute path in the home directory, up to where a path in a log, a command or a JSON string ends */
-const pathsIn = (home: string) => new RegExp(`${ home.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&') }(?:/[^\\s"'\\\\:;,)\\]}>\`]*)?`, 'g');
+/** What ends a path in a log, a command or a JSON string */
+const PATH_ENDS = '\\s"\'\\\\:;,)\\]}>`|&<=';
+
+/** An absolute path in the home directory: the home itself, or a path in it, up to where a path ends */
+const pathsIn = (home: string) => new RegExp(`${ escaped(home) }(?:/[^${ PATH_ENDS }]*)?(?=[${ PATH_ENDS }]|$)`, 'g');
 
 /** The system's temporary directory of the user, as macOS names it */
-const TEMPORARY_DIRECTORY = /(?:\/private)?\/var\/folders\/[^/\s"\\]+\/[^/\s"\\]+\/T(?=[/\s"\\]|$)/g;
+const TEMPORARY_DIRECTORY = new RegExp(`(?:/private)?/var/folders/[^/${ PATH_ENDS }]+/[^/${ PATH_ENDS }]+/T(?=[/${ PATH_ENDS }]|$)`, 'g');
+
+/** A path the conversion can't write relative to anything, since no run of the round names its working copy */
+class NoBase extends Error {}
 
 /**
  * `text` with every path in the home directory relative to `base`, the directory the paths were used from: one in it
- * as `./<path>`, `base` itself as `.`, and others as `../<path>`. The user's temporary directory is `$TMPDIR`, and the
- * owner a long listing shows is `user`. With how many of each it rewrote
+ * as `./<path>`, `base` itself as `.`, and others as `../<path>`, with a trailing slash kept. The user's temporary
+ * directory is `$TMPDIR`, and the owner a long listing shows is `user`. With how many of each it rewrote. Without a
+ * base, it refuses a path in the home directory
  */
-function relativeIn(text: string, base: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
+function relativeIn(text: string, base: string | undefined, { home, user }: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
     const counts: Record<string, number> = {};
     const counted = (rule: string) => {
         counts[rule] = (counts[rule] ?? 0) + 1;
     };
     const rewritten = text
         .replace(pathsIn(home), path => {
+            if (base === undefined) {
+                throw new NoBase(path);
+            }
             counted('relative-path');
             const relativePath = posix.relative(base, path);
-            return relativePath === '' ? '.' : relativePath.startsWith('..') ? relativePath : `./${ relativePath }`;
+            const written = relativePath === '' ? '.' : relativePath === '..' || relativePath.startsWith('../') ? relativePath : `./${ relativePath }`;
+            return path.endsWith('/') && ! written.endsWith('/') ? `${ written }/` : written;
         })
         .replace(TEMPORARY_DIRECTORY, () => {
             counted('temporary-directory');
             return '$TMPDIR';
         })
-        .replace(new RegExp(`((?:^|\\n|\\\\n|")[-bcdlps][-rwxsStT]{9}[+.@]?\\s+\\d+\\s+)${ user }(?=\\s)`, 'gm'), (_, listing: string) => {
+        .replace(new RegExp(`((?:^|\\n|\\\\n|")[-bcdlps][-rwxsStT]{9}[+.@]?\\s+\\d+\\s+)${ escaped(user) }(?=\\s)`, 'gm'), (_, listing: string) => {
             counted('listing-owner');
             return `${ listing }user`;
         });
     return { text: rewritten, counts };
 }
 
-/**
- * A Copilot stream with each tool call's input, which it streams in pieces, rewritten whole, so a path split across two
- * pieces is rewritten too: the first piece holds the input, rewritten, and the others none. Nothing reads the pieces
- */
-function relativeDeltasIn(stream: string, base: string, context: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
-    const lines = stream.split('\n');
-    const deltas = new Map<string, number[]>();
-    lines.forEach((line, index) => {
-        if (line.includes('"assistant.tool_call_delta"')) {
+/** The JSON lines of a stream that stream a tool call's input in pieces, parsed, by their index, naming the run and the line of one that isn't JSON */
+function deltaLinesOf(stream: string, run: string): Array<{ index: number, event: { type?: string, data?: { toolCallId?: string, inputDelta?: string } } }> {
+    return stream.split('\n').flatMap((line, index) => {
+        if (! line.includes('"assistant.tool_call_delta"')) {
+            return [];
+        }
+        try {
             const event = JSON.parse(line) as { type?: string, data?: { toolCallId?: string, inputDelta?: string } };
-            if (event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string') {
-                deltas.set(event.data.toolCallId, [ ...deltas.get(event.data.toolCallId) ?? [], index ]);
-            }
+            return event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string' ? [ { index, event } ] : [];
+        }
+        catch (error) {
+            throw new Error(`run ${ run }'s stream.jsonl, line ${ index + 1 }, isn't JSON: ${ (error as Error).message }`);
         }
     });
+}
+
+/**
+ * A Copilot stream with each tool call's input, which it streams in pieces, rewritten whole, so a path split across two
+ * pieces is rewritten too: the first piece holds the input, rewritten, and the others none. The lines of a call whose
+ * input changes are written again, with JSON.stringify. Nothing reads the pieces
+ */
+function relativeDeltasIn(stream: string, run: string, base: string | undefined, context: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
+    const lines = stream.split('\n');
+    const calls = new Map<string, Array<{ index: number, event: { data: { inputDelta: string } } }>>();
+    for (const { index, event } of deltaLinesOf(stream, run)) {
+        calls.set(event.data!.toolCallId!, [ ...calls.get(event.data!.toolCallId!) ?? [], { index, event: event as { data: { inputDelta: string } } } ]);
+    }
     const counts: Record<string, number> = {};
-    for (const indices of deltas.values()) {
-        const events = indices.map(index => JSON.parse(lines[index]) as { data: { inputDelta: string } });
-        const input = events.map(event => event.data.inputDelta).join('');
+    for (const pieces of calls.values()) {
+        const input = pieces.map(({ event }) => event.data.inputDelta).join('');
         const rewritten = relativeIn(input, base, context);
         if (rewritten.text !== input) {
-            events.forEach((event, position) => {
+            pieces.forEach(({ index, event }, position) => {
                 event.data.inputDelta = position === 0 ? rewritten.text : '';
-                lines[indices[position]] = JSON.stringify(event);
+                lines[index] = JSON.stringify(event);
             });
             for (const [ rule, count ] of Object.entries(rewritten.counts)) {
                 counts[rule] = (counts[rule] ?? 0) + count;
@@ -166,13 +188,10 @@ function relativeDeltasIn(stream: string, base: string, context: Pick<Conversion
 }
 
 /** The input of each tool call a Copilot stream streams in pieces, joined */
-function deltaInputsOf(stream: string): string[] {
+function deltaInputsOf(stream: string, run: string): string[] {
     const inputs = new Map<string, string>();
-    for (const line of stream.split('\n').filter(each => each.includes('"assistant.tool_call_delta"'))) {
-        const event = JSON.parse(line) as { type?: string, data?: { toolCallId?: string, inputDelta?: string } };
-        if (event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string') {
-            inputs.set(event.data.toolCallId, `${ inputs.get(event.data.toolCallId) ?? '' }${ event.data.inputDelta }`);
-        }
+    for (const { event } of deltaLinesOf(stream, run)) {
+        inputs.set(event.data!.toolCallId!, `${ inputs.get(event.data!.toolCallId!) ?? '' }${ event.data!.inputDelta! }`);
     }
     return [ ...inputs.values() ];
 }
@@ -185,10 +204,18 @@ const added = (...counts: Array<Record<string, number>>) => counts.reduce<Record
     return total;
 }, {});
 
-/** The line, counting from 1, where `text` still names the user, by their home directory or their name as a word of its own */
+/**
+ * The line, counting from 1, where `text` still names the user: by their home directory, as a path, or encoded as agents
+ * name directories after one, with dashes, or as a URL or a JSON escape does; by the user's temporary directory; or by
+ * their name, as a word of its own. A name in a word or an e-mail address, such as `jan.molak@…`, isn't the user's
+ */
 function lineNamingUser(text: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): number | undefined {
-    const named = new RegExp(`(?<![\\w.@-])${ user }(?![\\w.@-])`);
-    const index = text.split('\n').findIndex(line => line.includes(home) || named.test(line));
+    // the home, in each form, where it ends: not /home/someonelse for /home/someone
+    const forms = [ home, home.replaceAll('/', '-'), home.replaceAll('/', '%2f'), home.replaceAll('/', '\\u002f') ]
+        .map(form => new RegExp(`${ escaped(form) }(?=[/\\-%${ PATH_ENDS }]|$)`, 'i'));
+    const named = new RegExp(`(?<![\\w.@-])${ escaped(user) }(?![\\w.@-])`);
+    const temporary = new RegExp(TEMPORARY_DIRECTORY.source);
+    const index = text.split('\n').findIndex(line => forms.some(form => form.test(line)) || named.test(line) || temporary.test(line));
     return index === -1 ? undefined : index + 1;
 }
 
@@ -334,19 +361,29 @@ export function convertRound(original: string, out: string, context: ConversionC
 
     // the work directory the runs had their working copies in, as their streams and commands name it, which the paths
     // they used are rewritten relative to: each run's from its working copy, and a lockfile's from its layout's project
-    const escapedHome = context.home.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&');
-    const named = plan.flatMap(run => {
-        const recorded = store.hasResult(run.id) ? store.result(run.id) : undefined;
+    const named = plan.filter(run => converted.has(run.id)).flatMap(run => {
         const stream = store.run(run.id).read('stream') ?? '';
-        const text = [ stream, ...deltaInputsOf(stream), ...(recorded?.shellCommands ?? []) ].join('\n');
-        return [ ...text.matchAll(new RegExp(`${ escapedHome }/([^/\\s"'\\\\]+)/runs/${ run.id }`, 'g')) ].map(match => match[1]);
+        const text = [ stream, ...deltaInputsOf(stream, run.id), ...(store.result(run.id).shellCommands ?? []) ].join('\n');
+        return [ ...text.matchAll(new RegExp(`${ escaped(context.home) }/([^/${ PATH_ENDS }]+)/runs/${ escaped(run.id) }`, 'g')) ].map(match => match[1]);
     });
     const directories = [ ...new Set(named) ];
     if (directories.length > 1) {
         throw new Error(`the round's runs had their working copies in ${ directories.length } work directories, ${ directories.join(', ') }, and a round's runs have one`);
     }
-    const work = directories.length === 1 ? join(context.home, directories[0]) : context.home;
-    const runDirectory = (id: string) => directories.length === 1 ? join(work, 'runs', id) : context.home;
+    // without one, there's nothing to write the paths relative to, so a path in the home directory is refused
+    const work = directories.length === 1 ? join(context.home, directories[0]) : undefined;
+    const runDirectory = (id: string) => work === undefined ? undefined : join(work, 'runs', id);
+    const relativeAt = <T>(path: string, rewrite: () => T): T => {
+        try {
+            return rewrite();
+        }
+        catch (error) {
+            if (error instanceof NoBase) {
+                throw new Error(`${ path } names ${ error.message }, but no run of the round names its working copy, which the conversion writes the paths relative to`);
+            }
+            throw error;
+        }
+    };
     // everything archived is checked for the user's name and home, so the archive can be published
     const refuseNamingUser = (text: string, path: string) => {
         const line = lineNamingUser(text, context);
@@ -370,14 +407,14 @@ export function convertRound(original: string, out: string, context: ConversionC
             const recordedResult = store.result(run.id);
             const base = runDirectory(run.id);
             const recordedConverted = convertedRecord(run, recordedResult);
-            const converted = { ...recordedConverted, trace: { ...recordedConverted.trace, shellCommands: recordedConverted.trace.shellCommands.map(command => relativeIn(command, base, context).text) } };
+            const converted = relativeAt(`pilot/runs/${ run.id }/result.json`, () => ({ ...recordedConverted, trace: { ...recordedConverted.trace, shellCommands: recordedConverted.trace.shellCommands.map(command => relativeIn(command, base, context).text) } }));
             refuseNamingUser(JSON.stringify(converted, null, 2), `pilot/runs/${ run.id }/result.json`);
-            const archivedFile = (text: string, file: string) => {
+            const archivedFile = (text: string, file: string) => relativeAt(`pilot/runs/${ run.id }/${ file }`, () => {
                 const redacted = redactedIn(text, file, context.redactions);
-                const deltas = file === 'stream.jsonl' ? relativeDeltasIn(redacted.text, base, context) : { text: redacted.text, counts: {} };
+                const deltas = file === 'stream.jsonl' ? relativeDeltasIn(redacted.text, run.id, base, context) : { text: redacted.text, counts: {} };
                 const relative = relativeIn(deltas.text, base, context);
                 return { text: relative.text, counts: added(redacted.counts, deltas.counts, relative.counts) };
-            };
+            });
             const stream = store.run(run.id).read('stream');
             const readsOf = (text: string | undefined) => text === undefined ? undefined : adapterOf(run.agent).parseStream(text, { timedOut: recordedResult.timedOut, skills: context.skills }).skillReads;
             // the stream as recorded, and as the redactions leave it, which is the one archived
@@ -432,7 +469,7 @@ export function convertRound(original: string, out: string, context: ConversionC
         const savedLockfile = `pilot/layouts/${ layout }/package-lock.json`;
         const recordedLockfile = readFileSync(join(original, savedLockfile), 'utf8');
         // the file: paths of the tarballs, from the project the lockfile was saved in
-        const archivedLockfile = relativeIn(recordedLockfile, join(work, 'layouts', layout, 'project'), context);
+        const archivedLockfile = relativeAt(savedLockfile, () => relativeIn(recordedLockfile, work === undefined ? undefined : join(work, 'layouts', layout, 'project'), context));
         refuseNamingUser(archivedLockfile.text, savedLockfile);
         if (archivedLockfile.text === recordedLockfile) {
             copyFileSync(join(original, savedLockfile), lockfile);

@@ -570,8 +570,7 @@ results from before `--rescore-checks` stay in the originals only.
 A stream's copy has one thing redacted, whichever agent's it is: Copilot's encrypted ID of each model call, which it
 writes as `apiCallId`, and again as the next call's `previousResponseId` and in a usage checkpoint's `model_call_id`.
 Nothing reads it, and gitleaks' generic-api-key rule takes it for a key. Each becomes `[redacted: generic-api-key]`,
-and the manifest lists the file as redacted, with how many values were redacted and the copy's SHA-256. The other
-files, the agents' diffs among them, are copied as they were reviewed. The converted `conditions.json` records the
+and the manifest lists the file as redacted, with how many values were redacted and the copy's SHA-256. The converted `conditions.json` records the
 serenity-js checkout the runs were packed from by its path from the home directory, such as `Projects/serenity-js`,
 and the conversion refuses one outside it.
 
@@ -580,9 +579,15 @@ shell commands and the saved lockfiles, is rewritten relative to where it was us
 copy, so the working copy itself is `.` and its files `./spec/…`, and a lockfile's from the project it was saved in,
 so its tarballs are `file:../../../tarballs/…`. A tool call's input that Copilot streams in pieces is rewritten whole,
 so a path split across two pieces is rewritten too. The user's temporary directory becomes `$TMPDIR`, and the owner
-a long listing shows becomes `user`. The manifest counts each kind of rewrite with the redactions. The conversion
-refuses a run whose archived files still name the user, by their home directory or their name, as a word of its own.
-None of this reaches the judge: the agents' diffs and replies name no path outside the project.
+a long listing shows becomes `user`. The manifest counts each kind of rewrite with the redactions. A path that's in
+the home directory, where no run of the round names its working copy, is refused, since there's nothing to write it
+relative to.
+
+The conversion refuses a run whose archived files still name the user: by their home directory, as a path, with
+dashes, as agents name directories after one, or encoded as a URL or a JSON escape does; by their temporary
+directory; or by their name, as a word of its own. It doesn't refuse the name in another word, or in an e-mail
+address, such as a `package.json`'s author, and the name is matched in the case it's given in. None of this reaches
+the judge: the agents' diffs and replies name no path outside the project, so they're archived as they were reviewed.
 
 The conversion refuses to convert anything unless each request is its case: its prompt is the case's `prompt.md`, its
 fixture is its project's `fixture/`, its reference solution is `expected/`, and the checklist's items it exercises are

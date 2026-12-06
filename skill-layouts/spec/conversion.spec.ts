@@ -236,6 +236,44 @@ describe('converting a recorded round', () => {
             expect(readFileSync(join(out, 'b', 'lockfiles', 'serenity-js-mocha-template', 'package-lock.json'), 'utf8')).toContain('"file:../../../tarballs/09fdd602/serenity-js-core-3.49.0.tgz"');
         });
 
+        it("rewrites only the home directory's own paths, keeps a trailing slash, writes the temporary directory as $TMPDIR, and counts each in the manifest", () => {
+            const log = [
+                `cp -r ${ work }/runs/aaaa0001/spec/ /tmp`,
+                `see /home/someonelse/x and ${ work }/runs/aaaa0001/a|${ work }/runs/aaaa0001/b`,
+                'in /var/folders/rp/93prf52n7hg86t938y7sr_f00000gn/T/calc-1:',
+                `${ work }/runs/aaaa0001/..hidden`,
+            ].join('\n');
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'test.1.log'), `${ log }\n`);
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ `cd ${ work }/runs/aaaa0001` ] })));
+
+            const { manifest } = convertRound(original, out, context());
+
+            expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'test.1.log'), 'utf8')).toBe([
+                'cp -r ./spec/ /tmp',
+                'see /home/someonelse/x and ./a|./b',
+                'in $TMPDIR/calc-1:',
+                './..hidden',
+                '',
+            ].join('\n'));
+            expect(manifest.find(entry => entry.path === 'pilot/runs/aaaa0001/test.1.log')?.redacted).toEqual({ 'relative-path': 4, 'temporary-directory': 1 });
+        });
+
+        it('refuses a round whose runs had their working copies in two work directories, and one whose home paths name no working copy to make them relative to', () => {
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ `cd ${ work }/runs/aaaa0001` ] })));
+            write(join(original, 'pilot', 'runs', 'bbbb0001', 'result.json'), JSON.stringify(originalResult('bbbb0001', { loading: undefined, shellCommands: [ 'cd /home/someone/other-work/runs/bbbb0001' ] })));
+
+            expect(() => convertRound(original, out, context())).toThrow("the round's runs had their working copies in 2 work directories, other-work, skill-layouts-work, and a round's runs have one");
+            write(join(original, 'pilot', 'runs', 'bbbb0001', 'result.json'), JSON.stringify(originalResult('bbbb0001', { loading: undefined })));
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: [ 'cat /home/someone/.gitconfig' ] })));
+            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/aaaa0001/result.json names /home/someone/.gitconfig, but no run of the round names its working copy, which the conversion writes the paths relative to');
+        });
+
+        it("refuses a stream line that isn't JSON where a tool call's input is streamed, naming the run and the line", () => {
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), `${ STREAM }{"type":"assistant.tool_call_delta","data":{"toolCallId":"c1","inputDelta":"cut off\n`);
+
+            expect(() => convertRound(original, out, context())).toThrow(/^run aaaa0001's stream.jsonl, line \d+, isn't JSON/);
+        });
+
         it('rewrites a path that a stream splits across the events of a tool call, as Copilot streams the input of one', () => {
             const delta = (inputDelta: string) => JSON.stringify({ type: 'assistant.tool_call_delta', data: { toolCallId: 'c1', inputDelta }, ephemeral: true });
             const stream = `${ STREAM }${ delta('*** Update File: /home/so') }\n${ delta(`meone/skill-layouts-work/runs/aaaa0001/spec/a.ts\n`) }\n`;
@@ -244,16 +282,19 @@ describe('converting a recorded round', () => {
             convertRound(original, out, context());
             const deltas = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8').split('\n').filter(line => line.includes('tool_call_delta')).map(line => JSON.parse(line).data.inputDelta);
 
-            expect(deltas.join('')).toBe('*** Update File: ./spec/a.ts\n');
+            expect(deltas).toEqual([ '*** Update File: ./spec/a.ts\n', '' ]);
             expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8')).not.toMatch(/\/home\/so|meone\//);
         });
 
         it('writes the owner a long listing shows as user, and refuses a run that still names the user, so the archive can be published', () => {
             write(join(original, 'pilot', 'runs', 'aaaa0001', 'agent.log'), 'drwxr-xr-x@  2 someone  staff  64 spec\n-rw-r--r--   1 someone  staff  9 a.ts\n{"output":"drwxr-xr-x@ 3 someone  staff  96 reports\\ntotal 0\\n-rw-r--r-- 1 someone  staff 1 b"}\n');
-            write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), 'signed in as someone\n');
-
-            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/bbbb0001/agent.log still names the user someone, on line 1');
-            write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), 'signed in\n');
+            for (const naming of [ 'signed in as someone', '~/.claude/projects/-home-someone-skill-layouts-work-runs-x', 'url=%2Fhome%2Fsomeone%2Fx', '"\\u002fhome\\u002fsomeone\\u002fx"' ]) {
+                write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), `${ naming }\n`);
+                rmSync(out, { recursive: true, force: true });
+                expect(() => convertRound(original, out, context()), naming).toThrow('pilot/runs/bbbb0001/agent.log still names the user someone, on line 1');
+            }
+            // the name as part of another word, or of an e-mail address, as the template's package.json has its author's
+            write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), 'someone.else@example.org, someones, no-someone-here\n');
             rmSync(out, { recursive: true, force: true });
             convertRound(original, out, context());
             expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'agent.log'), 'utf8')).toBe('drwxr-xr-x@  2 user  staff  64 spec\n-rw-r--r--   1 user  staff  9 a.ts\n{"output":"drwxr-xr-x@ 3 user  staff  96 reports\\ntotal 0\\n-rw-r--r-- 1 user  staff 1 b"}\n');
