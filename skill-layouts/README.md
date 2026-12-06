@@ -573,7 +573,16 @@ Nothing reads it, and gitleaks' generic-api-key rule takes it for a key. Each be
 and the manifest lists the file as redacted, with how many values were redacted and the copy's SHA-256. The other
 files, the agents' diffs among them, are copied as they were reviewed. The converted `conditions.json` records the
 serenity-js checkout the runs were packed from by its path from the home directory, such as `Projects/serenity-js`,
-and the conversion refuses one outside it. The streams, logs and shell commands still have the paths the runs had.
+and the conversion refuses one outside it.
+
+The archive names nobody, so it can be published. Every path in the home directory, in the streams, the logs, the
+shell commands and the saved lockfiles, is rewritten relative to where it was used from: a run's from its working
+copy, so the working copy itself is `.` and its files `./spec/…`, and a lockfile's from the project it was saved in,
+so its tarballs are `file:../../../tarballs/…`. A tool call's input that Copilot streams in pieces is rewritten whole,
+so a path split across two pieces is rewritten too. The user's temporary directory becomes `$TMPDIR`, and the owner
+a long listing shows becomes `user`. The manifest counts each kind of rewrite with the redactions. The conversion
+refuses a run whose archived files still name the user, by their home directory or their name, as a word of its own.
+None of this reaches the judge: the agents' diffs and replies name no path outside the project.
 
 The conversion refuses to convert anything unless each request is its case: its prompt is the case's `prompt.md`, its
 fixture is its project's `fixture/`, its reference solution is `expected/`, and the checklist's items it exercises are

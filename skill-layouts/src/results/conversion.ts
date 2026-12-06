@@ -5,7 +5,7 @@
 // file is read back through its schema once it's written.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { adapterOf } from '../agents/index.ts';
@@ -48,6 +48,8 @@ export interface ConversionContext {
      * of a global pattern has its value, between the pattern's two groups, replaced with `[redacted: <rule>]`
      */
     redactions: ReadonlyArray<{ rule: string, files: readonly string[], pattern: RegExp }>;
+    /** The name of the user who made the runs, which the archive mustn't have */
+    user: string;
 }
 
 /** What an original file became */
@@ -96,6 +98,99 @@ const MAPPED = new Set([
 const DROPPED = new Set([ 'checksRescored' ]);
 
 const sha256Of = (file: string) => `sha256:${ createHash('sha256').update(readFileSync(file)).digest('hex') }`;
+
+/** An absolute path in the home directory, up to where a path in a log, a command or a JSON string ends */
+const pathsIn = (home: string) => new RegExp(`${ home.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&') }(?:/[^\\s"'\\\\:;,)\\]}>\`]*)?`, 'g');
+
+/** The system's temporary directory of the user, as macOS names it */
+const TEMPORARY_DIRECTORY = /(?:\/private)?\/var\/folders\/[^/\s"\\]+\/[^/\s"\\]+\/T(?=[/\s"\\]|$)/g;
+
+/**
+ * `text` with every path in the home directory relative to `base`, the directory the paths were used from: one in it
+ * as `./<path>`, `base` itself as `.`, and others as `../<path>`. The user's temporary directory is `$TMPDIR`, and the
+ * owner a long listing shows is `user`. With how many of each it rewrote
+ */
+function relativeIn(text: string, base: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
+    const counts: Record<string, number> = {};
+    const counted = (rule: string) => {
+        counts[rule] = (counts[rule] ?? 0) + 1;
+    };
+    const rewritten = text
+        .replace(pathsIn(home), path => {
+            counted('relative-path');
+            const relativePath = posix.relative(base, path);
+            return relativePath === '' ? '.' : relativePath.startsWith('..') ? relativePath : `./${ relativePath }`;
+        })
+        .replace(TEMPORARY_DIRECTORY, () => {
+            counted('temporary-directory');
+            return '$TMPDIR';
+        })
+        .replace(new RegExp(`((?:^|\\n|\\\\n|")[-bcdlps][-rwxsStT]{9}[+.@]?\\s+\\d+\\s+)${ user }(?=\\s)`, 'gm'), (_, listing: string) => {
+            counted('listing-owner');
+            return `${ listing }user`;
+        });
+    return { text: rewritten, counts };
+}
+
+/**
+ * A Copilot stream with each tool call's input, which it streams in pieces, rewritten whole, so a path split across two
+ * pieces is rewritten too: the first piece holds the input, rewritten, and the others none. Nothing reads the pieces
+ */
+function relativeDeltasIn(stream: string, base: string, context: Pick<ConversionContext, 'home' | 'user'>): { text: string, counts: Record<string, number> } {
+    const lines = stream.split('\n');
+    const deltas = new Map<string, number[]>();
+    lines.forEach((line, index) => {
+        if (line.includes('"assistant.tool_call_delta"')) {
+            const event = JSON.parse(line) as { type?: string, data?: { toolCallId?: string, inputDelta?: string } };
+            if (event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string') {
+                deltas.set(event.data.toolCallId, [ ...deltas.get(event.data.toolCallId) ?? [], index ]);
+            }
+        }
+    });
+    const counts: Record<string, number> = {};
+    for (const indices of deltas.values()) {
+        const events = indices.map(index => JSON.parse(lines[index]) as { data: { inputDelta: string } });
+        const input = events.map(event => event.data.inputDelta).join('');
+        const rewritten = relativeIn(input, base, context);
+        if (rewritten.text !== input) {
+            events.forEach((event, position) => {
+                event.data.inputDelta = position === 0 ? rewritten.text : '';
+                lines[indices[position]] = JSON.stringify(event);
+            });
+            for (const [ rule, count ] of Object.entries(rewritten.counts)) {
+                counts[rule] = (counts[rule] ?? 0) + count;
+            }
+        }
+    }
+    return { text: lines.join('\n'), counts };
+}
+
+/** The input of each tool call a Copilot stream streams in pieces, joined */
+function deltaInputsOf(stream: string): string[] {
+    const inputs = new Map<string, string>();
+    for (const line of stream.split('\n').filter(each => each.includes('"assistant.tool_call_delta"'))) {
+        const event = JSON.parse(line) as { type?: string, data?: { toolCallId?: string, inputDelta?: string } };
+        if (event.type === 'assistant.tool_call_delta' && typeof event.data?.toolCallId === 'string' && typeof event.data.inputDelta === 'string') {
+            inputs.set(event.data.toolCallId, `${ inputs.get(event.data.toolCallId) ?? '' }${ event.data.inputDelta }`);
+        }
+    }
+    return [ ...inputs.values() ];
+}
+
+/** Adds up the counts of each rule */
+const added = (...counts: Array<Record<string, number>>) => counts.reduce<Record<string, number>>((total, each) => {
+    for (const [ rule, count ] of Object.entries(each)) {
+        total[rule] = (total[rule] ?? 0) + count;
+    }
+    return total;
+}, {});
+
+/** The line, counting from 1, where `text` still names the user, by their home directory or their name as a word of its own */
+function lineNamingUser(text: string, { home, user }: Pick<ConversionContext, 'home' | 'user'>): number | undefined {
+    const named = new RegExp(`(?<![\\w.@-])${ user }(?![\\w.@-])`);
+    const index = text.split('\n').findIndex(line => line.includes(home) || named.test(line));
+    return index === -1 ? undefined : index + 1;
+}
 
 /** `text`, the contents of a run's file named `file`, with what the redactions of that file find replaced, and how many values each replaced */
 function redactedIn(text: string, file: string, redactions: ConversionContext['redactions']): { text: string, counts: Record<string, number> } {
@@ -237,6 +332,29 @@ export function convertRound(original: string, out: string, context: ConversionC
         entry.to.push(to);
     };
 
+    // the work directory the runs had their working copies in, as their streams and commands name it, which the paths
+    // they used are rewritten relative to: each run's from its working copy, and a lockfile's from its layout's project
+    const escapedHome = context.home.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&');
+    const named = plan.flatMap(run => {
+        const recorded = store.hasResult(run.id) ? store.result(run.id) : undefined;
+        const stream = store.run(run.id).read('stream') ?? '';
+        const text = [ stream, ...deltaInputsOf(stream), ...(recorded?.shellCommands ?? []) ].join('\n');
+        return [ ...text.matchAll(new RegExp(`${ escapedHome }/([^/\\s"'\\\\]+)/runs/${ run.id }`, 'g')) ].map(match => match[1]);
+    });
+    const directories = [ ...new Set(named) ];
+    if (directories.length > 1) {
+        throw new Error(`the round's runs had their working copies in ${ directories.length } work directories, ${ directories.join(', ') }, and a round's runs have one`);
+    }
+    const work = directories.length === 1 ? join(context.home, directories[0]) : context.home;
+    const runDirectory = (id: string) => directories.length === 1 ? join(work, 'runs', id) : context.home;
+    // everything archived is checked for the user's name and home, so the archive can be published
+    const refuseNamingUser = (text: string, path: string) => {
+        const line = lineNamingUser(text, context);
+        if (line !== undefined) {
+            throw new Error(`${ path } still names the user ${ context.user }, on line ${ line }`);
+        }
+    };
+
     const layouts: Record<string, number> = {};
     for (const layout of LAYOUTS) {
         const runs = plan.map((run, index) => ({ run, order: index + 1 })).filter(({ run }) => run.layout === layout && store.hasResult(run.id));
@@ -250,11 +368,20 @@ export function convertRound(original: string, out: string, context: ConversionC
 
         const records = runs.map(({ run }) => {
             const recordedResult = store.result(run.id);
-            const converted = convertedRecord(run, recordedResult);
+            const base = runDirectory(run.id);
+            const recordedConverted = convertedRecord(run, recordedResult);
+            const converted = { ...recordedConverted, trace: { ...recordedConverted.trace, shellCommands: recordedConverted.trace.shellCommands.map(command => relativeIn(command, base, context).text) } };
+            refuseNamingUser(JSON.stringify(converted, null, 2), `pilot/runs/${ run.id }/result.json`);
+            const archivedFile = (text: string, file: string) => {
+                const redacted = redactedIn(text, file, context.redactions);
+                const deltas = file === 'stream.jsonl' ? relativeDeltasIn(redacted.text, base, context) : { text: redacted.text, counts: {} };
+                const relative = relativeIn(deltas.text, base, context);
+                return { text: relative.text, counts: added(redacted.counts, deltas.counts, relative.counts) };
+            };
             const stream = store.run(run.id).read('stream');
             const readsOf = (text: string | undefined) => text === undefined ? undefined : adapterOf(run.agent).parseStream(text, { timedOut: recordedResult.timedOut, skills: context.skills }).skillReads;
             // the stream as recorded, and as the redactions leave it, which is the one archived
-            const archived = stream === undefined ? undefined : redactedIn(stream, 'stream.jsonl', context.redactions).text;
+            const archived = stream === undefined ? undefined : archivedFile(stream, 'stream.jsonl').text;
             if (! isDeepStrictEqual(converted.trace.skillReads, recordedResult.skillReads) || [ stream, archived ].some(text => ! isDeepStrictEqual(readsOf(text), recordedResult.skillReads))) {
                 throw new Error(`run ${ run.id }'s stream, parsed again, doesn't give the skill reads its result.json recorded`);
             }
@@ -270,7 +397,8 @@ export function convertRound(original: string, out: string, context: ConversionC
                 mkdirSync(dirname(join(out, to)), { recursive: true });
                 const raw = readFileSync(join(original, from));
                 const content = raw.toString('utf8');
-                const { text, counts } = redactedIn(content, file, context.redactions);
+                const { text, counts } = archivedFile(content, file);
+                refuseNamingUser(text, from);
                 if (text !== content && ! Buffer.from(content, 'utf8').equals(raw)) {
                     throw new Error(`${ from } isn't UTF-8 text, which a redaction could write back as it was`);
                 }
@@ -301,8 +429,20 @@ export function convertRound(original: string, out: string, context: ConversionC
 
         const lockfile = results.lockfile(template);
         mkdirSync(dirname(lockfile), { recursive: true });
-        copyFileSync(join(mode, 'layouts', layout, 'package-lock.json'), lockfile);
-        mark(`pilot/layouts/${ layout }/package-lock.json`, 'copied', relative(out, lockfile));
+        const savedLockfile = `pilot/layouts/${ layout }/package-lock.json`;
+        const recordedLockfile = readFileSync(join(original, savedLockfile), 'utf8');
+        // the file: paths of the tarballs, from the project the lockfile was saved in
+        const archivedLockfile = relativeIn(recordedLockfile, join(work, 'layouts', layout, 'project'), context);
+        refuseNamingUser(archivedLockfile.text, savedLockfile);
+        if (archivedLockfile.text === recordedLockfile) {
+            copyFileSync(join(original, savedLockfile), lockfile);
+            mark(savedLockfile, 'copied', relative(out, lockfile));
+        }
+        else {
+            writeFileSync(lockfile, archivedLockfile.text);
+            mark(savedLockfile, 'redacted', relative(out, lockfile));
+            Object.assign(manifest.get(savedLockfile)!, { redacted: archivedLockfile.counts, redactedSha256: sha256Of(lockfile) });
+        }
 
         const agents = [ ...new Set(runs.map(({ run }) => run.agent)) ];
         results.saveConditions(validated(Conditions, {

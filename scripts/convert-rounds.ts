@@ -6,7 +6,7 @@
 // results directory for each layout, with manifest.json, which lists every original file and what became of it. The
 // specs are those the requests became: the conversion refuses them unless each request is its case.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -61,6 +61,7 @@ const context = {
     skills: harnessSkillDirectories(),
     hashOf,
     home: homedir(),
+    user: userInfo().username,
     redactions: [ COPILOT_CALL_IDS ],
 };
 

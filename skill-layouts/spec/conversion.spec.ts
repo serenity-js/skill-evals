@@ -68,6 +68,7 @@ describe('converting a recorded round', () => {
         hashOf,
         home: '/home/someone',
         redactions: [ COPILOT_CALL_IDS ],
+        user: 'someone',
     });
 
     beforeEach(() => {
@@ -215,6 +216,48 @@ describe('converting a recorded round', () => {
             redacted: { 'generic-api-key': 3 }, redactedSha256: `sha256:${ createHash('sha256').update(copy).digest('hex') }`,
         });
         expect(manifest.find(entry => entry.path === 'pilot/runs/bbbb0001/stream.jsonl')?.as).toBe('copied');
+    });
+
+    describe('the paths the runs had', () => {
+
+        const work = '/home/someone/skill-layouts-work';
+
+        it('writes them relative to the run, in its stream, its logs, its shell commands and the saved lockfile', () => {
+            const commands = [ `cd ${ work }/runs/aaaa0001 && npm test`, `cat ${ work }/homes/aaaa0001/home/.npmrc /home/someone/.gitconfig` ];
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'result.json'), JSON.stringify(originalResult('aaaa0001', { shellCommands: commands })));
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'test.1.log'), `at ${ work }/runs/aaaa0001/spec/a.spec.ts:1\nin /home/someone/.npm/_logs\n`);
+            write(join(original, 'pilot', 'layouts', 'b', 'package-lock.json'), lockfile.replace('file:../../../tarballs', `file:${ work }/tarballs`));
+
+            convertRound(original, out, context());
+
+            expect(new ResultsDirectory(join(out, 'b'), nodeFilesystem()).result('aaaa0001').trace.shellCommands)
+                .toEqual([ 'cd . && npm test', 'cat ../../homes/aaaa0001/home/.npmrc ../../../.gitconfig' ]);
+            expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'test.1.log'), 'utf8')).toBe('at ./spec/a.spec.ts:1\nin ../../../.npm/_logs\n');
+            expect(readFileSync(join(out, 'b', 'lockfiles', 'serenity-js-mocha-template', 'package-lock.json'), 'utf8')).toContain('"file:../../../tarballs/09fdd602/serenity-js-core-3.49.0.tgz"');
+        });
+
+        it('rewrites a path that a stream splits across the events of a tool call, as Copilot streams the input of one', () => {
+            const delta = (inputDelta: string) => JSON.stringify({ type: 'assistant.tool_call_delta', data: { toolCallId: 'c1', inputDelta }, ephemeral: true });
+            const stream = `${ STREAM }${ delta('*** Update File: /home/so') }\n${ delta(`meone/skill-layouts-work/runs/aaaa0001/spec/a.ts\n`) }\n`;
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'stream.jsonl'), stream);
+
+            convertRound(original, out, context());
+            const deltas = readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8').split('\n').filter(line => line.includes('tool_call_delta')).map(line => JSON.parse(line).data.inputDelta);
+
+            expect(deltas.join('')).toBe('*** Update File: ./spec/a.ts\n');
+            expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'stream.jsonl'), 'utf8')).not.toMatch(/\/home\/so|meone\//);
+        });
+
+        it('writes the owner a long listing shows as user, and refuses a run that still names the user, so the archive can be published', () => {
+            write(join(original, 'pilot', 'runs', 'aaaa0001', 'agent.log'), 'drwxr-xr-x@  2 someone  staff  64 spec\n-rw-r--r--   1 someone  staff  9 a.ts\n{"output":"drwxr-xr-x@ 3 someone  staff  96 reports\\ntotal 0\\n-rw-r--r-- 1 someone  staff 1 b"}\n');
+            write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), 'signed in as someone\n');
+
+            expect(() => convertRound(original, out, context())).toThrow('pilot/runs/bbbb0001/agent.log still names the user someone, on line 1');
+            write(join(original, 'pilot', 'runs', 'bbbb0001', 'agent.log'), 'signed in\n');
+            rmSync(out, { recursive: true, force: true });
+            convertRound(original, out, context());
+            expect(readFileSync(join(out, 'b', 'runs', 'aaaa0001', 'agent.log'), 'utf8')).toBe('drwxr-xr-x@  2 user  staff  64 spec\n-rw-r--r--   1 user  staff  9 a.ts\n{"output":"drwxr-xr-x@ 3 user  staff  96 reports\\ntotal 0\\n-rw-r--r-- 1 user  staff 1 b"}\n');
+        });
     });
 
     it("refuses a run whose stream, parsed again, doesn't give the skill reads its result recorded", () => {
