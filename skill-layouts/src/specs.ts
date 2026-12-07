@@ -194,7 +194,7 @@ export class Project {
                     return [ `${ file }: directories.${ variable } isn't an environment variable's name: letters, digits and _, not starting with a digit` ];
                 }
                 if (isReservedVariable(variable)) {
-                    return [ `${ file }: directories.${ variable } names ${ variable }, which the harness's checks and their sandbox rely on` ];
+                    return [ `${ file }: directories.${ variable } names ${ variable }, which the harness, its checks or the agents rely on` ];
                 }
                 return pathProblem(`directories.${ variable }`, path, 'directory');
             }),

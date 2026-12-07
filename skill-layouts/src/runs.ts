@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { adapterOf, type Agent, type AgentHomes, credentialProblems, otherProblems } from './agents/index.ts';
+import { adapterOf, type Agent, type AgentHomes, AGENTS, credentialProblems, homeVariables, otherProblems } from './agents/index.ts';
 import { complete } from './child-processes.ts';
 import type { Config } from './config.ts';
 import type { CommandResult } from './outcome.ts';
@@ -31,42 +31,37 @@ export function environmentNames(env: Record<string, string>): string[] {
 }
 
 /**
- * The environment of the harness's tsc and npm test in a run's directory: the basics, without any credentials, and the
- * directories the project's code reads and writes, by environment variable, each in the run's directory: JOBS_DIR and
- * RESULTS_DIR, unless a specs directory's project names its own.
+ * The directories a project's code reads and writes, by environment variable, as its project.json's `directories`
+ * names them, such as JOBS_DIR and RESULTS_DIR, each in the run's directory. The agent and the harness's checks get the
+ * same ones, so the code the agent tried is the code that's scored. It refuses a variable the harness relies on.
  */
-export function testEnvironment(env: NodeJS.ProcessEnv, directory: string, directories?: Record<string, string>): Record<string, string> {
-    const reserved = Object.keys(directories ?? {}).find(isReservedVariable);
+function projectDirectoriesIn(directory: string, directories: Record<string, string>): Record<string, string> {
+    const reserved = Object.keys(directories).find(isReservedVariable);
     if (reserved !== undefined) {
-        throw new Error(`a project's directories can't be named ${ reserved }, which the harness's checks and their sandbox rely on`);
+        throw new Error(`a project's directories can't be named ${ reserved }, which the harness, its checks or the agents rely on`);
     }
-    const projectDirectories = directories
-        ? Object.fromEntries(Object.entries(directories).map(([ variable, path ]) => [ variable, join(directory, path) ]))
-        : jobDirectoriesOf(directory);
-    return { ...basicsOf(env), ...NO_PROXY, ...projectDirectories };
+    return Object.fromEntries(Object.entries(directories).map(([ variable, path ]) => [ variable, join(directory, path) ]));
 }
 
 /**
- * JOBS_DIR and RESULTS_DIR, side by side in the run's directory, which an agent's environment always has. Whether the
- * command that runs the cases keeps them, or takes only a project's own `directories`, is for it to decide.
+ * The environment of the harness's tsc and npm test in a run's directory: the basics, without any credentials, and the
+ * project's directories, each in the run's directory.
  */
-export const JOBS_DIRECTORY = 'jobs';
-export const RESULTS_DIRECTORY = 'job-results';
-
-function jobDirectoriesOf(directory: string): { JOBS_DIR: string, RESULTS_DIR: string } {
-    return { JOBS_DIR: join(directory, JOBS_DIRECTORY), RESULTS_DIR: join(directory, RESULTS_DIRECTORY) };
+export function testEnvironment(env: NodeJS.ProcessEnv, directory: string, directories: Record<string, string>): Record<string, string> {
+    return { ...basicsOf(env), ...NO_PROXY, ...projectDirectoriesIn(directory, directories) };
 }
 
 /** The local API server is reached directly, never through a proxy the environment, or a sandbox, may name. */
 const NO_PROXY = { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
 
 /**
- * Whether `name` is a variable the harness's checks, or their sandbox, rely on, which a project's directory can't be
- * named, since it would replace it: the basics, the locale, the proxies, and npm's configuration, its cache included,
- * which the sandbox reads.
+ * Whether `name` is a variable the harness's checks, their sandbox, or the agents rely on, which a project's directory
+ * can't be named, since it would replace it: the basics, the locale, the proxies, npm's configuration, its cache
+ * included, which the sandbox reads, and the agents' homes and credentials.
  */
 export function isReservedVariable(name: string): boolean {
-    return [ ...ENVIRONMENT_BASICS, ...Object.keys(NO_PROXY), ...SANDBOX_VARIABLES ].includes(name) || name.startsWith('LC_') || /^npm_config_/i.test(name);
+    return [ ...ENVIRONMENT_BASICS, ...Object.keys(NO_PROXY), ...SANDBOX_VARIABLES, ...homeVariables(), ...AGENTS.flatMap(agent => adapterOf(agent).credentials) ].includes(name)
+        || name.startsWith('LC_') || /^npm_config_/i.test(name);
 }
 
 /**
@@ -75,19 +70,19 @@ export function isReservedVariable(name: string): boolean {
  * home the sandbox protects. They're the host's values of the variables the checks get, HOME and TMPDIR, so npm's
  * cache is the one in HOME that the checks' npm uses.
  */
-export function checksProcessOf(env: NodeJS.ProcessEnv, directory: string, directories?: Record<string, string>): { environment: Record<string, string>, paths: SandboxPaths } {
+export function checksProcessOf(env: NodeJS.ProcessEnv, directory: string, directories: Record<string, string>): { environment: Record<string, string>, paths: SandboxPaths } {
     return { environment: testEnvironment(env, directory, directories), paths: sandboxPathsOf(basicsOf(env), directory) };
 }
 
 /**
  * The environment of an agent's run in `directory`: the basics, with the run's HOME instead of the user's, the run's
- * other homes and npm's shared cache, JOBS_DIR and RESULTS_DIR, and only that agent's credential: KIRO_API_KEY for
- * Kiro, COPILOT_GITHUB_TOKEN for Copilot. So neither agent sees the other's, or GH_TOKEN, or anything else the user's
- * environment holds, such as cloud credentials.
+ * other homes and npm's shared cache, the project's `directories`, each in the run's directory, as the checks get
+ * them, and only that agent's credential: KIRO_API_KEY for Kiro, COPILOT_GITHUB_TOKEN for Copilot. So neither agent
+ * sees the other's, or GH_TOKEN, or anything else the user's environment holds, such as cloud credentials.
  */
-export function agentEnvironment(agent: Agent, homes: AgentHomes, env: NodeJS.ProcessEnv, directory: string): Record<string, string> {
+export function agentEnvironment(agent: Agent, homes: AgentHomes, env: NodeJS.ProcessEnv, directory: string, directories: Record<string, string>): Record<string, string> {
     const credential = adapterOf(agent).credentialOf(env);
-    return { ...basicsOf(env), ...homes, ...NO_PROXY, ...jobDirectoriesOf(directory), ...credential };
+    return { ...basicsOf(env), ...homes, ...NO_PROXY, ...projectDirectoriesIn(directory, directories), ...credential };
 }
 
 /**
@@ -133,7 +128,7 @@ export interface CheckOptions {
     unsandboxed?: boolean;
     /** The sandbox-exec to run the checks under; another only in the specs, to stand in for its refusal */
     sandboxExec?: string;
-    /** The directories the project's code reads and writes, by environment variable; JOBS_DIR and RESULTS_DIR without them */
+    /** The directories the project's code reads and writes, by environment variable, as its project.json names them */
     directories?: Record<string, string>;
 }
 
@@ -142,7 +137,7 @@ export interface CheckOptions {
  * Throws CommandDidNotStart when the command couldn't start: a spawn error, such as ENOENT or EACCES, or sandbox-exec's
  * refusal. A command its timeout stopped returns a failure, whose log says it timed out.
  */
-export function resultOf(command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, { env = process.env, unsandboxed = false, sandboxExec = SANDBOX_EXEC, directories }: CheckOptions = {}): CommandResult {
+export function resultOf(command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, { env = process.env, unsandboxed = false, sandboxExec = SANDBOX_EXEC, directories = {} }: CheckOptions = {}): CommandResult {
     const { environment, paths } = checksProcessOf(env, cwd, directories);
     const isSandboxed = ! unsandboxed;
     const done = complete(command, args, {

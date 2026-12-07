@@ -269,16 +269,18 @@ describe('a specs directory', () => {
                 "projects/greeter/project.json: directories.ABSOLUTE_DIR is /tmp/visitors, which isn't a path inside the project",
                 'projects/greeter/project.json: directories.EMPTY_DIR is "", which is the project itself, not a directory inside it',
             ] ],
-            [ "project.json's directories are variables the harness's checks rely on", () => editJson('projects/greeter/project.json', json => {
-                json.directories = { HOME: 'home', PATH: 'bin', TMPDIR: 'tmp', npm_config_cache: 'cache', NPM_CONFIG_USERCONFIG: 'rc', LC_ALL: 'locale', NO_PROXY: 'proxy', 'NOT A NAME': 'x' };
+            [ "project.json's directories are variables the harness's checks or the agents rely on", () => editJson('projects/greeter/project.json', json => {
+                json.directories = { HOME: 'home', PATH: 'bin', TMPDIR: 'tmp', npm_config_cache: 'cache', NPM_CONFIG_USERCONFIG: 'rc', LC_ALL: 'locale', NO_PROXY: 'proxy', KIRO_HOME: 'kiro', COPILOT_GITHUB_TOKEN: 'token', 'NOT A NAME': 'x' };
             }), [
-                "projects/greeter/project.json: directories.HOME names HOME, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.PATH names PATH, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.TMPDIR names TMPDIR, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.npm_config_cache names npm_config_cache, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.NPM_CONFIG_USERCONFIG names NPM_CONFIG_USERCONFIG, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.LC_ALL names LC_ALL, which the harness's checks and their sandbox rely on",
-                "projects/greeter/project.json: directories.NO_PROXY names NO_PROXY, which the harness's checks and their sandbox rely on",
+                'projects/greeter/project.json: directories.HOME names HOME, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.PATH names PATH, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.TMPDIR names TMPDIR, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.npm_config_cache names npm_config_cache, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.NPM_CONFIG_USERCONFIG names NPM_CONFIG_USERCONFIG, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.LC_ALL names LC_ALL, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.NO_PROXY names NO_PROXY, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.KIRO_HOME names KIRO_HOME, which the harness, its checks or the agents rely on',
+                'projects/greeter/project.json: directories.COPILOT_GITHUB_TOKEN names COPILOT_GITHUB_TOKEN, which the harness, its checks or the agents rely on',
                 "projects/greeter/project.json: directories.NOT A NAME isn't an environment variable's name: letters, digits and _, not starting with a digit",
             ] ],
             [ "a replacement's text is empty", () => editJson('projects/greeter/project.json', json => {

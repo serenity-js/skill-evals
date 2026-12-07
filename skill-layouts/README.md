@@ -64,9 +64,11 @@ when there's any. A specs directory holds:
 - `projects/<project>/`: `project.json`, with the `template`'s repository and commit, and optionally the
   `replacements`, `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template.
   The harness writes the replacements' files and empties the directories itself, outside the checks' sandbox, so each
-  must be a relative path inside the project, and not the project itself. A directory's environment variable can't be
-  one the checks or their sandbox rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`, `SHELL`, `LC_*`,
-  `NO_PROXY`, `no_proxy` or `npm_config_*`, matched without regard to case
+  must be a relative path inside the project, and not the project itself. The agent and the checks both get each
+  directory, by its environment variable, in the run's working copy, and no others. A directory's environment variable
+  can't be one the checks, their sandbox or the agents rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`,
+  `SHELL`, `LC_*`, `NO_PROXY`, `no_proxy`, `npm_config_*` in any case, the agents' homes and settings,
+  such as `KIRO_HOME` and `COPILOT_AUTO_UPDATE`, or their credentials, such as `KIRO_API_KEY`
 - `rules/<rule>/`: `README.md`, whose frontmatter has the rule's `title`, its `source`, as
   `<package>/<skill>/<path>#<section>`, and optionally `followsTheProject`; and its examples. A pattern rule also has
   `rule.yml`, an ast-grep rule that finds violations, and `applies.yml`, one that finds the code the rule applies to.
