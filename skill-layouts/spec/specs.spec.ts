@@ -239,10 +239,17 @@ describe('a specs directory', () => {
                 'projects/greeter/project.json: template.commit is 123, not a commit SHA, as hexadecimal',
                 'projects/greeter/project.json: directories.__proto__ is 1, not a string',
             ] ],
-            [ "project.json's directories aren't an object", () => editJson('projects/greeter/project.json', json => {
+            [ "project.json's directories are a list, whose entries would otherwise pass as an object's", () => editJson('projects/greeter/project.json', json => {
                 json.directories = [ 'visitors' ];
             }), [
                 'projects/greeter/project.json: directories is ["visitors"], not an object',
+            ] ],
+            [ "project.json's directories aren't an object, and it has a field whose name a dot can't show", () => editJson('projects/greeter/project.json', json => {
+                json.directories = null;
+                json['ignored.paths'] = [];
+            }), [
+                'projects/greeter/project.json: directories is null, not an object',
+                'projects/greeter/project.json: ["ignored.paths"] isn\'t a field it takes: template, replacements, directories, ignored',
             ] ],
             [ "project.json's paths aren't inside the project", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { SHARED_DIR: '../shared', ROOT_DIR: '.', ABSOLUTE_DIR: '/tmp/visitors', EMPTY_DIR: '' };

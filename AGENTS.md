@@ -65,9 +65,12 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
   adapter of its own
 - **Files the harness reads are validated field by field**, so that a malformed field is reported by its path in the
   file, whichever file it's in: each with a zod schema, such as those in `src/results/schemas.ts`, whose issues
-  `src/schemas/problems.ts` reports as the harness's problem lines. Each leaf schema says what it expects as its error,
-  such as `z.string({ error: 'a string' })`. They're read as strictly as their schema says. Don't make the harness's
-  own files lenient
+  `src/schemas/problems.ts` reports as the harness's problem lines. Every schema says what it expects as its error,
+  objects and lists too, such as `z.string({ error: 'a string' })` and `z.strictObject({ … }, { error: 'an object' })`,
+  or the line shows zod's own message. The specs directory's files check an object of any keys with `recordOf`, not
+  `z.record`, which skips a key `__proto__` without checking it, since the harness uses the file as it read it, not
+  zod's output. They're read as strictly as their schema says, but for `config.json`, which keeps fields it doesn't
+  take, so a file from before a field was removed still reads. Don't make the harness's other files lenient
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 

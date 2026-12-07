@@ -2,14 +2,14 @@
 // zod schemas. Every field that's wrong is reported, not just the first, each with its path and the file, as one line:
 // `<file>: <path> is missing`, `<file>: <path> is <value>, not <expected>`, and
 // `<file>: <path> isn't a field it takes: <fields>`, so a file can be fixed in one go, rather than failing with a
-// TypeError somewhere further on. Each leaf schema carries what it expects as its error, such as
+// TypeError somewhere further on. Every schema carries what it expects as its error, objects and lists too, such as
 // `z.string({ error: 'a string' })`.
 import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
 /** What's wrong with a file: every field that isn't what the harness expects, one per line, each with its path. */
-export class Invalid extends Error {
+class Invalid extends Error {
 
     readonly problems: readonly string[];
 
@@ -30,7 +30,9 @@ export function parseJson(text: string, file: string): unknown {
 }
 
 const shown = (value: unknown) => {
-    const json = JSON.stringify(value) ?? String(value);
+    // a number on its own that JSON can't write, such as the Infinity JSON.parse reads 1e999 as, would otherwise show
+    // as null. One inside an object or a list still does
+    const json = typeof value === 'number' && ! Number.isFinite(value) ? String(value) : JSON.stringify(value) ?? String(value);
     return json.length > 60 ? `${ json.slice(0, 60) }…` : json;
 };
 
