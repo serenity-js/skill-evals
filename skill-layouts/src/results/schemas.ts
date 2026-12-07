@@ -113,7 +113,7 @@ export const Conditions = z.strictObject({
         commit: commit.nullable(),                      // null when the specs directory isn't in a repository
         cases: z.record(name, z.strictObject({
             request: sha256,                            // the prompt, expected/ and the project
-            rules: sha256,                              // what scored the rules: their patterns and examples
+            rules: sha256,                              // what scored the rules
         }, { error: 'an object' }), { error: 'an object' }),
     }, { error: 'an object' }),
     templates: z.record(aString, commit, { error: 'an object' }),        // repository → commit

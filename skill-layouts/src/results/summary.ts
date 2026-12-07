@@ -87,7 +87,7 @@ const shown = (value: Share | undefined) => value ? `${ value.count }/${ value.o
 /** The statistics of one condition's runs, by agent */
 export class Summary {
 
-    /** The summary of `records`, the runs of one results directory */
+    /** The summary of `records`, the runs of one results directory, as their schema reads them: one verdict per rule */
     static of(records: readonly RunRecord[]): Summary {
         const scored = records.map(record => ({
             record,

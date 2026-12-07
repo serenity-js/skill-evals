@@ -119,8 +119,11 @@ describe('ResultsDirectory', () => {
             .toEqual([ "conditions.json: skills.hidden isn't a field it takes: shipped, hash" ]);
     });
 
-    it('refuses a run that gives a rule more than one verdict', () => {
+    it('refuses a run that gives a rule more than one verdict, and takes one that gives each of its rules one', () => {
         const twice = [ { rule: 'actor-names', verdict: 'pass', evidence: [] }, { rule: 'actor-names', verdict: 'fail', evidence: [] } ];
+        const each = [ { rule: 'actor-names', verdict: 'pass', evidence: [] }, { rule: 'strict-equality', verdict: 'fail', evidence: [] }, { rule: 'const-over-let', verdict: 'n/a', evidence: [] } ];
+
+        expect(problemsIn(RunRecord, { ...record, verdicts: each }, 'result.json')).toEqual([]);
 
         expect(problemsIn(RunRecord, { ...record, verdicts: twice }, 'result.json'))
             .toEqual([ 'result.json: verdicts[1].rule is "actor-names", not a rule no other verdict of the run names' ]);
