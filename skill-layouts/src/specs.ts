@@ -1,4 +1,4 @@
-// A specs directory: what the harness evaluates, kept apart from the harness, such as serenity-js/skill-specs.
+// A specs directory: what the harness evaluates, kept apart from the harness, in a repository of its own.
 // cases/<case>/ is a request, with its prompt.md, its case.json and its reference solution in expected/;
 // projects/<project>/ is a starting project, with its project.json, and the fixture/ copied over its template; and
 // rules/<rule>/ is a rule, as rules.ts reads it. Specs.read loads one, and validate says everything that's wrong with
