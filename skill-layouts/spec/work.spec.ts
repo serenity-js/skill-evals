@@ -19,11 +19,12 @@ describe('the work directory', () => {
         expect(work.npmCache).toBe(join('/work', 'npm-cache'));
     });
 
-    it("keeps the template's project next to the archive it's made from", () => {
-        expect(work.project).toEqual({
-            project: join('/work', 'project', 'project'),
-            templateArchive: join('/work', 'project', 'template.tar'),
+    it("keeps each project, with and without the skills, next to the template's archive it's made from", () => {
+        expect(work.project('with-skills')).toEqual({
+            project: join('/work', 'projects', 'with-skills', 'project'),
+            templateArchive: join('/work', 'projects', 'with-skills', 'template.tar'),
         });
+        expect(work.project('without-skills').project).toBe(join('/work', 'projects', 'without-skills', 'project'));
     });
 
     it('keeps the packed tarballs and those without their skills apart', () => {

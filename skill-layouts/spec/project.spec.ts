@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, SKILLS_SYNC, withoutSkills, withTarballs } from '../src/project.ts';
+import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, shippedSkillDirectories, SKILLS_SYNC, withoutSkills, withTarballs } from '../src/project.ts';
 
 describe('withTarballs', () => {
 
@@ -247,6 +247,27 @@ describe('installDependencies', () => {
 
         expect(commands).toEqual([ 'npm ci' ]);
         expect(readFileSync(join(project, 'package-lock.json'), 'utf8')).toBe('{ "resolved": "the first time" }');
+    });
+});
+
+describe('shippedSkillDirectories', () => {
+
+    let clone: string;
+
+    beforeEach(() => {
+        clone = mkdtempSync(join(tmpdir(), 'skill-layouts-shipped-'));
+    });
+    afterEach(() => rmSync(clone, { recursive: true, force: true }));
+
+    it('are the skills/ directories of the packages that ship skills, in the clone, those it has', () => {
+        mkdirSync(join(clone, 'packages', 'core', 'skills', 'serenity-js-screenplay'), { recursive: true });
+        mkdirSync(join(clone, 'packages', 'rest', 'skills'), { recursive: true });
+
+        expect(shippedSkillDirectories(clone)).toEqual([ join(clone, 'packages', 'core', 'skills') ]);
+    });
+
+    it('are none for a clone without any', () => {
+        expect(shippedSkillDirectories(clone)).toEqual([]);
     });
 });
 

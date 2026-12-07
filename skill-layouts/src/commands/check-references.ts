@@ -112,7 +112,7 @@ async function checkCaseReferences(args: CheckReferencesArguments, directory: st
     log(`packing the packages in ${ args.serenityJs }`);
     const packed = packPackages(args.serenityJs, args.work);
     log(`installing the packages, without their skills, into a copy of ${ args.template }, at ${ commit }`);
-    const project = prepareProject({ directory: args.template, commit }, withoutSkills(packed, args.work), args.work, store.savedLockfile);
+    const project = prepareProject({ directory: args.template, commit }, withoutSkills(packed, args.work), args.work, store.savedLockfile, { name: 'without-skills', skillDirectories: [] });
 
     const filesystem = nodeFilesystem();
     const references = new CaseReferenceChecks({
