@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ALLOWED_HOSTS, credentialProblems, personalSkillsProblems, prepareAgentHomes } from '../src/homes.ts';
+import { ALLOWED_HOSTS } from '../src/agents/agent.ts';
+import { credentialProblems, otherProblems, prepareAgentHomes } from '../src/agents/index.ts';
 
 describe('prepareAgentHomes', () => {
 
@@ -113,7 +114,7 @@ describe('credentialProblems', () => {
     });
 });
 
-describe('personalSkillsProblems', () => {
+describe('otherProblems', () => {
 
     let home: string;
 
@@ -125,15 +126,15 @@ describe('personalSkillsProblems', () => {
     it('refuses to run Copilot while ~/.agents/skills exists, since Copilot reads personal skills from it, outside COPILOT_HOME', () => {
         mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
 
-        expect(personalSkillsProblems([ 'copilot' ], home)).toEqual([
+        expect(otherProblems([ 'copilot' ], home)).toEqual([
             `Copilot reads personal skills from ${ join(home, '.agents', 'skills') }, which COPILOT_HOME doesn't cover: move it aside for the evaluation`,
         ]);
     });
 
     it("lets Copilot run when there's no ~/.agents/skills, and doesn't check it for Kiro alone", () => {
-        expect(personalSkillsProblems([ 'copilot' ], home)).toEqual([]);
+        expect(otherProblems([ 'copilot' ], home)).toEqual([]);
         mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
-        expect(personalSkillsProblems([ 'kiro' ], home)).toEqual([]);
+        expect(otherProblems([ 'kiro' ], home)).toEqual([]);
         expect(existsSync(join(home, '.agents', 'skills'))).toBe(true);
     });
 });

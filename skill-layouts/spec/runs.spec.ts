@@ -6,12 +6,12 @@ import { Writable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { versionOf } from '../src/agents/index.ts';
+import { adapterOf, versionOf } from '../src/agents/index.ts';
 import { spawnWithTimeout } from '../src/child-processes.ts';
 import { loadConfig } from '../src/config.ts';
-import { agentCommand, agentEnvironment, checksProcessOf, environmentNames, modelProblem, preflightProblems, resultOf, testEnvironment } from '../src/runs.ts';
+import { RunEnvironment } from '../src/run-environment.ts';
+import { modelProblem, preflightProblems, resultOf } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
-import { Specs } from '../src/specs.ts';
 
 describe('loadConfig', () => {
     it('sets one port for the local API server, for the whole evaluation, so every run gets the same prompts and URLs', () => {
@@ -23,17 +23,17 @@ describe('loadConfig', () => {
     });
 });
 
-describe('agentCommand', () => {
+describe("an agent's command", () => {
 
     it('runs Kiro headless, in its sandbox, with every tool trusted, the model pinned and the events streamed', () => {
-        expect(agentCommand('kiro', 'claude-opus-5.5', 'Add a scenario.')).toEqual({
+        expect(adapterOf('kiro').command('claude-opus-5.5', 'Add a scenario.')).toEqual({
             command: 'kiro-cli',
             args: [ 'chat', '--v3', '--no-interactive', '--sandbox', '--trust-all-tools', '--output-format', 'stream-json', '--model', 'claude-opus-5.5', 'Add a scenario.' ],
         });
     });
 
     it('runs Copilot headless, with the model pinned, its events as JSONL, every tool allowed, its shell commands in the OS sandbox, and the local API server reachable', () => {
-        expect(agentCommand('copilot', 'claude-opus-5.5', 'Add a scenario.')).toEqual({
+        expect(adapterOf('copilot').command('claude-opus-5.5', 'Add a scenario.')).toEqual({
             command: 'copilot',
             args: [
                 '-p', 'Add a scenario.', '--output-format', 'json', '--model', 'claude-opus-5.5', '--no-ask-user',
@@ -120,117 +120,6 @@ describe('spawnWithTimeout', () => {
         await childExited;
 
         expect(result.timedOut).toBe(true);
-    });
-});
-
-const FIXTURE_SPECS = join(import.meta.dirname, 'fixtures', 'specs');
-
-describe('agentEnvironment', () => {
-
-    const env = {
-        PATH: '/usr/bin:/bin', HOME: '/home/user', USER: 'user', LANG: 'en_GB.UTF-8', LC_ALL: 'en_GB.UTF-8', LC_CTYPE: 'UTF-8',
-        TERM: 'xterm-256color', TMPDIR: '/var/folders/x/T/', SHELL: '/bin/zsh',
-        KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1',
-        AWS_SECRET_ACCESS_KEY: 'aws-secret', NPM_TOKEN: 'npm-token', CLAUDE_CODE_OAUTH_TOKEN: 'claude-token',
-    };
-    const homes = {
-        HOME: '/work/homes/x/home', KIRO_HOME: '/work/homes/x/kiro', COPILOT_HOME: '/work/homes/x/copilot', COPILOT_AUTO_UPDATE: 'false' as const,
-        npm_config_cache: '/work/npm-cache',
-    };
-    const basics = {
-        PATH: '/usr/bin:/bin', HOME: '/home/user', USER: 'user', LANG: 'en_GB.UTF-8', LC_ALL: 'en_GB.UTF-8', LC_CTYPE: 'UTF-8',
-        TERM: 'xterm-256color', TMPDIR: '/var/folders/x/T/', SHELL: '/bin/zsh',
-    };
-
-    const local = { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
-    const directory = '/work/runs/3f9c2a1e';
-    // the directories a project's code reads and writes, as its project.json names them, such as the calculation jobs'
-    const directories = { JOBS_DIR: 'jobs', RESULTS_DIR: 'job-results' };
-    const results = { JOBS_DIR: '/work/runs/3f9c2a1e/jobs', RESULTS_DIR: '/work/runs/3f9c2a1e/job-results' };
-
-    it("gives a Kiro run the basics, its homes, Kiro's credential, and no proxy for the local API server, and nothing of Copilot's or anyone else's", () => {
-        expect(agentEnvironment('kiro', homes, env, directory, directories)).toEqual({ ...basics, ...homes, ...local, ...results, KIRO_API_KEY: 'kiro-key' });
-    });
-
-    it("gives a Copilot run the basics, its homes and COPILOT_GITHUB_TOKEN, and nothing of Kiro's or anyone else's", () => {
-        expect(agentEnvironment('copilot', homes, env, directory, directories)).toEqual({ ...basics, ...homes, ...local, ...results, COPILOT_GITHUB_TOKEN: 'github_pat_1' });
-    });
-
-    it("gives neither agent a HOME outside <work>, or GH_TOKEN, even when COPILOT_GITHUB_TOKEN isn't set", () => {
-        for (const agent of [ 'kiro', 'copilot' ] as const) {
-            for (const user of [ env, { ...env, COPILOT_GITHUB_TOKEN: undefined } ]) {
-                const run = agentEnvironment(agent, homes, user, directory, directories);
-
-                expect(run.HOME).toBe('/work/homes/x/home');
-                expect(run.npm_config_cache).toBe('/work/npm-cache');
-                expect(Object.keys(run)).not.toContain('GH_TOKEN');
-                expect(Object.values(run).filter(value => value.startsWith('/home/user'))).toEqual([]);
-            }
-        }
-        expect(Object.keys(agentEnvironment('copilot', homes, { ...env, COPILOT_GITHUB_TOKEN: undefined }, directory, directories))).not.toContain('COPILOT_GITHUB_TOKEN');
-    });
-
-    it("records the names of the variables a run's environment holds, without their values", () => {
-        const names = environmentNames(agentEnvironment('kiro', homes, env, directory, directories));
-
-        expect(names).toEqual([ 'COPILOT_AUTO_UPDATE', 'COPILOT_HOME', 'HOME', 'JOBS_DIR', 'KIRO_API_KEY', 'KIRO_HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'NO_PROXY', 'PATH', 'RESULTS_DIR', 'SHELL', 'TERM', 'TMPDIR', 'USER', 'no_proxy', 'npm_config_cache' ]);
-        expect(names.join()).not.toContain('kiro-key');
-    });
-
-    it("gives the harness's tsc and npm test the basics and the project's directories, each in the run's directory, without any credentials", () => {
-        expect(testEnvironment(env, directory, directories)).toEqual({ ...basics, ...local, ...results });
-    });
-
-    it("gives the agent the directories the fixture project's project.json names, and none it doesn't", () => {
-        const greeter = Specs.read(FIXTURE_SPECS, () => '').projects.get('greeter')!;
-        const run = agentEnvironment('kiro', homes, env, directory, greeter.definition.directories ?? {});
-
-        expect(run.VISITORS_DIR).toBe(join(directory, 'visitors'));
-        expect(Object.keys(run)).not.toContain('JOBS_DIR');
-        expect(Object.keys(run)).not.toContain('RESULTS_DIR');
-    });
-
-    it('gives the agent and the checks the same project directories, so the code the agent tried is the code that is scored', () => {
-        const visitors = { VISITORS_DIR: 'visitors', GUESTS_DIR: 'data/guests' };
-        const entriesOf = (environment: Record<string, string>) => Object.entries(environment).filter(([ name ]) => name in visitors).sort();
-
-        expect(entriesOf(agentEnvironment('copilot', homes, env, directory, visitors)))
-            .toEqual(entriesOf(testEnvironment(env, directory, visitors)));
-        expect(entriesOf(testEnvironment(env, directory, visitors))).toEqual([ [ 'GUESTS_DIR', join(directory, 'data/guests') ], [ 'VISITORS_DIR', join(directory, 'visitors') ] ]);
-    });
-
-    it("refuses to give the agent a directory named as a variable the agent's homes or credentials are", () => {
-        for (const variable of [ 'HOME', 'KIRO_HOME', 'COPILOT_HOME', 'COPILOT_AUTO_UPDATE', 'KIRO_API_KEY', 'COPILOT_GITHUB_TOKEN', 'npm_config_cache' ]) {
-            expect(() => agentEnvironment('kiro', homes, env, directory, { [variable]: 'elsewhere' }), variable)
-                .toThrow(`a project's directories can't be named ${ variable }`);
-        }
-    });
-
-    it("gives them the directories a specs directory's project names, each in the run's directory, and none to a project that names none", () => {
-        expect(testEnvironment(env, directory, { VISITORS_DIR: 'visitors' })).toEqual({ ...basics, ...local, VISITORS_DIR: join(directory, 'visitors') });
-        expect(testEnvironment(env, directory, {})).toEqual({ ...basics, ...local });
-    });
-
-    it('refuses a directory named as a variable the checks or their sandbox rely on, rather than let it replace one', () => {
-        for (const variable of [ 'HOME', 'PATH', 'TMPDIR', 'npm_config_cache', 'npm_config_prefix', 'LC_ALL', 'NO_PROXY', 'no_proxy', 'USER', 'SHELL' ]) {
-            expect(() => testEnvironment(env, directory, { [variable]: 'home' }), variable)
-                .toThrow(`a project's directories can't be named ${ variable }, which the harness, its checks or the agents rely on`);
-        }
-    });
-
-    it("protects the host's home in the checks' sandbox, and lets them read the npm cache in it, whatever their environment holds", () => {
-        const host = { ...env, HOME: '/Users/someone', TMPDIR: '/var/host-tmp', npm_config_cache: '/elsewhere/.npm' };
-
-        const { environment, paths } = checksProcessOf(host, directory, { VISITORS_DIR: 'visitors' });
-
-        expect(environment).toEqual(testEnvironment(host, directory, { VISITORS_DIR: 'visitors' }));
-        expect(paths).toEqual(sandboxPathsOf({ HOME: '/Users/someone', TMPDIR: '/var/host-tmp' }, directory));
-        expect(paths.home).toBe('/Users/someone');
-        expect(paths.readable[0]).toBe('/Users/someone/.npm');
-    });
-
-    it("leaves out what the user's environment doesn't have", () => {
-        expect(agentEnvironment('kiro', homes, { PATH: '/bin', KIRO_API_KEY: 'k' }, directory, directories)).toEqual({ PATH: '/bin', ...homes, ...local, ...results, KIRO_API_KEY: 'k' });
     });
 });
 
@@ -380,7 +269,7 @@ describe('sandboxed', () => {
 
     it("lets the checks read the npm cache they use, ~/.npm, since they don't get the agents' shared cache in <work>", () => {
         const harness = { HOME: '/Users/me', TMPDIR: '/var/folders/x/T/', npm_config_cache: '/work/npm-cache' };
-        const checks = testEnvironment(harness, '/work/runs/x', {});
+        const checks = RunEnvironment.of('/work/runs/x', {}).forChecks(harness);
 
         expect(checks.npm_config_cache).toBeUndefined();
         expect(checks.HOME).toBe('/Users/me');
