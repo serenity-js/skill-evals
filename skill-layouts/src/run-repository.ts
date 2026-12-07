@@ -84,6 +84,12 @@ export class RunRepository {
      * agent may use as it likes: the harness doesn't read it.
      */
     start(directory: string, exclusions: readonly string[]): RunStart {
+        // a .git in the working copy, before its run, is one an earlier run's agent left in the project the runs copy:
+        // git would take it for the agent's repository, or the user's, and the harness's git would write in it
+        const [ planted ] = gitEntriesUnder(directory);
+        if (planted !== undefined) {
+            throw new Error(`${ join(directory, planted) } is a .git, which the working copy has before its run: an earlier run's agent may have left it in the project the runs copy`);
+        }
         const gitDirectory = this.gitDirectoryOf(directory);
         this.filesystem.remove(gitDirectory);
         this.run('git', [ ...SETTINGS, 'init', '--quiet', '--bare', gitDirectory ], { env: this.environment() });
@@ -105,16 +111,20 @@ export class RunRepository {
      * working copy but at its top, whose files git would only show as a commit.
      */
     diffSince(directory: string, start: RunStart): string {
-        const gitDirectory = this.gitDirectoryOf(directory);
-        if (fingerprintOf(gitDirectory) !== start.repository) {
-            throw new Error(`the harness's repository of ${ basename(directory) }, ${ gitDirectory }, changed during the run, which only the agent could have changed: its diff is refused`);
-        }
+        this.refuseChanged(directory, start);
         const [ nested ] = gitEntriesUnder(directory, start.exclusions).filter(path => path !== '.git');
         if (nested !== undefined) {
             throw new Error(`the agent left a repository in ${ nested }, which would hide the files in it from the diff`);
         }
         this.add(directory, start.exclusions);
         return this.git(directory, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--text', start.commit);
+    }
+
+    private refuseChanged(directory: string, start: RunStart): void {
+        const gitDirectory = this.gitDirectoryOf(directory);
+        if (fingerprintOf(gitDirectory) !== start.repository) {
+            throw new Error(`the harness's repository of ${ basename(directory) }, ${ gitDirectory }, changed during the run, which only the agent could have changed: its diff is refused`);
+        }
     }
 
     private add(directory: string, exclusions: readonly string[]): void {

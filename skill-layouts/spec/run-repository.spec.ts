@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -204,6 +204,34 @@ describe("a run's repository", () => {
         execFileSync('git', [ 'init', '--quiet' ], { cwd: join(directory, 'app'), env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: '/dev/null' } });
 
         expect(() => repository().diffSince(directory, start)).toThrow('the agent left a repository in app/.git, which would hide the files in it from the diff');
+    });
+
+    it.each([
+        [ 'a directory', (at: string) => mkdirSync(join(at, '.git')) ],
+        [ 'a link to a repository elsewhere', (at: string) => symlinkSync(join(root, 'elsewhere.git'), join(at, '.git')) ],
+        [ 'a file naming one', (at: string) => writeFileSync(join(at, '.git'), `gitdir: ${ join(root, 'elsewhere.git') }\n`) ],
+    ])("refuses to start a run whose working copy has a .git already, as %s, which only an earlier run's agent could have left in the project, before any git runs", (_, plant) => {
+        const elsewhere = join(root, 'elsewhere.git');
+        mkdirSync(elsewhere);
+        plant(directory);
+        const commands: string[] = [];
+        const recording: typeof run = (command, args, options) => {
+            commands.push(command);
+            return run(command, args, options);
+        };
+
+        expect(() => new RunRepository({ run: recording, filesystem: nodeFilesystem(), host, repositories }).start(directory, []))
+            .toThrow(`${ join(directory, '.git') } is a .git, which the working copy has before its run`);
+        expect(commands).toEqual([]);
+        expect(readdirSync(elsewhere)).toEqual([]);
+    });
+
+    it('refuses a repository the agent left under a path the diff leaves out, in another letter case, which git would take for a different path', () => {
+        const start = repository().start(directory, exclusionsOf({}));
+        write('NODE_MODULES/app/new.ts', 'export const app = 1;\n');
+        execFileSync('git', [ 'init', '--quiet' ], { cwd: join(directory, 'NODE_MODULES', 'app'), env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: '/dev/null' } });
+
+        expect(() => repository().diffSince(directory, start)).toThrow('the agent left a repository in NODE_MODULES/app/.git, which would hide the files in it from the diff');
     });
 
     it('commits as the harness, whoever runs it', () => {

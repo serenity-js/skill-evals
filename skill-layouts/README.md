@@ -163,14 +163,15 @@ It packs the packages, installs them into a copy of the template at the projects
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
 harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
-anywhere in `<work>`, so the harness refuses the run's diff when its repository changed during the run, before git reads
-it, as it does when the agent left a repository of its own in the working copy, which would hide its files. The agent
-starts there with the case's prompt, the model `config.json` pins, and the environment the checks get too: the project's
-`directories`, each in the working copy. When it's done, or its time is up, the run saves the agent's stream and log,
-and `diff.patch`: what changed since the harness's commit, what the agent committed itself included, and none of what
-the harness installed or the project's code and tests write. The harness's git reads nothing the agent wrote: not its
-`.git`, `.gitignore` or `.gitattributes`. A run that can't be run, such as an agent that won't start, doesn't stop the
-others; `run` names the runs that couldn't be run once it has tried them all.
+anywhere in `<work>`, so the harness refuses the run's diff when its repository changed during the run, as it does when
+the agent left a repository of its own in the working copy, which would hide its files, and refuses to start a run whose
+working copy has a `.git` already. The agent starts there with the case's prompt, the model `config.json` pins, and the
+environment the checks get too: the project's `directories`, each in the working copy. When it's done, or its time is
+up, the run saves the agent's stream and log, and `diff.patch`: what changed since the harness's commit, what the agent
+committed itself included, and none of what the harness installed or the project's code and tests write. The harness's
+git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the agent exits, whatever it left in its
+process group is stopped. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run`
+names the runs that couldn't be run once it has tried them all.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
@@ -253,6 +254,13 @@ them, as a shell would.
 
 These are to be fixed before the harness moves to serenity-js/serenity-js, each with a failing spec first:
 
+- **A process an agent started that left its process group, with `setsid`, outlives the agent.** Nothing stops it,
+  and if the agent's sandbox lets it write in `<work>`, it can change the harness's repository of its run between the
+  harness's check of it and git's reading of it, so the diff misses what the agent changed. The harness's
+  repositories should be where no agent's sandbox can write
+- **An earlier run's agent can change the project the later runs copy,** in `<work>/projects/`, if its sandbox lets it
+  write in `<work>`: a skill's files, or `node_modules`, which the later runs' diffs leave out. The harness should
+  check the project is as it prepared it before each run, or keep it where no agent's sandbox can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open. The harness should kill the group,
   and keep the timer running until the output closes

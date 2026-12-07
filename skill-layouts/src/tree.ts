@@ -21,7 +21,8 @@ export const WALK = { dot: true, followSymbolicLinks: false } as const;
  * list the directory.
  */
 export function gitEntriesUnder(directory: string, leftOut: readonly string[] = []): string[] {
-    return fg.sync('**/.git', { ...WALK, cwd: directory, onlyFiles: false, caseSensitiveMatch: false, ignore: leftOut.map(path => `${ fg.escapePath(path) }/**`) })
+    // .git in any case, by the pattern, so that the paths left out are matched in their own case, as git matches them
+    return fg.sync('**/.[gG][iI][tT]', { ...WALK, cwd: directory, onlyFiles: false, caseSensitiveMatch: true, ignore: leftOut.map(path => `${ fg.escapePath(path) }/**`) })
         .filter(path => path.split('/').slice(0, -1).every(segment => ! isGitEntry(segment)))
         .sort();
 }

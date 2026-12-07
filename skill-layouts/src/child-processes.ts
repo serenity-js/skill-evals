@@ -108,7 +108,8 @@ const GRACE_MS = 10_000;
 
 /**
  * Runs a command with its output in files, and stops it when it runs out of time. The command starts a process group
- * of its own, so stopping it stops whatever it started too, such as the test runs and servers of an agent.
+ * of its own, so stopping it stops whatever it started too, such as the test runs and servers of an agent; and once
+ * it exits, whatever it left in its group is stopped too. A process that left the group, with setsid, isn't.
  */
 export function spawnWithTimeout(
     command: string,
@@ -148,11 +149,10 @@ export function spawnWithTimeout(
     child.on('exit', code => {
         exitCode = code ?? 1;
         clearTimeout(timeout);
-        if (timedOut) {
-            // whatever the command started and left behind in its group
-            signalGroup('SIGKILL');
-            clearTimeout(kill);
-        }
+        clearTimeout(kill);
+        // whatever the command started and left behind in its group, in time or not, so nothing of an agent's goes on
+        // changing its working copy, or holding its output open, once the agent has exited
+        signalGroup('SIGKILL');
     });
     const closed = new Promise<number>((resolve, reject) => {
         child.on('error', reject);

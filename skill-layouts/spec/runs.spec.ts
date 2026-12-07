@@ -106,6 +106,21 @@ describe('spawnWithTimeout', () => {
         }
     });
 
+    it('stops every process the agent left in its group when it exits in time, so none of them goes on changing its working copy', async () => {
+        // as in the spec below: the FIFO's reader ends when the child that holds it exits, which an agent's exit alone
+        // doesn't make it do
+        const fifo = join(directory, 'left');
+        execFileSync('mkfifo', [ fifo ]);
+        const childExited = new Promise<void>((resolve, reject) => {
+            createReadStream(fifo).on('error', reject).on('end', resolve).resume();
+        });
+
+        const result = await run(`sleep 60 3> '${ fifo }' 1>/dev/null 2>&1 & exit 0`, 10_000);
+        await childExited;
+
+        expect(result).toMatchObject({ exitCode: 0, timedOut: false });
+    });
+
     it('stops the agent, and every process it started, when it runs out of time, and says it timed out', async () => {
         // the agent's child holds the write end of a FIFO, and nothing else does, so the reader's end of it comes exactly
         // when the child exits, however long its new parent takes to reap it. A child the harness doesn't stop would
