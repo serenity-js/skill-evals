@@ -1,7 +1,6 @@
-// The summary of one results directory, one condition: the statistics of each agent's runs, and how the reviewer's
-// verdicts, if any, compare with the patterns'.
+// The summary of one results directory, one condition: the statistics of each agent's runs.
 import { type Agent, AGENTS } from '../agents/index.ts';
-import type { Reviews, RunRecord } from './schemas.ts';
+import type { RunRecord } from './schemas.ts';
 
 export interface Share {
     count: number;
@@ -33,7 +32,7 @@ export interface Stats {
     byModel: Record<string, { runs: number, correct: Share }>;
 }
 
-/** What the statistics read of a run: its record, with the reviewer's verdicts over the patterns' */
+/** What the statistics read of a run: its record, and how many of the rules that apply to it it passed */
 interface Scored {
     readonly record: RunRecord;
     readonly conventions: { passed: number, applicable: number };
@@ -43,7 +42,7 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const mean = (values: number[]) => values.length > 0 ? sum(values) / values.length : 0;
 
 /** A run says something about its condition unless the APIs were down, or the agent didn't do the work */
-const isJudged = ({ record }: Scored) => record.outcome !== 'network-failure' && record.outcome !== 'agent-failure';
+const saysSomething = ({ record }: Scored) => record.outcome !== 'network-failure' && record.outcome !== 'agent-failure';
 
 const mixOf = ({ record }: Scored) => [ ...record.trace.models ].sort().join(' + ');
 
@@ -55,7 +54,7 @@ function statsOf(runs: Scored[]): Stats {
     // an agent that failed didn't do the work, so its code and the skills it loaded say nothing about the condition
     const worked = runs.filter(({ record }) => record.outcome !== 'agent-failure');
     const loaded = worked.filter(({ record }) => record.loading.verdict !== 'n/a');
-    const scored = runs.filter(isJudged);
+    const scored = runs.filter(saysSomething);
     const correct = runs.filter(({ record }) => record.outcome === 'correct');
     const withTokens = runs.flatMap(({ record }) => record.usage.tokens ? [ record.usage.tokens ] : []);
     const credits = runs.map(({ record }) => record.usage.credits);
@@ -76,8 +75,8 @@ function statsOf(runs: Scored[]): Stats {
         totalCostUsd: costs.every(value => value !== null) ? sum(costs as number[]) : undefined,
         byModel: Object.fromEntries([ ...new Set(runs.map(mixOf)) ].sort().map(model => {
             const theirs = runs.filter(run => mixOf(run) === model);
-            const judged = theirs.filter(isJudged);
-            return [ model, { runs: theirs.length, correct: { count: judged.filter(({ record }) => record.outcome === 'correct').length, of: judged.length } } ];
+            const counted = theirs.filter(saysSomething);
+            return [ model, { runs: theirs.length, correct: { count: counted.filter(({ record }) => record.outcome === 'correct').length, of: counted.length } } ];
         })),
     };
 }
@@ -85,50 +84,35 @@ function statsOf(runs: Scored[]): Stats {
 const points = (share: Share | undefined) => share && share.of > 0 ? 100 * share.count / share.of : 0;
 const shown = (value: Share | undefined) => value ? `${ value.count }/${ value.of } (${ Math.round(points(value)) }%)` : 'n/a';
 
-/** The statistics of one condition's runs, by agent, with the reviewer's verdicts over the patterns' */
+/** The statistics of one condition's runs, by agent */
 export class Summary {
 
-    /**
-     * The summary of `records`, the runs of one results directory. A rule's verdict is the reviewer's, where `reviews`
-     * has one, and otherwise the record's.
-     */
-    static of(records: readonly RunRecord[], reviews: Reviews): Summary {
-        const scored = records.map(record => {
-            const review = reviews[record.id] ?? {};
-            const verdicts = new Map(record.verdicts.map(({ rule, verdict }) => [ rule, verdict ]));
-            for (const [ rule, { verdict } ] of Object.entries(review)) {
-                verdicts.set(rule, verdict);
-            }
-            return { record, conventions: { passed: [ ...verdicts.values() ].filter(verdict => verdict === 'pass').length, applicable: [ ...verdicts.values() ].filter(verdict => verdict !== 'n/a').length } };
-        });
-        // the reviewer's verdicts on the rules the patterns scored, and how many of those differ from the patterns'
-        const compared = records.flatMap(record => record.verdicts
-            .filter(({ by, rule }) => by === 'patterns' && reviews[record.id]?.[rule] !== undefined)
-            .map(({ rule, verdict }) => reviews[record.id][rule].verdict !== verdict));
+    /** The summary of `records`, the runs of one results directory */
+    static of(records: readonly RunRecord[]): Summary {
+        const scored = records.map(record => ({
+            record,
+            conventions: {
+                passed: record.verdicts.filter(({ verdict }) => verdict === 'pass').length,
+                applicable: record.verdicts.filter(({ verdict }) => verdict !== 'n/a').length,
+            },
+        }));
         const byAgent = new Map(AGENTS.flatMap(agent => {
             const theirs = scored.filter(({ record }) => record.agent === agent);
             return theirs.length > 0 ? [ [ agent, statsOf(theirs) ] as const ] : [];
         }));
-        const reviewed = records.filter(record => Object.keys(reviews[record.id] ?? {}).length > 0).length;
-        return new Summary(records.length, reviewed, { scored: compared.length, disagreed: compared.filter(Boolean).length }, byAgent);
+        return new Summary(records.length, byAgent);
     }
 
     readonly runs: number;
-    /** How many of the runs the reviewer gave at least one verdict on */
-    readonly reviewed: number;
-    /** How many of the patterns' verdicts the reviewer gave one on too, and on how many of those they disagree */
-    readonly review: { readonly scored: number, readonly disagreed: number };
     readonly byAgent: ReadonlyMap<Agent, Stats>;
 
-    private constructor(runs: number, reviewed: number, review: { scored: number, disagreed: number }, byAgent: ReadonlyMap<Agent, Stats>) {
+    private constructor(runs: number, byAgent: ReadonlyMap<Agent, Stats>) {
         this.runs = runs;
-        this.reviewed = reviewed;
-        this.review = review;
         this.byAgent = byAgent;
     }
 
     toJSON(): object {
-        return { runs: this.runs, reviewed: this.reviewed, review: this.review, byAgent: Object.fromEntries(this.byAgent) };
+        return { runs: this.runs, byAgent: Object.fromEntries(this.byAgent) };
     }
 
     toMarkdown(): string {
@@ -151,7 +135,7 @@ export class Summary {
             '',
             'Runs whose `npm test` couldn\'t reach the scenarios\' APIs are left out of the correctness rate, and counted under network failures; so are runs whose agent errored or made no tool calls, counted under agent failures.',
             '',
-            `${ this.runs } runs; ${ this.reviewed } reviewed. The reviewer's verdict replaces the patterns' for every rule they scored. They disagreed with the patterns on ${ this.review.disagreed } of the ${ this.review.scored } verdicts they gave on the patterns' rules.`,
+            `${ this.runs } ${ this.runs === 1 ? 'run' : 'runs' }.`,
             '',
         ].join('\n');
     }

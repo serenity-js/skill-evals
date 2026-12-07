@@ -8,7 +8,7 @@ import type { z } from 'zod';
 import { type Filesystem, writeJsonTo } from '../filesystem.ts';
 import { parseJson, validated } from '../schemas/problems.ts';
 import { isSafeName } from '../working-copy-paths.ts';
-import { Conditions, Plan, type PlannedRun, Reviews, RunRecord } from './schemas.ts';
+import { Conditions, Plan, type PlannedRun, RunRecord } from './schemas.ts';
 import type { Summary } from './summary.ts';
 
 /** The files of one run, in `runs/<id>/` */
@@ -55,15 +55,6 @@ export class ResultsDirectory {
 
     saveConditions(conditions: Conditions): void {
         writeJsonTo(this.filesystem, join(this.directory, 'conditions.json'), conditions);
-    }
-
-    /** The reviewer's verdicts, or none when nobody reviewed the runs */
-    reviews(): Reviews {
-        return this.read('reviews.json', Reviews) ?? {};
-    }
-
-    saveReviews(reviews: Reviews): void {
-        writeJsonTo(this.filesystem, join(this.directory, 'reviews.json'), reviews);
     }
 
     run(id: string): ResultFiles {

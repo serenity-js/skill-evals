@@ -51,6 +51,14 @@ export const Usage = z.strictObject({
 
 export const SkillRead = z.strictObject({ file: aString, via: z.enum([ 'read', 'skill-tool', 'shell' ], { error: 'one of read, skill-tool, shell' }) }, { error: 'an object' });
 
+/** The pattern rules' verdicts on a run, one for each rule at most */
+const Verdicts = z.array(z.strictObject({ rule: name, verdict, evidence: strings }, { error: 'an object' }), { error: 'a list' })
+    .superRefine((verdicts, context) => verdicts.forEach(({ rule }, index) => {
+        if (verdicts.findIndex(other => other.rule === rule) < index) {
+            context.addIssue({ code: 'custom', path: [ index, 'rule' ], input: rule, message: 'a rule no other verdict of the run names' });
+        }
+    }));
+
 export const RunRecord = z.strictObject({
     id: name, agent: agentId, case: name, repeat: aRepeat,
     outcome,
@@ -67,13 +75,12 @@ export const RunRecord = z.strictObject({
     usage: Usage,
     // n/a where the packages shipped no skills, so there was nothing to load
     loading: z.strictObject({ verdict, why: aString, needed: strings, read: strings, missing: strings }, { error: 'an object' }),
-    verdicts: z.array(z.strictObject({ rule: name, by: z.enum([ 'patterns', 'judge' ], { error: 'one of patterns, judge' }), verdict, evidence: strings }, { error: 'an object' }), { error: 'a list' }),
+    verdicts: Verdicts,
     environment: z.strictObject({
         agent: strings,                                 // the names of the variables the agent's environment held, not their values
         checksSandboxed: aBoolean,
         serverRequests: z.strictObject({ agent: aCount, checks: aCount }, { error: 'an object' }),
     }, { error: 'an object' }),
-    rescored: z.strictObject({ at: z.iso.datetime({ error: 'a date and time, in ISO 8601' }), outcome }, { error: 'an object' }).nullable(),   // a network failure scored again
 }, { error: 'an object' });
 export type RunRecord = z.infer<typeof RunRecord>;
 
@@ -101,13 +108,12 @@ export const Conditions = z.strictObject({
     skills: z.strictObject({
         shipped: aBoolean,                              // false for the condition without skills
         hash: sha256,                                   // of the skills the packages ship, or would
-        hidden: strings,                                // the skill names the judge's inputs hide
     }, { error: 'an object' }),
     specs: z.strictObject({
         commit: commit.nullable(),                      // null when the specs directory isn't in a repository
         cases: z.record(name, z.strictObject({
             request: sha256,                            // the prompt, expected/ and the project
-            rules: sha256,                              // what scored the rules: for a converted round, conventions.ts as it was converted
+            rules: sha256,                              // what scored the rules: their patterns and examples
         }, { error: 'an object' }), { error: 'an object' }),
     }, { error: 'an object' }),
     templates: z.record(aString, commit, { error: 'an object' }),        // repository → commit
@@ -116,7 +122,3 @@ export const Conditions = z.strictObject({
     agents: z.partialRecord(agentId, z.strictObject({ model: aString, version: aString }, { error: 'an object' }), { error: 'an object' }),
 }, { error: 'an object' });
 export type Conditions = z.infer<typeof Conditions>;
-
-/** The reviewer's verdicts, by run and rule: only those they gave, each held out unless the review's guide cites its run */
-export const Reviews = z.record(name, z.record(name, z.strictObject({ verdict, heldOut: aBoolean }, { error: 'an object' }), { error: 'an object' }), { error: 'an object' });
-export type Reviews = z.infer<typeof Reviews>;

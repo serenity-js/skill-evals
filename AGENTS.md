@@ -41,7 +41,7 @@ New code is written as a domain model: the concepts of the evaluation, such as a
 summary, as types that hold their data and the behaviour that uses it. `skill-layouts/src/results/` is written this way.
 
 - **Values are small, immutable classes with static factories**, as `@serenity-js/core`'s `Duration` and `Timestamp`
-  are: `Verdict.of('pass')`, `PatternVerdict.of(verdict, evidence)`, `Summary.of(records, reviews)`. Their fields are
+  are: `Verdict.of('pass')`, `PatternVerdict.of(verdict, evidence)`, `Summary.of(records)`. Their fields are
   `readonly`, their constructors private, and each says how it's rendered and serialised, with `toString()` and
   `toJSON()`
 - **A static factory builds a value from data in memory only.** Anything that reads or writes files, runs a process

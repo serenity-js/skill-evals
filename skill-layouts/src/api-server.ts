@@ -1,6 +1,6 @@
 // The harness's side of the local API server: it starts server/server.ts on the port config.json sets, in a process of
 // its own, which keeps answering while the harness's own checks block on tsc and npm test, and reads the requests it
-// logged. One port for the whole evaluation means every run, and every rescore of it, calls the same URLs.
+// logged. One port for the whole evaluation means every run calls the same URLs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
