@@ -52,11 +52,14 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
   verdict on a change, rather than functions elsewhere filtering plain structs. Compute a derived value once, where
   its data is, rather than every time it's needed
 - **Dependencies are given at construction**: the process runner, the clock, the log, random names, the
-  environment, and the filesystem. A class doesn't import them, and they don't travel in options bags. The command
-  line is where they're chosen, as `checkCaseReferences` in `cli.ts` composes a `CaseReferenceChecks`. A class that
-  reads or writes files takes only the operations of `Filesystem`, in `filesystem.ts`, that it uses, as a
-  `Pick<Filesystem, …>`. `cli.ts` gives it `nodeFilesystem()`; a spec can give it an in-memory one, as
+  environment, and the filesystem. A class doesn't import them, and they don't travel in options bags. A command is
+  where they're chosen, as `checkCaseReferences`, in `commands/check-references.ts`, composes a `CaseReferenceChecks`.
+  A class that reads or writes files takes only the operations of `Filesystem`, in `filesystem.ts`, that it uses, as a
+  `Pick<Filesystem, …>`. The command gives it `nodeFilesystem()`; a spec can give it an in-memory one, as
   `spec/memory-filesystem.ts` is
+- **Each command is a module of its own**, in `commands/`, as yargs composes them in `cli.ts`: its arguments, its
+  options and what it does, as `validate.ts` and `check-references.ts` are. Adding a command adds a module, and one
+  `.command(…)` in `cli.ts`
 - **No module-level mutable state, and no module-level configuration.** Only true constants live at a module's top
   level, such as a validator or a file's fixed name. A timeout, a number of repeats or a model is configuration: a
   constructor argument, with its default where the class is defined, or a field of `config.json`
@@ -74,6 +77,6 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 
-The older modules, such as `runs.ts`, `project.ts` and `cli.ts`, are written as functions over plain structs. **They
+The older modules, such as `runs.ts`, `project.ts` and `commands/check-references.ts`, are written as functions over plain structs. **They
 move to this style when a pull request changes them**, one module at a time, as part of that change. Don't rewrite them
 in one sweep.

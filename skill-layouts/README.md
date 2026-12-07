@@ -15,15 +15,15 @@ The harness started as an evaluation of how a package should split its skills, w
 ## What you need
 
 - **Node.js 24** and **pnpm**, with `pnpm install` run in the repository's root
-- **macOS**, for `--check-references`. It runs `tsc` and `npm test` on the reference solutions under `sandbox-exec`,
+- **macOS**, for `check-references`. It runs `tsc` and `npm test` on the reference solutions under `sandbox-exec`,
   so they can't write outside the case's directory, read your home directory, or reach any host but `localhost`. Run
   it from your own terminal: `sandbox-exec` can't start inside another sandbox, such as the one a coding agent runs its
   shell commands in, so it refuses to run the checks there. Elsewhere, and inside another sandbox, it only runs them
   given `--unsandboxed`
-- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, for `--check-references`, whose
+- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, for `check-references`, whose
   packages it packs
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)**, for
-  `--check-references`, with the commit the specs' projects pin. By default, the harness looks for it next to the
+  `check-references`, with the commit the specs' projects pin. By default, the harness looks for it next to the
   serenity-js clone
 
 ## Running it
@@ -31,13 +31,13 @@ The harness started as an evaluation of how a package should split its skills, w
 From the repository's root:
 
 ```bash
-pnpm run eval:skill-layouts -- --validate --specs ~/Projects/my-specs
-pnpm run eval:skill-layouts -- --check-references --specs ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
+pnpm run eval:skill-layouts validate ~/Projects/my-specs
+pnpm run eval:skill-layouts check-references ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
 ```
 
-- `--validate --specs <dir>` checks a specs directory, and takes nothing else: see
+- `validate <specs>` checks a specs directory, and takes nothing else: see
   [Specs directories](#specs-directories)
-- `--check-references --specs <dir>` checks its cases' reference solutions: see
+- `check-references <specs>` checks its cases' reference solutions: see
   [Checking the references](#checking-the-references). It needs `--serenity-js` and `--out`, where its logs go, and
   takes `--template`, `--work` and `--unsandboxed`
 - `--unsandboxed` runs `tsc` and `npm test` without a sandbox where `sandbox-exec` isn't available: on another
@@ -52,10 +52,10 @@ checks' timeouts.
 ## Specs directories
 
 ```bash
-pnpm run eval:skill-layouts -- --validate --specs ~/Projects/my-specs
+pnpm run eval:skill-layouts validate ~/Projects/my-specs
 ```
 
-`--validate` needs no template, checkout or network. It lists every problem it finds, each with its file, and fails
+`validate` needs no template, checkout or network. It lists every problem it finds, each with its file, and fails
 when there's any. A specs directory holds:
 
 - `cases/<case>/`: `prompt.md`, the request; `case.json`, with its `kind`, its `project`, the `rules` it exercises, the
@@ -70,14 +70,14 @@ when there's any. A specs directory holds:
 - `rules/<rule>/`: `README.md`, whose frontmatter has the rule's `title`, its `source`, as
   `<package>/<skill>/<path>#<section>`, and optionally `followsTheProject`; and its examples. A pattern rule also has
   `rule.yml`, an ast-grep rule that finds violations, and `applies.yml`, one that finds the code the rule applies to.
-  A rule with the README alone has no patterns, and nothing scores it yet. `--validate` refuses a rule with one of
+  A rule with the README alone has no patterns, and nothing scores it yet. `validate` refuses a rule with one of
   `rule.yml` and `applies.yml` but not the other
 
 A specs directory may not contain a symbolic link under `cases/`, `projects/` or `rules/`, hidden ones included: the
-harness reads and copies those trees, and writes over them, outside the checks' sandbox, so `--validate` refuses any
+harness reads and copies those trees, and writes over them, outside the checks' sandbox, so `validate` refuses any
 link in one, naming its path. Nor may it contain a `.git`, a directory or a file, in any case, anywhere under
 `cases/`, `projects/` or `rules/`: git would take it for a repository's, and run the commands its configuration names,
-such as a diff driver's. `--validate` and `--check-references` refuse one, naming its path, before they read anything
+such as a diff driver's. `validate` and `check-references` refuse one, naming its path, before they read anything
 else, and the harness's walks over those trees refuse one rather than read it as files. A `.git` beside them, where a
 specs directory that's a clone of its own has it, is fine. The git that diffs a rule's examples is given no
 repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
@@ -96,14 +96,14 @@ directory as `id`, or the directory and `.applies`; `@ast-grep/napi` runs their 
 Every rule has at least one `pass/` and one `fail/` example, and may have `n-a/` ones. An example is a `.ts` file, all
 of it added, or a directory with `after/`, and optionally `before/`, whose added lines are
 `git diff --no-index before after`'s, with `request.md` and `reply.md` for a rule about the request or the reply.
-`--validate` scores every pattern rule's examples, with the code that scores an agent's change, and reports each
+`validate` scores every pattern rule's examples, with the code that scores an agent's change, and reports each
 verdict that isn't its directory's, with the code it came from.
 
 `spec/fixtures/specs/` is a made-up specs directory, which the specs check.
 
 ## Checking the references
 
-**Run `--check-references` before running agents on a specs directory's cases.** It checks the references, not the
+**Run `check-references` before running agents on a specs directory's cases.** It checks the references, not the
 agents: a case's `skills` are what its reference solution needs, so a reference that doesn't work makes the loading
 score wrong too. For each case, it starts the local API server, and runs `tsc` and `npm test` in the case's project,
 with its reference over it, which must pass. Then it makes the reference's expected value wrong, and runs them again:
@@ -128,7 +128,7 @@ calling a public API. `tsc` and `npm test` get the project's `directories`, each
 directories are emptied before each `npm test`, together with a link that led to one, so that a project's tests can
 make the directory again. Before it writes or deletes anything, it refuses a case whose project's paths, fixture files
 or reference files lead outside its working copy, or to the working copy itself, through a link, and the case fails,
-saying where. The specs must pass `--validate` first, and their projects must all start from the same template and
+saying where. The specs must pass `validate` first, and their projects must all start from the same template and
 commit, which `--template` is a clone of.
 
 Its logs go in `<out>/check-references/cases/<case>/`, the lockfile npm generated the first time it prepared the
@@ -153,7 +153,7 @@ type for an empty object or list only. One that isn't a JSON object or list sent
 the error page of `api.mathjs.org`'s Express app. An error in a handler gets a 500, so one request can't stop the
 server for the others.
 
-`--check-references` starts one for each case, in a process of its own, since the checks block the harness's own
+`check-references` starts one for each case, in a process of its own, since the checks block the harness's own
 event loop, and it logs every request to the case's `server.jsonl`. Every server listens on the same port,
 `apiServer.port` in `config.json`, 4170 by default, so the URLs a reference names are the same for every case. When
 something else listens on that port, the check refuses to start, before it prepares anything, and says which port it

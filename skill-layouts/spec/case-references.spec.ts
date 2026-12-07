@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CaseProjects, CaseReferenceChecks, type CheckCommand, ReferenceResults } from '../src/case-references.ts';
 import { run } from '../src/child-processes.ts';
-import { checkReferences, parseArguments } from '../src/cli.ts';
+import { checkReferences, type CheckReferencesArguments } from '../src/commands/check-references.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
@@ -67,7 +67,7 @@ describe("a project's replacements", () => {
     });
 });
 
-describe("--check-references' results", () => {
+describe("check-references' results", () => {
 
     const results = ReferenceResults.in('/out');
 
@@ -380,23 +380,18 @@ describe("checking a specs directory's references", () => {
     });
 });
 
-describe('--check-references --specs', () => {
+const argsFor = (specs: string, out: string): CheckReferencesArguments => ({
+    specs, serenityJs: '/no-such-clone', out, template: '/no-such-template', work: '/no-such-work', unsandboxed: false,
+});
 
-    it("checks the specs directory's references, rather than the requests'", () => {
-        expect(parseArguments([ '--check-references', '--specs', 'specs', '--serenity-js', '/clone', '--out', '/out' ], '/work'))
-            .toMatchObject({ checkReferencesOnly: true, specs: '/work/specs', serenityJs: '/clone', out: '/out' });
-    });
-
-    it('still needs the serenity-js clone, to pack the packages the projects install', () => {
-        expect(() => parseArguments([ '--check-references', '--specs', 'specs', '--out', '/out' ], '/work')).toThrow(/--serenity-js <clone> is required/);
-    });
+describe('check-references', () => {
 
     it("refuses specs that aren't valid, with every problem, before it packs or prepares anything", async () => {
         const root = mkdtempSync(join(tmpdir(), 'skill-layouts-check-references-'));
         try {
             cpSync(FIXTURE, root, { recursive: true });
             rmSync(join(root, 'cases', 'greet-a-visitor', 'prompt.md'));
-            const args = parseArguments([ '--check-references', '--specs', root, '--serenity-js', '/no-such-clone', '--out', join(root, 'out') ], '/');
+            const args = argsFor(root, join(root, 'out'));
 
             await expect(checkReferences(args, { sandboxProblems: () => [] }))
                 .rejects.toThrow(`${ root } has 1 problem:\n  cases/greet-a-visitor/prompt.md is missing`);
@@ -414,10 +409,10 @@ describe('--check-references --specs', () => {
             cpSync(join(root, 'projects', 'greeter'), join(root, 'projects', 'other'), { recursive: true });
             const json = join(root, 'projects', 'other', 'project.json');
             writeFileSync(json, readFileSync(json, 'utf8').replace('0123456789abcdef0123456789abcdef01234567', 'fedcba9876543210fedcba9876543210fedcba98'));
-            const args = parseArguments([ '--check-references', '--specs', root, '--serenity-js', '/no-such-clone', '--out', join(root, 'out') ], '/');
+            const args = argsFor(root, join(root, 'out'));
 
             await expect(checkReferences(args, { sandboxProblems: () => [] }))
-                .rejects.toThrow('the projects start from 2 templates, and --check-references --specs checks the references in one: https://github.com/example/greeter-template at 0123456789abcdef0123456789abcdef01234567 (greeter), https://github.com/example/greeter-template at fedcba9876543210fedcba9876543210fedcba98 (other)');
+                .rejects.toThrow('the projects start from 2 templates, and check-references checks the references in one: https://github.com/example/greeter-template at 0123456789abcdef0123456789abcdef01234567 (greeter), https://github.com/example/greeter-template at fedcba9876543210fedcba9876543210fedcba98 (other)');
         }
         finally {
             rmSync(root, { recursive: true, force: true });

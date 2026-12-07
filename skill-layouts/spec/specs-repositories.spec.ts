@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
-import { checkReferences, parseArguments, validateSpecs } from '../src/cli.ts';
+import { checkReferences, type CheckReferencesArguments } from '../src/commands/check-references.ts';
+import { validateSpecs } from '../src/commands/validate.ts';
 import { filesIn, gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
 
@@ -69,13 +70,13 @@ describe('a .git in a specs directory', () => {
         expect(existsSync(marker)).toBe(true);
     });
 
-    it('is refused by --validate, which runs nothing it names', () => {
+    it('is refused by validate, which runs nothing it names', () => {
         expect(() => validateSpecs(specs, () => undefined)).toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
         expect(existsSync(marker)).toBe(false);
     });
 
-    it('is refused by --check-references --specs, which runs nothing it names', async () => {
-        const args = parseArguments([ '--check-references', '--specs', specs, '--serenity-js', '/no-such-clone', '--out', join(root, 'out') ], '/');
+    it('is refused by check-references, which runs nothing it names', async () => {
+        const args: CheckReferencesArguments = { specs, serenityJs: '/no-such-clone', out: join(root, 'out'), template: '/no-such-template', work: '/no-such-work', unsandboxed: false };
 
         await expect(checkReferences(args, { sandboxProblems: () => [] })).rejects.toThrow(`${ specs } has 1 problem:\n  ${ problem }`);
         expect(existsSync(marker)).toBe(false);
@@ -145,7 +146,7 @@ describe('the git that diffs an example', () => {
 
     const added = /^\+export const greeting = 'Hello!';$/m;
 
-    it("doesn't use a repository it finds in the example, even one --validate hasn't refused", () => {
+    it("doesn't use a repository it finds in the example, even one validate hasn't refused", () => {
         setUpGit([ 'init', '--quiet' ], example);
         setUpGit([ 'config', 'diff.planted.textconv', leavesMarker(marker) ], example);
         writeFileSync(join(example, '.git', 'info', 'attributes'), '* diff=planted\n');

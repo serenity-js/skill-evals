@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { versionOf } from '../src/agents/index.ts';
 import { spawnWithTimeout } from '../src/child-processes.ts';
-import { parseArguments } from '../src/cli.ts';
 import { loadConfig } from '../src/config.ts';
 import { agentCommand, agentEnvironment, checksProcessOf, environmentNames, modelProblem, preflightProblems, resultOf, testEnvironment } from '../src/runs.ts';
 import { checksSandbox, checksSandboxFor, SANDBOX_EXEC, sandboxed, sandboxPathsOf, sandboxProblems, sandboxProfile } from '../src/sandbox.ts';
@@ -40,56 +39,6 @@ describe('agentCommand', () => {
                 '--allow-all-tools', '--allow-url=127.0.0.1,localhost', '--sandbox', '--disable-builtin-mcps',
             ],
         });
-    });
-});
-
-describe('parseArguments', () => {
-
-    const out = [ '--out', '/out' ];
-
-    it('takes the serenity-js clone, and the directory the results go to', () => {
-        expect(parseArguments([ '--check-references', '--specs', '/specs', '--serenity-js', '/work/serenity-js', ...out ], '/cwd')).toEqual({
-            serenityJs: '/work/serenity-js',
-            template: '/work/serenity-js-mocha-template',
-            out: '/out',
-            work: expect.stringContaining('skill-layouts'),
-            checkReferencesOnly: true,
-            unsandboxed: false,
-            validateOnly: false,
-            specs: '/specs',
-        });
-    });
-
-    it("takes --unsandboxed, for the checks where sandbox-exec isn't available", () => {
-        expect(parseArguments([ '--check-references', '--specs', '/specs', '--unsandboxed', '--serenity-js', '/s', ...out ], '/cwd')).toMatchObject({ checkReferencesOnly: true, unsandboxed: true });
-    });
-
-    it('resolves the directories it is given against the working directory', () => {
-        const parsed = parseArguments([ '--check-references', '--specs', 'specs', '--serenity-js', '../serenity-js', '--out', 'results', '--work', 'runs', '--template', 'template' ], '/cwd/here');
-
-        expect(parsed).toMatchObject({ specs: '/cwd/here/specs', serenityJs: '/cwd/serenity-js', out: '/cwd/here/results', work: '/cwd/here/runs', template: '/cwd/here/template' });
-    });
-
-    it('needs to be told where the results go, and the serenity-js clone, to check the references', () => {
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--serenity-js', '/s' ], '/cwd')).toThrow(/^--out <dir> is required/);
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', ...out ], '/cwd')).toThrow(/^--serenity-js <clone> is required/);
-    });
-
-    it('refuses to run without a command, or with two', () => {
-        expect(() => parseArguments([ '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
-        expect(() => parseArguments([ '--validate', '--check-references', '--specs', '/specs', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
-    });
-
-    it.each([ '--calibrate', '--dry-run', '--pilot', '--smoke', '--summarise', '--compare' ])('refuses %s, which no longer exists', flag => {
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', flag, '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
-    });
-
-    it.each([ '--rounds', '--rules', '--agent', '--layouts' ])('refuses %s, an option that no longer exists', option => {
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', option, 'b', '--serenity-js', '/s', ...out ], '/cwd')).toThrow(/^usage/);
-    });
-
-    it('refuses arguments it does not know', () => {
-        expect(() => parseArguments([ '--serenity-js', '/s', '--fast', ...out ], '/cwd')).toThrow(/usage/);
     });
 });
 

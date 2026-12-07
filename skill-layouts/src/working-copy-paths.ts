@@ -1,6 +1,6 @@
 // The paths a specs directory names in a project, such as its directories and its replacements' files, and the files
 // its fixture and its cases' references copy into a working copy. The harness writes and deletes them itself, outside
-// the checks' sandbox, so each one must lead inside the working copy: as project.json names it, which --validate
+// the checks' sandbox, so each one must lead inside the working copy: as project.json names it, which validate
 // checks, and through whatever links the working copy has, which only the working copy can tell.
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
 

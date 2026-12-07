@@ -36,7 +36,7 @@ export class Work {
         return join(this.directory, 'tarballs', name);
     }
 
-    /** Where --check-references checks a case's reference solution */
+    /** Where check-references checks a case's reference solution */
     reference(name: string): string {
         return join(this.directory, 'references', name);
     }

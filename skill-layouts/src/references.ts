@@ -1,5 +1,5 @@
 // The reference solutions of the cases, and their markers: the expected value each one makes wrong, which
-// --check-references checks the cases' references with, in case-references.ts.
+// check-references checks the cases' references with, in case-references.ts.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 

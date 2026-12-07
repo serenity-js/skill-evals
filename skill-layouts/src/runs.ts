@@ -1,5 +1,5 @@
 // What the agents and the harness's checks get to see, and how the checks run: each with the basics of an environment,
-// without credentials but an agent's own, and the checks sandboxed. --check-references runs its checks with these, and
+// without credentials but an agent's own, and the checks sandboxed. check-references runs its checks with these, and
 // the command that runs the specs' cases is to.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

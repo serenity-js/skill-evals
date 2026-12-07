@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { checkReferences, parseArguments } from '../src/cli.ts';
+import { checkReferences, type CheckReferencesArguments } from '../src/commands/check-references.ts';
 import { madeWrong, markersIn, referenceFilesOf } from '../src/references.ts';
 
 describe('a reference solution', () => {
@@ -61,26 +61,14 @@ describe('making a reference wrong', () => {
     });
 });
 
-describe('--check-references', () => {
+const argsFor = (specs: string, out: string): CheckReferencesArguments => ({
+    specs, serenityJs: '/no-such-clone', out, template: '/no-such-template', work: '/no-such-work', unsandboxed: false,
+});
 
-    it('takes --specs, the specs directory whose cases\' references it checks, and nothing else', () => {
-        expect(() => parseArguments([ '--check-references', '--serenity-js', '/clone', '--out', '/out' ], '/'))
-            .toThrow("--check-references and --specs <dir> go together: the specs directory whose cases' references to check");
-    });
-
-    it("doesn't combine with another command", () => {
-        expect(() => parseArguments([ '--check-references', '--specs', '/specs', '--validate', '--serenity-js', '/clone', '--out', '/out' ], '/')).toThrow(/^usage/);
-    });
-
-    it('refuses to check anything without the specs directory, when it\'s called without one', async () => {
-        const args = { ...parseArguments([ '--check-references', '--specs', '/no-such-specs', '--serenity-js', '/no-such-clone', '--out', '/no-such-out' ], '/'), specs: undefined };
-
-        await expect(checkReferences(args, { sandboxProblems: () => [] }))
-            .rejects.toThrow("--check-references and --specs <dir> go together: the specs directory whose cases' references to check");
-    });
+describe('check-references', () => {
 
     it("refuses to check anything where sandbox-exec can't start, before it reads the specs, packs or prepares anything", async () => {
-        const args = parseArguments([ '--check-references', '--specs', '/no-such-specs', '--serenity-js', '/no-such-clone', '--out', '/no-such-out' ], '/');
+        const args = argsFor('/no-such-specs', '/no-such-out');
 
         await expect(checkReferences(args, { sandboxProblems: () => [ "sandbox-exec can't start here" ] }))
             .rejects.toThrow("nothing checked: sandbox-exec can't start here");

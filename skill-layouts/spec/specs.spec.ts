@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/child-processes.ts';
-import { parseArguments, validateSpecs } from '../src/cli.ts';
+import { validateSpecs } from '../src/commands/validate.ts';
 import { gitDirectoryDiff } from '../src/rules.ts';
 import { Specs } from '../src/specs.ts';
 import { hashOf } from '../src/tree.ts';
@@ -405,14 +405,7 @@ describe('a specs directory', () => {
         });
     });
 
-    describe('--validate', () => {
-
-        it('takes the specs directory, and nothing else: no results, template or checkout', () => {
-            expect(parseArguments([ '--validate', '--specs', 'specs' ], '/work')).toMatchObject({ validateOnly: true, specs: '/work/specs' });
-            expect(() => parseArguments([ '--validate' ], '/work')).toThrow('--validate and --specs <dir> go together');
-            expect(() => parseArguments([ '--specs', 'specs', '--out', '/out' ], '/work')).toThrow(/--specs <dir> goes with --validate or --check-references[\s\S]+usage/);
-            expect(() => parseArguments([ '--validate', '--specs', 'specs', '--pilot' ], '/work')).toThrow(/usage/);
-        });
+    describe('validate', () => {
 
         it('says what it checked, when the specs are valid', () => {
             const logged: string[] = [];

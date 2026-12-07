@@ -145,7 +145,7 @@ export class CaseReferenceCheck {
         this.problem = problem;
     }
 
-    /** One line, as --check-references prints it */
+    /** One line, as check-references prints it */
     toString(): string {
         if (! this.ok) {
             return `${ this.name }: FAILED: ${ this.problem }`;
@@ -160,7 +160,7 @@ export class CaseReferenceCheck {
     }
 }
 
-/** What --check-references writes, in `<out>/check-references/`: each case's logs, in `cases/<case>/`, and the lockfile saved for a resume. The only code that knows their layout. */
+/** What check-references writes, in `<out>/check-references/`: each case's logs, in `cases/<case>/`, and the lockfile saved for a resume. The only code that knows their layout. */
 export class ReferenceResults {
 
     static in(out: string): ReferenceResults {
