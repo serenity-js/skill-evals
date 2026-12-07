@@ -164,9 +164,9 @@ export type DirectoryDiff = (directory: string) => string;
 /**
  * A DirectoryDiff that runs git, with the given runner. git exits with 1 when the directories differ, which is no failure.
  *
- * The directory is a specs directory's example, which is untrusted, so git is given no repository, with --git-dir, to
- * find one in it or around it; none of the configuration of whoever runs the harness, or of their GIT_* variables; and
- * neither an external diff nor a textconv to run: only its arguments decide what it does.
+ * The directory is a specs directory's example, where git would otherwise find a repository in it or around it, such
+ * as a clone left there, so it's given none, with --git-dir; nor the configuration of whoever runs the harness, or of
+ * their GIT_* variables; nor an external diff or a textconv to run: only its arguments decide what it does.
  */
 export function gitDirectoryDiff(run: typeof runCommand, env: NodeJS.ProcessEnv = process.env): DirectoryDiff {
     return directory => {

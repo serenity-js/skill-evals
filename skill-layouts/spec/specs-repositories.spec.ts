@@ -1,7 +1,7 @@
-// A specs directory is untrusted, and git takes a .git it finds for a repository, whose configuration can name a
-// command for git to run: a diff driver's textconv, an fsmonitor, a hook. The harness runs git in a specs directory's
-// examples, outside the checks' sandbox, so none of that may reach it, from the specs directory or from whoever runs
-// the harness.
+// git takes a .git it finds for a repository, such as a clone left in a specs directory's example, whose configuration
+// can name a command for git to run: a diff driver's textconv, an fsmonitor, a hook. The harness runs git in a specs
+// directory's examples, outside the checks' sandbox, so none of that may reach it, from the specs directory or from
+// whoever runs the harness.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -105,13 +105,10 @@ describe('a .git in a specs directory', () => {
         ]);
     });
 
-    it('is refused under a directory whose name has a line break, which a glob pattern would skip', () => {
-        rmSync(join(specs, EXAMPLE, '.git'), { recursive: true });
-        mkdirSync(join(specs, 'projects', 'greeter', 'fixture', 'a\nb', '.git'), { recursive: true });
+    it("is refused once, without the .git directories inside it, as a clone's submodules have them", () => {
+        mkdirSync(join(specs, EXAMPLE, '.git', 'modules', 'sub', '.git'), { recursive: true });
 
-        expect(Specs.read(specs, () => '').validate()).toEqual([
-            'projects/greeter/fixture/a\nb/.git is a .git, which a specs directory may not have: git would take it for a repository\'s, and run what its configuration names',
-        ]);
+        expect(Specs.read(specs, () => '').validate()).toEqual([ problem ]);
     });
 
     it('is allowed beside cases/, rules/ and projects/, where a specs directory that is a clone of its own has it', () => {

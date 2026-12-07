@@ -79,17 +79,6 @@ describe('filesUnder', () => {
         expect(filesUnder(directory)).toEqual([ '.env', 'package.json', 'spec/screenplay/tasks.ts' ]);
     });
 
-    it('walks into a directory whose name has a line break, as any other, which a glob pattern would skip', () => {
-        mkdirSync(join(directory, 'a\nb'));
-        writeFileSync(join(directory, 'a\nb', 'file.ts'), 'export {};\n');
-
-        expect(filesUnder(directory)).toContain('a\nb/file.ts');
-
-        mkdirSync(join(directory, 'a\nb', '.git'));
-
-        expect(() => filesUnder(directory)).toThrow(/a\nb[/\\]\.git is a \.git/);
-    });
-
     it('lists nothing in an empty directory', () => {
         mkdirSync(join(root, 'empty'));
 

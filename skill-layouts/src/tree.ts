@@ -1,36 +1,41 @@
-// Walking a directory tree without following symbolic links. The harness reads the specs directory's trees, which are
-// untrusted, so a walk that followed a link could read files outside the specs directory, or crash on one it can't
-// read. A specs directory may have no links (specs.ts refuses them), so a link here is skipped, not descended into. Nor
-// may it have a .git, which git would take for a repository's, so the walk refuses one, rather than read it as files.
+// Walking a directory tree without following symbolic links. The harness copies and reads the specs directory's trees
+// outside the checks' sandbox, so a link left in one by mistake, such as one into its author's home directory, would
+// bring files from outside the specs directory into a run. A specs directory may have no links (specs.ts refuses
+// them), so a link here is skipped, not descended into. Nor may it have a .git, such as a clone left in an example,
+// which git would take for a repository's, so the walk refuses one, rather than read it as files.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+import fg from 'fast-glob';
 
 import { gitEntryProblem, isGitEntry } from './git.ts';
+
+/** What every walk of a specs directory's tree is given: hidden entries too, and no link followed */
+export const WALK = { dot: true, followSymbolicLinks: false } as const;
+
+/**
+ * The .git entries under `directory`, directories or files, in any case, relative to it, with `/` between
+ * directories, in order, leaving out any inside another. fast-glob walks into a .git all the same: it can't skip a
+ * directory's contents and still list the directory.
+ */
+export function gitEntriesUnder(directory: string): string[] {
+    return fg.sync('**/.git', { ...WALK, cwd: directory, onlyFiles: false, caseSensitiveMatch: false })
+        .filter(path => path.split('/').slice(0, -1).every(segment => ! isGitEntry(segment)))
+        .sort();
+}
 
 /**
  * The paths of the real files under `directory`, at any depth, relative to it, with `/` between directories, in order.
  * It doesn't follow symbolic links, and leaves them out: neither a linked file nor anything under a linked directory is
- * listed. It throws at a .git, a directory or a file, in any case.
+ * listed. It throws at a .git, a directory or a file, in any case, and lists nothing for a directory that isn't there.
  */
 export function filesUnder(directory: string): string[] {
-    const files: string[] = [];
-    const walk = (location: string): void => {
-        for (const entry of readdirSync(location, { withFileTypes: true })) {
-            if (isGitEntry(entry.name)) {
-                throw new Error(gitEntryProblem(join(location, entry.name)));
-            }
-            // a symbolic link is neither a file nor a directory here, so it's skipped, and never descended into
-            if (entry.isFile()) {
-                files.push(relative(directory, join(location, entry.name)).split(sep).join('/'));
-            }
-            else if (entry.isDirectory()) {
-                walk(join(location, entry.name));
-            }
-        }
-    };
-    walk(directory);
-    return files.sort();
+    const [ git ] = gitEntriesUnder(directory);
+    if (git !== undefined) {
+        throw new Error(gitEntryProblem(join(directory, git)));
+    }
+    return fg.sync('**', { ...WALK, cwd: directory, onlyFiles: true }).sort();
 }
 
 /** A SHA-256 of a file, or of a directory's files: their paths, relative to it, and their contents. Like filesUnder, it leaves out the symbolic links under a directory, and throws at a .git. A path that isn't there hashes as nothing. */

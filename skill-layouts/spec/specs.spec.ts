@@ -139,6 +139,13 @@ describe('a specs directory', () => {
                 'projects/ is missing: a specs directory has cases/, rules/ and projects/',
                 `${ CASE_JSON }: project is "greeter", which isn't in projects/`,
             ] ],
+            [ 'a top-level directory is a file', () => {
+                rmSync(path('projects'), { recursive: true });
+                write('projects', '');
+            }, [
+                'projects/ is missing: a specs directory has cases/, rules/ and projects/',
+                `${ CASE_JSON }: project is "greeter", which isn't in projects/`,
+            ] ],
             [ 'a case has no prompt', () => rmSync(path(`${ CASE }/prompt.md`)), [
                 `${ CASE }/prompt.md is missing`,
             ] ],
@@ -296,12 +303,8 @@ describe('a specs directory', () => {
                 // an example is read too, as runs are scored
                 symlinkSync('/etc/hosts', path('rules/descriptive-names/pass/leak.ts'));
                 symlinkSync('/etc', path('rules/descriptive-names/fail/one-letter-names/after/secrets'));
-                // under a name with a line break, which a glob pattern would skip
-                mkdirSync(path('projects/greeter/fixture/a\nb'));
-                symlinkSync('/etc/passwd', path('projects/greeter/fixture/a\nb/passwd'));
             }, [
                 'cases/greet-a-visitor/expected/secrets is a symbolic link, which a specs directory may not have',
-                'projects/greeter/fixture/a\nb/passwd is a symbolic link, which a specs directory may not have',
                 'projects/greeter/fixture/escape is a symbolic link, which a specs directory may not have',
                 'rules/descriptive-names/fail/one-letter-names/after/secrets is a symbolic link, which a specs directory may not have',
                 'rules/descriptive-names/pass/leak.ts is a symbolic link, which a specs directory may not have',

@@ -5,17 +5,19 @@
 // it, each problem with its file, without a template, a checkout or the network.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 
+import fg from 'fast-glob';
 import { z } from 'zod';
 
 import { type ApiServerUrls, fillInUrls } from './api-server.ts';
-import { gitEntryProblem, isGitEntry } from './git.ts';
+import { gitEntryProblem } from './git.ts';
 import { type Api, APIS } from './outcome.ts';
 import { madeWrong, markersIn, referenceFilesOf } from './references.ts';
 import { type DirectoryDiff, type Entries, entryProblems, isDirectory, isFile, Rule, SKILL_FILE } from './rules.ts';
 import { isReservedVariable } from './runs.ts';
 import { parseJson, problemsIn, recordOf } from './schemas/problems.ts';
+import { gitEntriesUnder, WALK } from './tree.ts';
 import { isVariableName, projectPathProblem } from './working-copy-paths.ts';
 
 /** cases/<case>/case.json. The prompt is cases/<case>/prompt.md, and the reference solution is cases/<case>/expected/ */
@@ -245,26 +247,13 @@ const TOP_LEVEL = [ 'cases', 'rules', 'projects' ] as const;
  * or is called.
  */
 function linkProblems(directory: string): string[] {
-    const links: string[] = [];
-    const walk = (location: string): void => {
-        for (const entry of readdirSync(location, { withFileTypes: true })) {
-            // a hidden entry is checked like any other: the copies the harness makes keep a link whatever it's called.
-            // There's no .git to skip: Specs.read refuses one before it gets here
-            const path = join(location, entry.name);
-            if (entry.isSymbolicLink()) {
-                links.push(`${ relative(directory, path).split(sep).join('/') } is a symbolic link, which a specs directory may not have`);
-            }
-            else if (entry.isDirectory()) {
-                walk(path);
-            }
-        }
-    };
-    for (const top of [ 'cases', 'projects', 'rules' ] as const) {
-        if (isDirectory(join(directory, top))) {
-            walk(join(directory, top));
-        }
-    }
-    return links.sort();
+    // a hidden entry is checked like any other: the copies the harness makes keep a link whatever it's called.
+    // There's no .git to skip: Specs.read refuses one before it gets here
+    const tops = TOP_LEVEL.filter(top => isDirectory(join(directory, top)));
+    return fg.sync(tops.map(top => `${ top }/**`), { ...WALK, cwd: directory, onlyFiles: false, objectMode: true })
+        .filter(entry => entry.dirent.isSymbolicLink())
+        .map(entry => `${ entry.path } is a symbolic link, which a specs directory may not have`)
+        .sort();
 }
 
 /**
@@ -274,25 +263,8 @@ function linkProblems(directory: string): string[] {
  * specs directory's own clone, which the harness doesn't run git in.
  */
 function gitEntryProblems(directory: string): string[] {
-    const problems: string[] = [];
-    const walk = (location: string): void => {
-        for (const entry of readdirSync(location, { withFileTypes: true })) {
-            const path = join(location, entry.name);
-            if (isGitEntry(entry.name)) {
-                problems.push(gitEntryProblem(relative(directory, path).split(sep).join('/')));
-            }
-            // a link isn't followed, which linkProblems refuses where it matters
-            else if (entry.isDirectory()) {
-                walk(path);
-            }
-        }
-    };
-    for (const top of TOP_LEVEL) {
-        if (isDirectory(join(directory, top))) {
-            walk(join(directory, top));
-        }
-    }
-    return problems.sort();
+    // a link isn't followed, which linkProblems refuses where it matters
+    return TOP_LEVEL.flatMap(top => isDirectory(join(directory, top)) ? gitEntriesUnder(join(directory, top)).map(path => gitEntryProblem(`${ top }/${ path }`)) : []).sort();
 }
 
 /** A specs directory, with everything wrong with it. */

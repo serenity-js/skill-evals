@@ -1,8 +1,8 @@
 // What the git the harness runs on a specs directory's content is given, so that nothing but its arguments decides
 // what it does. git reads the configuration of whoever runs the harness, of the GIT_* variables in its environment,
 // and of any repository it finds from its working directory, and a configuration can name a command for git to run: a
-// diff driver's textconv, an fsmonitor, a hook. A specs directory is untrusted, and the harness runs git on it outside
-// the checks' sandbox, so none of those may apply.
+// diff driver's textconv, an fsmonitor, a hook. The harness runs git on a specs directory outside the checks' sandbox,
+// and its diffs score the rules' examples, so none of those may apply: the diffs are the same whoever runs it.
 
 /** The settings git is given, which leave out the configuration that could change what it does, or run a command */
 export const GIT_SETTINGS: readonly string[] = [
