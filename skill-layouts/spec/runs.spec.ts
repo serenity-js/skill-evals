@@ -181,7 +181,7 @@ describe('agentEnvironment', () => {
         expect(testEnvironment(env, directory, directories)).toEqual({ ...basics, ...local, ...results });
     });
 
-    it("gives the agent the directories its project's project.json names, and none it doesn't", () => {
+    it("gives the agent the directories the fixture project's project.json names, and none it doesn't", () => {
         const greeter = Specs.read(FIXTURE_SPECS, () => '').projects.get('greeter')!;
         const run = agentEnvironment('kiro', homes, env, directory, greeter.definition.directories ?? {});
 
@@ -190,9 +190,9 @@ describe('agentEnvironment', () => {
         expect(Object.keys(run)).not.toContain('RESULTS_DIR');
     });
 
-    it('gives the agent and the checks the same directories, so the code the agent tried is the code that is scored', () => {
+    it('gives the agent and the checks the same project directories, so the code the agent tried is the code that is scored', () => {
         const visitors = { VISITORS_DIR: 'visitors', GUESTS_DIR: 'data/guests' };
-        const entriesOf = (environment: Record<string, string>) => Object.entries(environment).filter(([ name ]) => name.endsWith('_DIR')).sort();
+        const entriesOf = (environment: Record<string, string>) => Object.entries(environment).filter(([ name ]) => name in visitors).sort();
 
         expect(entriesOf(agentEnvironment('copilot', homes, env, directory, visitors)))
             .toEqual(entriesOf(testEnvironment(env, directory, visitors)));
@@ -206,8 +206,9 @@ describe('agentEnvironment', () => {
         }
     });
 
-    it("gives them the directories a specs directory's project names instead, each in the run's directory", () => {
+    it("gives them the directories a specs directory's project names, each in the run's directory, and none to a project that names none", () => {
         expect(testEnvironment(env, directory, { VISITORS_DIR: 'visitors' })).toEqual({ ...basics, ...local, VISITORS_DIR: join(directory, 'visitors') });
+        expect(testEnvironment(env, directory, {})).toEqual({ ...basics, ...local });
     });
 
     it('refuses a directory named as a variable the checks or their sandbox rely on, rather than let it replace one', () => {

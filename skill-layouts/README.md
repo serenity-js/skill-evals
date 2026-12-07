@@ -64,8 +64,8 @@ when there's any. A specs directory holds:
 - `projects/<project>/`: `project.json`, with the `template`'s repository and commit, and optionally the
   `replacements`, `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template.
   The harness writes the replacements' files and empties the directories itself, outside the checks' sandbox, so each
-  must be a relative path inside the project, and not the project itself. The agent and the checks both get each
-  directory, by its environment variable, in the run's working copy, and no others. A directory's environment variable
+  must be a relative path inside the project, and not the project itself. The checks get each directory, by its
+  environment variable, in the working copy, and no others; the command that runs the agents is to give them the same. A directory's environment variable
   can't be one the checks, their sandbox or the agents rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`,
   `SHELL`, `LC_*`, `NO_PROXY`, `no_proxy`, `npm_config_*` in any case, the agents' homes and settings,
   such as `KIRO_HOME` and `COPILOT_AUTO_UPDATE`, or their credentials, such as `KIRO_API_KEY`
