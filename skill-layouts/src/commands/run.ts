@@ -1,0 +1,185 @@
+// run <specs>: runs the agents on the cases of a specs directory, each case by each agent, as many times as it's
+// repeated, in a random order, each in a working copy of its own, and saves what each run left: the agent's stream and
+// log, and the diff of what it changed. The project the runs start from has the skills the packages ship.
+import { cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+
+import type { CommandModule } from 'yargs';
+
+import { AgentRuns, type StartAgent } from '../agent-runs.ts';
+import { type Agent, AGENTS, prepareAgentHomes } from '../agents/index.ts';
+import type { ApiServerUrls } from '../api-server.ts';
+import { CaseProjects } from '../case-references.ts';
+import { run } from '../child-processes.ts';
+import { type Config, evalRoot } from '../config.ts';
+import type { Filesystem } from '../filesystem.ts';
+import { Planner, type Randomness } from '../plan.ts';
+import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirectories } from '../project.ts';
+import { ResultsDirectory } from '../results/results-directory.ts';
+import { RunRepository } from '../run-repository.ts';
+import { preflightProblems } from '../runs.ts';
+import { Work } from '../work.ts';
+import { WorkingCopyPaths } from '../working-copy-paths.ts';
+import { counted, templateOf, validSpecs } from './specs-directory.ts';
+import { notEmpty } from './usage.ts';
+
+export interface RunArguments {
+    /** The specs directory whose cases the agents run */
+    specs: string;
+    /** A compiled clone of serenity-js/serenity-js, whose packages the runs install */
+    serenityJs: string;
+    /** Where the results go */
+    out: string;
+    /** A clone of the template the specs' projects start from */
+    template: string;
+    /** Where the project and the runs' working copies and homes go, outside any repository */
+    work: string;
+    agents: Agent[];
+    /** How many times each agent runs each case */
+    repeats: number;
+    /** The cases to run, by name; every case of the specs directory when undefined */
+    cases: string[] | undefined;
+}
+
+/** What runCases is given: the configuration, the host it runs on, and what it runs and writes with */
+export interface RunCasesDependencies {
+    config: Config;
+    host: NodeJS.ProcessEnv;
+    /** The user's home directory, whose personal skills would reach Copilot's runs */
+    userHome: string;
+    /** The project the runs start from: the template at `template.commit`, with the packages and their skills installed */
+    prepare: (template: { directory: string, commit: string }, savedLockfile: string) => string;
+    /** Starts the local API server, logging to `log`, for as long as `use` takes */
+    withServer: <T>(log: string, use: (server: { urls: ApiServerUrls }) => Promise<T>) => Promise<T>;
+    startAgent: StartAgent;
+    randomness: Randomness;
+    filesystem: Filesystem;
+    log: (message: string) => void;
+}
+
+/** The name the template's repository has, such as serenity-js-mocha-template, which its saved lockfile is kept under */
+const templateNameOf = (repository: string) => basename(repository.replace(/\/+$/, '')).replace(/\.git$/, '');
+
+/**
+ * Runs the agents on the cases of the specs directory, and saves each run's stream, log and diff in `args.out`. Before
+ * it prepares anything, it refuses specs that aren't valid, a case they don't have, an agent that can't start, and
+ * results that already have runs.
+ */
+export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
+    const { config, host, userHome, prepare, withServer, startAgent, randomness, filesystem, log } = dependencies;
+
+    const specs = validSpecs(args.specs);
+    const names = [ ...specs.cases.keys() ];
+    const unknown = (args.cases ?? []).filter(name => ! specs.cases.has(name));
+    if (unknown.length > 0) {
+        throw new Error(`the specs directory has no case ${ unknown.join(', ') }: it has ${ names.join(', ') }`);
+    }
+    const problems = preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: () => [] });
+    if (problems.length > 0) {
+        throw new Error(`nothing run: ${ problems.join('; ') }`);
+    }
+    const results = new ResultsDirectory(args.out, filesystem);
+    if (filesystem.exists(join(args.out, ResultsDirectory.planFile))) {
+        throw new Error(`${ args.out } has runs already: give another --out, or none, for a new one in target/`);
+    }
+
+    const { repository, commit } = templateOf(specs, 'run runs the cases in one');
+    const project = prepare({ directory: args.template, commit }, results.lockfile(templateNameOf(repository)));
+    const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
+    results.savePlan(plan);
+    log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
+
+    const runs = new AgentRuns({
+        projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
+        filesystem,
+        copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
+        repository: new RunRepository({ run, filesystem, host }),
+        prepareHomes: prepareAgentHomes,
+        startAgent,
+        work: new Work(args.work),
+        results,
+        models: config.models,
+        runTimeoutMinutes: config.runTimeoutMinutes,
+        host,
+    });
+    await withServer(results.serverLog, async server => {
+        for (const planned of plan) {
+            const found = specs.cases.get(planned.case)!;
+            const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
+            log(`${ planned.order }/${ plan.length } ${ planned.id }: ${ planned.agent } on ${ planned.case }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s`);
+        }
+    });
+}
+
+/** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */
+export function preparedWithSkills(args: Pick<RunArguments, 'serenityJs' | 'work'>, log: (message: string) => void) {
+    return (template: { directory: string, commit: string }, savedLockfile: string): string => {
+        checkTemplateCommit(template.directory, template.commit);
+        log(`packing the packages in ${ args.serenityJs }`);
+        const packed = packPackages(args.serenityJs, args.work);
+        log(`installing the packages, with their skills, into a copy of ${ template.directory }, at ${ template.commit }`);
+        return prepareProject(template, packed.tarballs, args.work, savedLockfile, { name: 'with-skills', skillDirectories: shippedSkillDirectories(args.serenityJs) });
+    };
+}
+
+interface Options {
+    'specs': string;
+    'serenity-js': string;
+    'out'?: string;
+    'template'?: string;
+    'work'?: string;
+    'agents': string;
+    'repeats': number;
+    'cases'?: string;
+}
+
+/** A list of names, given as a,b,c */
+const listOf = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
+
+/**
+ * The run command, which resolves the directories it's given against `cwd`, and gives them to `handler`. Without
+ * --out, the results go in skill-layouts/target/<when>/, named by `now`.
+ */
+export function runCommand(cwd: string, now: () => Date, handler: (args: RunArguments) => Promise<void>): CommandModule<object, Options> {
+    return {
+        command: 'run <specs>',
+        describe: "Runs the agents on the specs directory's cases, and saves each run's stream, log and diff",
+        builder: yargs => yargs
+            .positional('specs', { type: 'string', demandOption: true, describe: 'The specs directory' })
+            .option('serenity-js', { type: 'string', demandOption: true, requiresArg: true, describe: 'A compiled clone of serenity-js/serenity-js, whose packages the runs install' })
+            .option('agents', { type: 'string', default: AGENTS.join(','), requiresArg: true, describe: `The agents to run, of ${ AGENTS.join(', ') }` })
+            .option('repeats', { type: 'number', default: 1, requiresArg: true, describe: 'How many times each agent runs each case' })
+            .option('cases', { type: 'string', requiresArg: true, describe: 'The cases to run, by name, as a,b; by default, every case' })
+            .option('out', { type: 'string', requiresArg: true, describe: 'Where the results go; by default, skill-layouts/target/<date and time>' })
+            .option('template', { type: 'string', requiresArg: true, describe: 'A clone of the template the projects start from; by default, serenity-js-mocha-template next to the serenity-js clone' })
+            .option('work', { type: 'string', requiresArg: true, describe: "Where the project and the runs' working copies and homes go; by default, in the system's temporary directory" })
+            .check(notEmpty('specs', 'serenity-js', 'out', 'template', 'work'))
+            .check(argv => {
+                const unknown = listOf(argv.agents).filter(agent => ! (AGENTS as readonly string[]).includes(agent));
+                if (unknown.length > 0 || listOf(argv.agents).length === 0) {
+                    throw new Error(`--agents names ${ unknown.join(', ') || 'none' }, not of ${ AGENTS.join(', ') }`);
+                }
+                if (argv.cases !== undefined && listOf(argv.cases).length === 0) {
+                    throw new Error('--cases names none: give it the cases to run, as a,b');
+                }
+                if (! Number.isInteger(argv.repeats) || argv.repeats < 1) {
+                    throw new Error(`--repeats is ${ argv.repeats }, not a whole number, 1 or more`);
+                }
+                return true;
+            }),
+        handler: argv => {
+            const serenityJs = resolve(cwd, argv['serenity-js']);
+            return handler({
+                specs: resolve(cwd, argv.specs),
+                serenityJs,
+                out: resolve(cwd, argv.out ?? join(evalRoot, 'target', now().toISOString().replace(/[:.]/g, '-'))),
+                template: resolve(cwd, argv.template ?? join(dirname(serenityJs), 'serenity-js-mocha-template')),
+                work: resolve(cwd, argv.work ?? join(tmpdir(), 'skill-layouts')),
+                agents: [ ...new Set(listOf(argv.agents)) ] as Agent[],
+                repeats: argv.repeats,
+                cases: argv.cases === undefined ? undefined : [ ...new Set(listOf(argv.cases)) ],
+            });
+        },
+    };
+}

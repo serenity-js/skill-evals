@@ -4,10 +4,10 @@ What do coding agents do with the skills Serenity/JS packages ship? This harness
 cases, each a request an agent gets in a project, and rules, each a convention the skills teach, with pattern rules
 that check it in an agent's code.
 
-Today it checks a specs directory, and the reference solutions of its cases. The command that runs Kiro CLI and GitHub
-Copilot CLI on the cases, with and without the skills, and scores what they did, is to come next. Its parts are here
-already: the agents' adapters and their streams' parsers, the checks' sandbox, the local API server, the scoring of
-correctness, of the skill files an agent read and of the pattern rules, and the results format.
+Today it checks a specs directory and the reference solutions of its cases, and runs Kiro CLI and GitHub Copilot CLI
+on the cases, with the skills the packages ship, saving what each run left. Scoring the runs, and running them without
+the skills too, is to come next. The scoring's parts are here already: the checks' sandbox, the streams' parsers, the
+scoring of correctness, of the skill files an agent read and of the pattern rules, and the results format.
 
 The harness started as an evaluation of how a package should split its skills, which chose one skill per package for
 `@serenity-js/core`, in [serenity-js/serenity-js#3628](https://github.com/serenity-js/serenity-js/pull/3628).
@@ -20,11 +20,15 @@ The harness started as an evaluation of how a package should split its skills, w
   it from your own terminal: `sandbox-exec` can't start inside another sandbox, such as the one a coding agent runs its
   shell commands in, so it refuses to run the checks there. Elsewhere, and inside another sandbox, it only runs them
   given `--unsandboxed`
-- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, for `check-references`, whose
-  packages it packs
+- **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, for `check-references` and
+  `run`, whose packages they pack
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)**, for
-  `check-references`, with the commit the specs' projects pin. By default, the harness looks for it next to the
-  serenity-js clone
+  `check-references` and `run`, with the commit the specs' projects pin. By default, the harness looks for it next to
+  the serenity-js clone
+- **For `run`, the agents' CLIs, `kiro-cli` and `copilot`, on `PATH`, and their credentials:** `KIRO_API_KEY` for
+  Kiro, and `COPILOT_GITHUB_TOKEN`, a token that can use Copilot, for Copilot. Each run has homes of its own, without
+  your login, and gets only its own agent's credential. `run` refuses to start without them, and while Copilot would
+  read personal skills of yours, in `~/.agents/skills`
 
 ## Running it
 
@@ -33,6 +37,7 @@ From the repository's root:
 ```bash
 pnpm run eval:skill-layouts validate ~/Projects/my-specs
 pnpm run eval:skill-layouts check-references ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --out ~/skill-layouts
+pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/serenity-js
 ```
 
 - `validate <specs>` checks a specs directory, and takes nothing else: see
@@ -40,11 +45,13 @@ pnpm run eval:skill-layouts check-references ~/Projects/my-specs --serenity-js ~
 - `check-references <specs>` checks its cases' reference solutions: see
   [Checking the references](#checking-the-references). It needs `--serenity-js` and `--out`, where its logs go, and
   takes `--template`, `--work` and `--unsandboxed`
+- `run <specs>` runs the agents on its cases: see [Running the agents](#running-the-agents). It needs
+  `--serenity-js`, and takes `--agents`, `--repeats`, `--cases`, `--out`, `--template` and `--work`
 - `--unsandboxed` runs `tsc` and `npm test` without a sandbox where `sandbox-exec` isn't available: on another
   system than macOS, or inside another sandbox. They then run with your user's access to your files and the network.
   Where `sandbox-exec` can start, the checks run under it, with or without `--unsandboxed`
-- `--work` is where the tarballs, the project and the working copies go. By default, a directory in the system's
-  temporary directory, outside any repository
+- `--work` is where the tarballs, the projects, and the working copies and homes of the checks and the runs go. By
+  default, a directory in the system's temporary directory, outside any repository
 
 `config.json` pins each agent's model, sets the port of the local API server, `apiServer.port`, and the runs' and the
 checks' timeouts.
@@ -61,14 +68,14 @@ when there's any. A specs directory holds:
 - `cases/<case>/`: `prompt.md`, the request; `case.json`, with its `kind`, its `project`, the `rules` it exercises, the
   `skills` files an agent has to read, as `<package>/<skill>/<path>`, and the `apis` its scenarios call; and
   `expected/`, its reference solution, with at most one `// wrong:` marker
-- `projects/<project>/`: `project.json`, with the `template`'s repository and commit, and optionally the
-  `replacements`, `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template.
-  The harness writes the replacements' files and empties the directories itself, outside the checks' sandbox, so each
-  must be a relative path inside the project, and not the project itself. The checks get each directory, by its
-  environment variable, in the working copy, and no others; the command that runs the agents is to give them the same. A directory's environment variable
-  can't be one the checks, their sandbox or the agents rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`,
-  `SHELL`, `LC_*`, `NO_PROXY`, `no_proxy`, `npm_config_*` in any case, the agents' homes and settings,
-  such as `KIRO_HOME` and `COPILOT_AUTO_UPDATE`, or their credentials, such as `KIRO_API_KEY`
+- `projects/<project>/`: `project.json`, with the `template`'s repository and commit, and optionally the `replacements`,
+  `directories` and `ignored` paths; and optionally `fixture/`, which is copied over the template. The harness writes
+  the replacements' files and empties the directories itself, outside the checks' sandbox, so each must be a relative
+  path inside the project, and not the project itself. The checks and the agents get each directory, by its environment
+  variable, in the working copy, and no others. A directory's environment variable can't be one the checks, their
+  sandbox or the agents rely on: `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`, `SHELL`, `LC_*`, `NO_PROXY`,
+  `no_proxy`, `npm_config_*` in any case, the agents' homes and settings, such as `KIRO_HOME` and `COPILOT_AUTO_UPDATE`,
+  or their credentials, such as `KIRO_API_KEY`
 - `rules/<rule>/`: `README.md`, whose frontmatter has the rule's `title`, its `source`, as
   `<package>/<skill>/<path>#<section>`, and optionally `followsTheProject`; and its examples. A pattern rule also has
   `rule.yml`, an ast-grep rule that finds violations, and `applies.yml`, one that finds the code the rule applies to.
@@ -76,14 +83,14 @@ when there's any. A specs directory holds:
   `rule.yml` and `applies.yml` but not the other
 
 A specs directory may not contain a symbolic link under `cases/`, `projects/` or `rules/`, hidden ones included: the
-harness reads and copies those trees, and writes over them, outside the checks' sandbox, so `validate` refuses any
-link in one, naming its path. Nor may it contain a `.git`, a directory or a file, in any case, anywhere under
-`cases/`, `projects/` or `rules/`: git would take it for a repository's, and run the commands its configuration names,
-such as a diff driver's. `validate` and `check-references` refuse one, naming its path, before they read anything
-else, and the harness's walks over those trees refuse one rather than read it as files. A `.git` beside them, where a
-specs directory that's a clone of its own has it, is fine. These checks catch a link or a clone left in a specs directory by mistake:
-the walks don't see a name with a line break in it, nor anything under one. The git that diffs a rule's examples is given no
-repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
+harness reads and copies those trees, and writes over them, outside the checks' sandbox, so `validate` refuses any link
+in one, naming its path. Nor may it contain a `.git`, a directory or a file, in any case, anywhere under `cases/`,
+`projects/` or `rules/`: git would take it for a repository's, and run the commands its configuration names, such as a
+diff driver's. `validate` and `check-references` refuse one, naming its path, before they read anything else, and the
+harness's walks over those trees refuse one rather than read it as files. A `.git` beside them, where a specs directory
+that's a clone of its own has it, is fine. These checks catch a link or a clone left in a specs directory by mistake:
+the walks don't see a name with a line break in it, nor anything under one. The git that diffs a rule's examples is
+given no repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
 
 A pattern rule's verdict depends only on the lines a change added: fail when a violation is on one, pass otherwise
 when code the rule applies to is, and n/a otherwise. Without `applies.yml`, a rule could fail, but never pass, which
@@ -138,6 +145,30 @@ Its logs go in `<out>/check-references/cases/<case>/`, the lockfile npm generate
 project in `<out>/check-references/package-lock.json`, which a check with the same `--out` installs again, and its
 working copies in `<work>/references/<case>/`.
 
+## Running the agents
+
+```bash
+pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --agents kiro --repeats 3
+```
+
+`run` runs each case by each agent, `--repeats` times, once by default, in a random order, so that whatever changes
+over the evaluation, such as the models' load, falls on every agent and case alike. `--agents` takes `kiro`,
+`copilot` or both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't pass
+`validate`, a case they don't have, an agent that can't start, and an `--out` that has runs already, before it
+prepares anything.
+
+It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
+`npx skills`, as a user would. Each run then gets a copy of that project, with its case's project laid over it, as
+`check-references` lays it, committed, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The agent
+starts there with the case's prompt, the model `config.json` pins, and the environment the checks get too: the
+project's `directories`, each in the working copy. When it's done, or its time is up, the run saves the agent's
+stream and log, and `diff.patch`, what changed since the run's commit, what the agent committed itself included, and
+none of what the harness installed or the project's tests write.
+
+The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
+[results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
+log and each run's `stream.jsonl`, `agent.log` and `diff.patch`; scoring them comes next.
+
 ## The local API server
 
 The template's scenarios call the math.js API, and cases may call the Frankfurter API. A public API can be slow
@@ -173,7 +204,7 @@ It compares the status, content type and body of the requests the template's sce
 
 ## The results format
 
-The command that runs the agents is to write its results in this format. A results directory holds the runs of one
+`run` writes its results in this format. A results directory holds the runs of one
 condition: one build of the packages, with or without their skills:
 
 ```
@@ -181,10 +212,11 @@ condition: one build of the packages, with or without their skills:
 ├── plan.json            the runs: [{ id, agent, case, repeat, order }], order being each run's place in the plan
 ├── conditions.json      what the runs evaluated
 ├── lockfiles/<template>/package-lock.json
+├── server.jsonl         the local API server's log, of every run
 ├── summary.json  summary.md
 └── runs/<id>/
     ├── result.json      the run
-    └── stream.jsonl  agent.log  diff.patch  reply.md  server.jsonl  tsc.log  test.log  test.<n>.log
+    └── stream.jsonl  agent.log  diff.patch  reply.md  tsc.log  test.log  test.<n>.log
 ```
 
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
@@ -214,9 +246,6 @@ them, as a shell would.
 
 These are to be fixed before the harness moves to serenity-js/serenity-js, each with a failing spec first:
 
-- **Diffing a run against `HEAD` would miss an agent's commits.** The command that runs the
-  cases has to diff each working copy against the commit its run started from, or a run whose agent ran `git commit`
-  is scored on nothing
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open. The harness should kill the group,
   and keep the timer running until the output closes

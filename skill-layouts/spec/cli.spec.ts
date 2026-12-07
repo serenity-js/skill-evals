@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 
 import { commandLine } from '../src/cli.ts';
 import type { CheckReferencesArguments } from '../src/commands/check-references.ts';
+import type { RunArguments } from '../src/commands/run.ts';
 import { UsageError } from '../src/commands/usage.ts';
 import type { ValidateArguments } from '../src/commands/validate.ts';
+import { evalRoot } from '../src/config.ts';
 
 /** What the command line calls, with what, instead of running it */
-async function parsed(argv: string[], cwd = '/cwd'): Promise<{ validate?: ValidateArguments, checkReferences?: CheckReferencesArguments }> {
-    const called: { validate?: ValidateArguments, checkReferences?: CheckReferencesArguments } = {};
+async function parsed(argv: string[], cwd = '/cwd'): Promise<{ validate?: ValidateArguments, checkReferences?: CheckReferencesArguments, run?: RunArguments }> {
+    const called: { validate?: ValidateArguments, checkReferences?: CheckReferencesArguments, run?: RunArguments } = {};
     // yargs throws a mistake in the command line before parseAsync returns its promise
     await commandLine(argv, cwd, {
         validate: async args => {
@@ -19,7 +21,10 @@ async function parsed(argv: string[], cwd = '/cwd'): Promise<{ validate?: Valida
         checkReferences: async args => {
             called.checkReferences = args;
         },
-    }).parseAsync();
+        run: async args => {
+            called.run = args;
+        },
+    }, () => new Date('2026-12-07T09:30:15.123Z')).parseAsync();
     return called;
 }
 
@@ -87,6 +92,44 @@ describe('the command line', () => {
         });
     });
 
+    describe('run', () => {
+
+        it('runs every case by every agent once, with the results in target/, named by when it started, and the template next to the clone', async () => {
+            expect(await parsed([ 'run', 'specs', '--serenity-js', '/work/serenity-js' ], '/cwd')).toEqual({ run: {
+                specs: '/cwd/specs',
+                serenityJs: '/work/serenity-js',
+                out: join(evalRoot, 'target', '2026-12-07T09-30-15-123Z'),
+                template: '/work/serenity-js-mocha-template',
+                work: join(tmpdir(), 'skill-layouts'),
+                agents: [ 'kiro', 'copilot' ],
+                repeats: 1,
+                cases: undefined,
+            } });
+        });
+
+        it('takes the agents, the repeats, the cases and where the results go', async () => {
+            expect((await parsed([ 'run', 'specs', '--serenity-js', '/s', '--agents', 'copilot', '--repeats', '3', '--cases', 'greet-a-visitor,greet-a-guest', '--out', 'results' ])).run)
+                .toMatchObject({ agents: [ 'copilot' ], repeats: 3, cases: [ 'greet-a-visitor', 'greet-a-guest' ], out: '/cwd/results' });
+        });
+
+        it('needs the specs directory and the serenity-js clone', async () => {
+            await refused([ 'run', '--serenity-js', '/s' ], 'Not enough non-option arguments: got 0, need at least 1');
+            await refused([ 'run', 'specs' ], 'Missing required argument: serenity-js');
+        });
+
+        it('refuses an agent it does not know, and a number of repeats that is not one', async () => {
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--agents', 'kiro,claude' ], '--agents names claude, not of kiro, copilot');
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--agents', ',' ], '--agents names none, not of kiro, copilot');
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--repeats', '0' ], '--repeats is 0, not a whole number, 1 or more');
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--repeats', '1.5' ], '--repeats is 1.5, not a whole number, 1 or more');
+        });
+
+        it('refuses an empty --out or --cases', async () => {
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--out=' ], 'out is empty: give it a directory');
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--cases=' ], '--cases names none: give it the cases to run, as a,b');
+        });
+    });
+
     it.each([
         [ 'an empty specs directory', [ 'validate', '' ], 'specs' ],
         [ 'an empty specs directory to check the references of', [ 'check-references', '', '--serenity-js', '/s', '--out', '/o' ], 'specs' ],
@@ -120,7 +163,7 @@ describe('the command line', () => {
     });
 
     it('needs one command, and refuses one it does not know', async () => {
-        await refused([], 'Name a command: validate or check-references');
+        await refused([], 'Name a command: validate, check-references or run');
         await refused([ 'calibrate' ], 'Unknown argument: calibrate');
     });
 
@@ -134,11 +177,12 @@ describe('the command line', () => {
                 throw new Error('specs has 1 problem');
             },
             checkReferences: async () => undefined,
+            run: async () => undefined,
         });
 
         await expect(failing.parseAsync()).rejects.toThrow(new Error('specs has 1 problem'));
         await expect(commandLine([ 'validate', 'specs' ], '/cwd', { validate: async () => {
             throw new Error('x');
-        }, checkReferences: async () => undefined }).parseAsync()).rejects.not.toBeInstanceOf(UsageError);
+        }, checkReferences: async () => undefined, run: async () => undefined }).parseAsync()).rejects.not.toBeInstanceOf(UsageError);
     });
 });

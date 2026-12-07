@@ -1,18 +1,29 @@
 // pnpm run eval:skill-layouts validate <specs>
 // pnpm run eval:skill-layouts check-references <specs> --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
+// pnpm run eval:skill-layouts run <specs> --serenity-js <clone> [--agents kiro,copilot] [--repeats <n>] [--cases <case>,…] [--out <dir>] [--template <dir>] [--work <dir>]
 //
-// Checks a specs directory, and the reference solutions of its cases. Each command is a module of its own, in
-// commands/, as yargs composes them.
+// Checks a specs directory and the reference solutions of its cases, and runs the agents on them. Each command is a
+// module of its own, in commands/, as yargs composes them.
+import { homedir } from 'node:os';
+
 import yargs, { type Argv } from 'yargs';
 
+import { ensurePortFree, withApiServer } from './api-server.ts';
+import { spawnWithTimeout } from './child-processes.ts';
 import { checkReferences, type CheckReferencesArguments, checkReferencesCommand } from './commands/check-references.ts';
+import { preparedWithSkills, type RunArguments, runCases, runCommand } from './commands/run.ts';
+import { log } from './commands/specs-directory.ts';
 import { UsageError } from './commands/usage.ts';
 import { type ValidateArguments, validateCommand, validateSpecs } from './commands/validate.ts';
+import { loadConfig } from './config.ts';
+import { nodeFilesystem } from './filesystem.ts';
+import { cryptoRandomness } from './plan.ts';
 
 /** What each command does, given its arguments */
 export interface Commands {
     validate: (args: ValidateArguments) => Promise<void>;
     checkReferences: (args: CheckReferencesArguments) => Promise<void>;
+    run: (args: RunArguments) => Promise<void>;
 }
 
 // the flags the commands were, and the option the specs directory was, before they were yargs commands
@@ -23,7 +34,7 @@ const RENAMED: ReadonlyArray<[ RegExp, string ]> = [
 ];
 
 /** The command line, `argv`, with its directories resolved against `cwd`, which calls the command it names */
-export function commandLine(argv: string[], cwd: string, commands: Commands): Argv {
+export function commandLine(argv: string[], cwd: string, commands: Commands, now: () => Date = () => new Date()): Argv {
     // pnpm run passes a -- on, which would make yargs take the command for an argument
     const args = argv[0] === '--' ? argv.slice(1) : argv;
     // yargs would say only that there's no command, or check another directory than the one given
@@ -38,7 +49,8 @@ export function commandLine(argv: string[], cwd: string, commands: Commands): Ar
         .parserConfiguration({ 'duplicate-arguments-array': false, 'boolean-negation': false, 'camel-case-expansion': false, 'populate--': true })
         .command(validateCommand(cwd, commands.validate))
         .command(checkReferencesCommand(cwd, commands.checkReferences))
-        .demandCommand(1, 1, 'Name a command: validate or check-references')
+        .command(runCommand(cwd, now, commands.run))
+        .demandCommand(1, 1, 'Name a command: validate, check-references or run')
         .check(parsed => {
             const rest = (parsed['--'] as unknown[] | undefined) ?? [];
             if (rest.length > 0) {
@@ -63,6 +75,23 @@ if (import.meta.main) {
         cli = commandLine(process.argv.slice(2), process.cwd(), {
             validate: async ({ specs }) => validateSpecs(specs),
             checkReferences: args => checkReferences(args),
+            run: args => {
+                const config = loadConfig();
+                return runCases(args, {
+                    config,
+                    host: process.env,
+                    userHome: homedir(),
+                    prepare: preparedWithSkills(args, log),
+                    withServer: async (serverLog, use) => {
+                        await ensurePortFree(config.apiServer.port);
+                        return withApiServer(serverLog, config.apiServer.port, use);
+                    },
+                    startAgent: spawnWithTimeout,
+                    randomness: cryptoRandomness,
+                    filesystem: nodeFilesystem(),
+                    log,
+                });
+            },
         });
         await cli.parseAsync();
     }

@@ -16,7 +16,7 @@ import { type CheckOptions, resultOf } from '../runs.ts';
 import { checksSandbox } from '../sandbox.ts';
 import { Work } from '../work.ts';
 import { WorkingCopyPaths } from '../working-copy-paths.ts';
-import { counted, log, validSpecs } from './specs-directory.ts';
+import { counted, log, templateOf, validSpecs } from './specs-directory.ts';
 import { notEmpty } from './usage.ts';
 
 export interface CheckReferencesArguments {
@@ -95,15 +95,7 @@ export async function checkReferences(
  */
 async function checkCaseReferences(args: CheckReferencesArguments, directory: string, { checks: options, config }: { checks: CheckOptions, config: Config }): Promise<void> {
     const specs = validSpecs(directory);
-    const templates = new Map<string, string[]>();
-    for (const project of specs.projects.values()) {
-        const { repository, commit } = project.definition.template;
-        templates.set(`${ repository } at ${ commit }`, [ ...templates.get(`${ repository } at ${ commit }`) ?? [], project.name ]);
-    }
-    if (templates.size !== 1) {
-        throw new Error(`the projects start from ${ templates.size } templates, and check-references checks the references in one: ${ [ ...templates ].map(([ template, projects ]) => `${ template } (${ projects.join(', ') })`).join(', ') }`);
-    }
-    const { commit } = [ ...specs.projects.values() ][0].definition.template;
+    const { commit } = templateOf(specs, 'check-references checks the references in one');
     await ensurePortFree(config.apiServer.port);
     checkTemplateCommit(args.template, commit);
     const store = ReferenceResults.in(args.out);

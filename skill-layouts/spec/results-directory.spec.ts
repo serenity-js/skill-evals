@@ -61,6 +61,7 @@ describe('ResultsDirectory', () => {
         expect(files.files.get('/out/b/summary.json')).toBe(json(summary));
         expect(files.files.get('/out/b/summary.md')).toBe(summary.toMarkdown());
         expect(results.lockfile('serenity-js-mocha-template')).toBe('/out/b/lockfiles/serenity-js-mocha-template/package-lock.json');
+        expect(results.serverLog).toBe('/out/b/server.jsonl');
         expect(results.run('aaaa0001')).toMatchObject({ directory: '/out/b/runs/aaaa0001', diff: '/out/b/runs/aaaa0001/diff.patch', reply: '/out/b/runs/aaaa0001/reply.md', stream: '/out/b/runs/aaaa0001/stream.jsonl' });
     });
 

@@ -19,7 +19,6 @@ export interface ResultFiles {
     readonly agentLog: string;
     readonly diff: string;
     readonly reply: string;
-    readonly serverLog: string;
     readonly tscLog: string;
     readonly testLog: string;
 }
@@ -66,10 +65,14 @@ export class ResultsDirectory {
             agentLog: join(directory, 'agent.log'),
             diff: join(directory, 'diff.patch'),
             reply: join(directory, 'reply.md'),
-            serverLog: join(directory, 'server.jsonl'),
             tscLog: join(directory, 'tsc.log'),
             testLog: join(directory, 'test.log'),
         };
+    }
+
+    /** The local API server's log, of every run */
+    get serverLog(): string {
+        return join(this.directory, 'server.jsonl');
     }
 
     hasResult(id: string): boolean {
