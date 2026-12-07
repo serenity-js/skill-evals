@@ -4,7 +4,7 @@
 // them), so a link here is skipped, not descended into. Nor may it have a .git, such as a clone left in an example,
 // which git would take for a repository's, so the walk refuses one, rather than read it as files.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import fg from 'fast-glob';
@@ -16,11 +16,12 @@ export const WALK = { dot: true, followSymbolicLinks: false } as const;
 
 /**
  * The .git entries under `directory`, directories or files, in any case, relative to it, with `/` between
- * directories, in order, leaving out any inside another. fast-glob walks into a .git all the same: it can't skip a
- * directory's contents and still list the directory.
+ * directories, in order, leaving out any inside another, and any under `leftOut`, paths relative to `directory`,
+ * which it doesn't walk into. fast-glob walks into a .git all the same: it can't skip a directory's contents and still
+ * list the directory.
  */
-export function gitEntriesUnder(directory: string): string[] {
-    return fg.sync('**/.git', { ...WALK, cwd: directory, onlyFiles: false, caseSensitiveMatch: false })
+export function gitEntriesUnder(directory: string, leftOut: readonly string[] = []): string[] {
+    return fg.sync('**/.git', { ...WALK, cwd: directory, onlyFiles: false, caseSensitiveMatch: false, ignore: leftOut.map(path => `${ fg.escapePath(path) }/**`) })
         .filter(path => path.split('/').slice(0, -1).every(segment => ! isGitEntry(segment)))
         .sort();
 }
@@ -47,6 +48,29 @@ export function hashOf(path: string): string {
     else if (existsSync(path)) {
         for (const file of filesUnder(path)) {
             hash.update(file).update('\0').update(readFileSync(join(path, file))).update('\0');
+        }
+    }
+    return `sha256:${ hash.digest('hex') }`;
+}
+
+/**
+ * A SHA-256 of everything under `directory`, as it is: each entry's path and kind, a file's contents, and where a link
+ * points, without following it. So it changes with any file, link or directory added, removed or changed, hidden ones
+ * too, as the harness's repository of a run would, were the agent to write in it.
+ */
+export function fingerprintOf(directory: string): string {
+    const hash = createHash('sha256');
+    const entries = fg.sync('**', { ...WALK, cwd: directory, onlyFiles: false, objectMode: true }).sort((one, other) => one.path.localeCompare(other.path));
+    for (const { path, dirent } of entries) {
+        const location = join(directory, path);
+        if (dirent.isSymbolicLink()) {
+            hash.update(`link\0${ path }\0${ readlinkSync(location) }\0`);
+        }
+        else if (dirent.isFile()) {
+            hash.update(`file\0${ path }\0`).update(readFileSync(location)).update('\0');
+        }
+        else {
+            hash.update(`${ dirent.isDirectory() ? 'directory' : 'other' }\0${ path }\0`);
         }
     }
     return `sha256:${ hash.digest('hex') }`;

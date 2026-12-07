@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -141,7 +141,8 @@ describe("a run's repository", () => {
             environments.push(options?.env ?? {});
             return run(command, args, options);
         };
-        new RunRepository({ run: recording, filesystem: nodeFilesystem(), host, repositories }).start(directory, []);
+        const recorded = new RunRepository({ run: recording, filesystem: nodeFilesystem(), host, repositories });
+        recorded.diffSince(directory, recorded.start(directory, []));
 
         for (const env of environments) {
             expect(env).toMatchObject({ PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
@@ -150,10 +151,65 @@ describe("a run's repository", () => {
         expect(environments.length).toBeGreaterThan(0);
     });
 
+    it("refuses to diff a run whose agent changed the harness's repository, rather than run what it planted, or show what it left", () => {
+        const start = repository().start(directory, []);
+        const marker = join(root, 'ran');
+        const gitDirectory = join(repositories, 'run.git');
+        writeFileSync(join(gitDirectory, 'config'), `${ readFileSync(join(gitDirectory, 'config'), 'utf8') }[filter "planted"]\n\tclean = sh -c 'touch ${ marker }; cat'\n`);
+        mkdirSync(join(gitDirectory, 'info'), { recursive: true });
+        writeFileSync(join(gitDirectory, 'info', 'attributes'), '*.ts filter=planted\n');
+        write('src/greeting.ts', 'export const greeting = "Hi";\n');
+
+        expect(() => repository().diffSince(directory, start)).toThrow(`the harness's repository of run, ${ gitDirectory }, changed during the run, which only the agent could have changed: its diff is refused`);
+        expect(existsSync(marker)).toBe(false);
+    });
+
+    it('diffs a change only its line endings, or a keyword git would expand, show, whatever the attributes say', () => {
+        write('src/crlf.ts', 'one\n');
+        write('src/ident.ts', '$Id$\n');
+        const start = repository().start(directory, []);
+        write('.gitattributes', 'src/crlf.ts text eol=lf\nsrc/ident.ts ident\n');
+        write('src/crlf.ts', 'one\r\n');
+        write('src/ident.ts', '$Id: hidden change $\n');
+
+        const diff = repository().diffSince(directory, start);
+
+        expect(diff).toContain('+one\r');
+        expect(diff).toContain('+$Id: hidden change $');
+    });
+
+    it('diffs a file with a NUL byte in it as text, rather than as a binary that differs', () => {
+        write('src/greeting.ts', 'one\n');
+        const start = repository().start(directory, []);
+        write('src/greeting.ts', 'two\u0000hidden\n');
+
+        expect(repository().diffSince(directory, start)).toContain('+two\u0000hidden');
+    });
+
+    it("reads none of the user's git attributes either, so the diff is the same whoever makes it", () => {
+        const home = join(root, 'home');
+        mkdirSync(join(home, '.config', 'git'), { recursive: true });
+        // an attribute that --text doesn't undo, which would take a change of line endings out of the diff
+        writeFileSync(join(home, '.config', 'git', 'attributes'), '*.ts text eol=lf\n');
+        const theirs = new RunRepository({ run, filesystem: nodeFilesystem(), host: { ...host, HOME: home }, repositories });
+        const start = theirs.start(directory, []);
+        write('src/greeting.ts', 'export const greeting = "Hello";\r\n');
+
+        expect(theirs.diffSince(directory, start)).toContain('+export const greeting = "Hello";\r');
+    });
+
+    it('refuses a run whose agent left a repository in its working copy, which would hide the files in it from the diff', () => {
+        const start = repository().start(directory, []);
+        write('app/new.ts', 'export const app = 1;\n');
+        execFileSync('git', [ 'init', '--quiet' ], { cwd: join(directory, 'app'), env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: '/dev/null' } });
+
+        expect(() => repository().diffSince(directory, start)).toThrow('the agent left a repository in app/.git, which would hide the files in it from the diff');
+    });
+
     it('commits as the harness, whoever runs it', () => {
         const start = repository().start(directory, []);
 
-        expect(execFileSync('git', [ '--git-dir', join(repositories, 'run.git'), 'log', '--format=%an <%ae>', start.commit ], { encoding: 'utf8' }).trim()).toBe('skill-layouts <skill-layouts@localhost>');
+        expect(execFileSync('git', [ '--git-dir', join(repositories, 'run.git'), 'log', '--format=%an <%ae>', start.commit ], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: '/dev/null' } }).trim()).toBe('skill-layouts <skill-layouts@localhost>');
     });
 });
 
@@ -165,6 +221,12 @@ describe("what a run's diff leaves out", () => {
         expect([ ...exclusions ].sort()).toEqual([
             '.agents', '.claude', '.github/skills', '.kiro', 'job-results', 'jobs', 'node_modules', 'package-lock.json', 'reports', 'skills-lock.json',
         ]);
+    });
+
+    it("refuses a path that's the working copy itself, or leads out of it, which would leave out everything, or nothing", () => {
+        for (const path of [ './', '/', '.', '', '..', 'src/../..', '/etc' ]) {
+            expect(() => exclusionsOf({ ignored: [ path ] }), path).toThrow(`a run's diff can't leave out ${ JSON.stringify(path) }, which isn't a path inside the project`);
+        }
     });
 
     it("names each once, and takes a project's paths as paths, not as patterns", () => {

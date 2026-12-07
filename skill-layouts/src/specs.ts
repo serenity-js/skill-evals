@@ -198,6 +198,8 @@ export class Project {
                 }
                 return pathProblem(`directories.${ variable }`, path, 'directory');
             }),
+            // a run's diff leaves them out, so one that's the project itself, or leads out of it, would leave out everything, or nothing
+            ...(definition.ignored ?? []).flatMap((path, index) => pathProblem(`ignored[${ index }]`, path, 'path')),
         ];
     }
 

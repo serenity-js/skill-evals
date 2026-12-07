@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { CommandModule } from 'yargs';
 
 import { AgentRuns, type StartAgent } from '../agent-runs.ts';
-import { adapterOf, type Agent, AGENTS, prepareAgentHomes } from '../agents/index.ts';
+import { adapterOf, type Agent, AGENTS, NOT_INSTALLED, prepareAgentHomes } from '../agents/index.ts';
 import type { ApiServerUrls } from '../api-server.ts';
 import { CaseProjects } from '../case-references.ts';
 import { run } from '../child-processes.ts';
@@ -62,8 +62,11 @@ export interface RunCasesDependencies {
     log: (message: string) => void;
 }
 
-// what versionOf says of an agent whose CLI can't start
-const NOT_INSTALLED = 'not installed';
+/** Why a run couldn't be run, in a line: what a command it ran said went wrong, such as git's fatal error, or else the error's own first line */
+function whyOf(error: Error & { stderr?: unknown }): string {
+    const said = String(error.stderr ?? '').split('\n').find(line => /^(fatal|error):/.test(line));
+    return said ?? error.message.split('\n')[0];
+}
 
 /** The name the template's repository has, such as serenity-js-mocha-template, which its saved lockfile is kept under */
 const templateNameOf = (repository: string) => basename(repository.replace(/\/+$/, '')).replace(/\.git$/, '');
@@ -126,7 +129,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s`);
             }
             catch (error) {
-                const why = (error as Error).message.split('\n')[0];
+                const why = whyOf(error as Error & { stderr?: unknown });
                 failed.push({ id: planned.id, why });
                 log(`${ ran }, couldn't be run: ${ why }`);
             }

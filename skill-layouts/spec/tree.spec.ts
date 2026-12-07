@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { filesUnder, hashOf } from '../src/tree.ts';
+import { filesUnder, fingerprintOf, hashOf } from '../src/tree.ts';
 
 describe('hashOf', () => {
 
@@ -93,5 +93,44 @@ describe('filesUnder', () => {
         make(join(directory, 'spec', 'screenplay'));
 
         expect(() => filesUnder(directory)).toThrow(/spec[/\\]screenplay[/\\]\.git is a \.git/i);
+    });
+});
+
+describe('fingerprintOf', () => {
+
+    let root: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-fingerprint-'));
+        mkdirSync(join(root, 'info'));
+        writeFileSync(join(root, 'config'), '[core]\n');
+        writeFileSync(join(root, '.hidden'), 'x\n');
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('is the same for the same entries, and changes with any file, hidden ones too', () => {
+        const before = fingerprintOf(root);
+        expect(fingerprintOf(root)).toBe(before);
+
+        writeFileSync(join(root, '.hidden'), 'y\n');
+        expect(fingerprintOf(root)).not.toBe(before);
+    });
+
+    it('changes with a link added, or where a link points, though it follows none', () => {
+        const before = fingerprintOf(root);
+        symlinkSync(join(root, 'config'), join(root, 'info', 'attributes'));
+        const linked = fingerprintOf(root);
+        expect(linked).not.toBe(before);
+
+        rmSync(join(root, 'info', 'attributes'));
+        symlinkSync(join(root, '.hidden'), join(root, 'info', 'attributes'));
+        expect(fingerprintOf(root)).not.toBe(linked);
+    });
+
+    it('changes with an empty directory added', () => {
+        const before = fingerprintOf(root);
+        mkdirSync(join(root, 'refs'));
+
+        expect(fingerprintOf(root)).not.toBe(before);
     });
 });

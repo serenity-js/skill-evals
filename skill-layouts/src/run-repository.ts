@@ -13,6 +13,8 @@ import type { run as runCommand } from './child-processes.ts';
 import type { Filesystem } from './filesystem.ts';
 import { GIT_SETTINGS, gitEnvironment } from './git.ts';
 import { basicsOf } from './run-environment.ts';
+import { fingerprintOf, gitEntriesUnder } from './tree.ts';
+import { projectPathProblem } from './working-copy-paths.ts';
 
 // the agents' own directories, such as .kiro, whole, and the skill directories they read outside them, such as
 // .github/skills, as the adapters declare them
@@ -24,7 +26,13 @@ const SKILL_DIRECTORIES = AGENTS.flatMap(agent => adapterOf(agent).skills.reads)
 const INSTALLED = [ 'node_modules', 'package-lock.json', 'skills-lock.json' ];
 
 /** A path as the working copy has it: relative to its top, without `./`, `..` along it or a trailing slash */
-const normalised = (path: string) => posix.normalize(path).replace(/^\.\//, '').replace(/\/+$/, '');
+function normalised(path: string): string {
+    const relative = posix.normalize(path).replace(/^\.\//, '').replace(/\/+$/, '');
+    if (projectPathProblem(path) !== undefined || relative === '' || relative === '.') {
+        throw new Error(`a run's diff can't leave out ${ JSON.stringify(path) }, which isn't a path inside the project`);
+    }
+    return relative;
+}
 
 /**
  * The paths a run's diff leaves out, each relative to the top of the working copy, and taken as a path, not a
@@ -35,15 +43,18 @@ export function exclusionsOf({ ignored = [], directories = {} }: { ignored?: rea
     return [ ...new Set([ ...INSTALLED, ...AGENT_DIRECTORIES, ...SKILL_DIRECTORIES, ...ignored, ...Object.values(directories) ].map(normalised)) ];
 }
 
-/** Where a run started: its commit, which its diff is against, and the paths its diff leaves out */
+/** Where a run started: its commit, which its diff is against, the paths its diff leaves out, and its repository as it was */
 export interface RunStart {
     readonly commit: string;
     readonly exclusions: readonly string[];
+    /** The harness's repository of the run, as fingerprintOf has it, before the agent started */
+    readonly repository: string;
 }
 
 // the harness's commits are its own, whoever runs it, and sign nothing; attributes come from the empty tree, not the
-// working copy's .gitattributes
+// working copy's .gitattributes; and no replace ref, of the agent's or anyone's, stands in for a commit
 const SETTINGS = [
+    '--no-replace-objects',
     ...GIT_SETTINGS,
     '-c', 'user.name=skill-layouts', '-c', 'user.email=skill-layouts@localhost', '-c', 'commit.gpgsign=false',
     '-c', 'attr.tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904',
@@ -84,11 +95,24 @@ export class RunRepository {
         this.run('git', [ ...SETTINGS, 'add', '--all' ], { cwd: directory, env: this.environment() });
         this.run('git', [ ...SETTINGS, 'commit', '--quiet', '--allow-empty', '--message', 'before the run' ], { cwd: directory, env: this.environment() });
 
-        return { commit: this.git(directory, 'rev-parse', 'HEAD').trim(), exclusions };
+        return { commit: this.git(directory, 'rev-parse', 'HEAD').trim(), exclusions, repository: fingerprintOf(gitDirectory) };
     }
 
-    /** What changed in `directory` since the run started, committed by the agent or not, but for what the run leaves out */
+    /**
+     * What changed in `directory` since the run started, committed by the agent or not, but for what the run leaves out.
+     * It refuses a run whose agent changed the harness's repository, which it could only have reached by writing
+     * outside its working copy, before git reads any of it; and one whose agent left a repository of its own in the
+     * working copy but at its top, whose files git would only show as a commit.
+     */
     diffSince(directory: string, start: RunStart): string {
+        const gitDirectory = this.gitDirectoryOf(directory);
+        if (fingerprintOf(gitDirectory) !== start.repository) {
+            throw new Error(`the harness's repository of ${ basename(directory) }, ${ gitDirectory }, changed during the run, which only the agent could have changed: its diff is refused`);
+        }
+        const [ nested ] = gitEntriesUnder(directory, start.exclusions).filter(path => path !== '.git');
+        if (nested !== undefined) {
+            throw new Error(`the agent left a repository in ${ nested }, which would hide the files in it from the diff`);
+        }
         this.add(directory, start.exclusions);
         return this.git(directory, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--text', start.commit);
     }

@@ -162,13 +162,15 @@ It packs the packages, installs them into a copy of the template at the projects
 `npx skills`, as a user would. Each run then gets a copy of that project, with its case's project laid over it, as
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
-harness's, outside it, in `<work>/repositories/`, which the agent can't change. The agent starts there with the case's
-prompt, the model `config.json` pins, and the environment the checks get too: the project's `directories`, each in the
-working copy. When it's done, or its time is up, the run saves the agent's stream and log, and `diff.patch`: what
-changed since the harness's commit, what the agent committed itself included, and none of what the harness installed or
-the project's code and tests write. The harness's git reads nothing the agent wrote: not its `.git`, `.gitignore` or
-`.gitattributes`. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run` names the
-runs that couldn't be run once it has tried them all.
+harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
+anywhere in `<work>`, so the harness refuses the run's diff when its repository changed during the run, before git reads
+it, as it does when the agent left a repository of its own in the working copy, which would hide its files. The agent
+starts there with the case's prompt, the model `config.json` pins, and the environment the checks get too: the project's
+`directories`, each in the working copy. When it's done, or its time is up, the run saves the agent's stream and log,
+and `diff.patch`: what changed since the harness's commit, what the agent committed itself included, and none of what
+the harness installed or the project's code and tests write. The harness's git reads nothing the agent wrote: not its
+`.git`, `.gitignore` or `.gitattributes`. A run that can't be run, such as an agent that won't start, doesn't stop the
+others; `run` names the runs that couldn't be run once it has tried them all.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

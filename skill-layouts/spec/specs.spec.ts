@@ -261,6 +261,7 @@ describe('a specs directory', () => {
             [ "project.json's paths aren't inside the project", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { SHARED_DIR: '../shared', ROOT_DIR: '.', ABSOLUTE_DIR: '/tmp/visitors', EMPTY_DIR: '' };
                 json.replacements = [ { file: '../package.json', text: 'a', with: 'b' }, { file: 'src/../../outside.ts', text: 'a', with: 'b' } ];
+                json.ignored = [ 'reports/', './', '/', '../outside' ];
             }), [
                 "projects/greeter/project.json: replacements[0].file is ../package.json, which isn't a path inside the project",
                 "projects/greeter/project.json: replacements[1].file is src/../../outside.ts, which isn't a path inside the project",
@@ -268,6 +269,9 @@ describe('a specs directory', () => {
                 'projects/greeter/project.json: directories.ROOT_DIR is ., which is the project itself, not a directory inside it',
                 "projects/greeter/project.json: directories.ABSOLUTE_DIR is /tmp/visitors, which isn't a path inside the project",
                 'projects/greeter/project.json: directories.EMPTY_DIR is "", which is the project itself, not a directory inside it',
+                'projects/greeter/project.json: ignored[1] is ./, which is the project itself, not a path inside it',
+                "projects/greeter/project.json: ignored[2] is /, which isn't a path inside the project",
+                "projects/greeter/project.json: ignored[3] is ../outside, which isn't a path inside the project",
             ] ],
             [ "project.json's directories are variables the harness's checks or the agents rely on", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { HOME: 'home', PATH: 'bin', TMPDIR: 'tmp', npm_config_cache: 'cache', NPM_CONFIG_USERCONFIG: 'rc', LC_ALL: 'locale', NO_PROXY: 'proxy', KIRO_HOME: 'kiro', COPILOT_GITHUB_TOKEN: 'token', 'NOT A NAME': 'x' };

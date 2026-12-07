@@ -19,13 +19,16 @@ export function adapterOf<A extends Agent>(agent: A): AgentAdapter<A> {
     return ADAPTERS[agent];
 }
 
+/** What versionOf says of an agent whose CLI can't start */
+export const NOT_INSTALLED = 'not installed';
+
 /** What the agent's --version prints, trimmed, or `not installed` when it can't start or fails. */
 export function versionOf(adapter: Pick<AgentAdapter, 'executable'>, runCommand: (command: string, args: string[], options?: RunOptions) => string = run): string {
     try {
         return runCommand(adapter.executable, [ '--version' ], { stdio: [ 'ignore', 'pipe', 'ignore' ] }).trim();
     }
     catch {
-        return 'not installed';
+        return NOT_INSTALLED;
     }
 }
 

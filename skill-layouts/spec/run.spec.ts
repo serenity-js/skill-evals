@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { StartAgent } from '../src/agent-runs.ts';
+import { NOT_INSTALLED } from '../src/agents/index.ts';
 import { type RunArguments, runCases, type RunCasesDependencies } from '../src/commands/run.ts';
 import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
@@ -126,7 +127,7 @@ describe('the run command', () => {
     });
 
     it("refuses to start an agent that isn't installed, and checks the local API server's port is free, before it prepares anything", async () => {
-        await expect(runCases(args, dependencies({ versionOf: agent => agent === 'copilot' ? 'not installed' : '1.0.0' })))
+        await expect(runCases(args, dependencies({ versionOf: agent => agent === 'copilot' ? NOT_INSTALLED : '1.0.0' })))
             .rejects.toThrow('nothing run: copilot, the CLI of copilot, isn\'t installed, or doesn\'t start');
         expect(prepared).toEqual([]);
 
@@ -145,6 +146,14 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: flaky }))).rejects.toThrow('1 of 4 runs couldn\'t be run: aaaa0002 (spawn copilot ENOENT)');
         expect(started.length).toBe(3);
+    });
+
+    it("says what a command a run couldn't run said went wrong, rather than the command", async () => {
+        const failing: StartAgent = async () => {
+            throw Object.assign(new Error('Command failed: git -c core.quotePath=false add --all'), { stderr: 'warning: something\nfatal: adding files failed\n' });
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: failing }))).rejects.toThrow('1 of 1 run couldn\'t be run: aaaa0001 (fatal: adding files failed)');
     });
 
     it('refuses results that already have a plan, rather than mix the runs of two evaluations', async () => {
