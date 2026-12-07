@@ -11,11 +11,8 @@ import { z } from 'zod';
 /** What's wrong with a file: every field that isn't what the harness expects, one per line, each with its path. */
 class Invalid extends Error {
 
-    readonly problems: readonly string[];
-
     constructor(problems: readonly string[]) {
         super(problems.join('\n'));
-        this.problems = problems;
     }
 }
 

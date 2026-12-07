@@ -70,13 +70,14 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
   file, whichever file it's in: each with a zod schema, such as those in `src/results/schemas.ts`, whose issues
   `src/schemas/problems.ts` reports as the harness's problem lines. Every schema says what it expects as its error,
   objects and lists too, such as `z.string({ error: 'a string' })` and `z.strictObject({ … }, { error: 'an object' })`,
-  or the line shows zod's own message. The specs directory's files check an object of any keys with `recordOf`, not
-  `z.record`, which skips a key `__proto__` without checking it, since the harness uses the file as it read it, not
-  zod's output. They're read as strictly as their schema says, but for `config.json`, which keeps fields it doesn't
-  take, so a file from before a field was removed still reads. Don't make the harness's other files lenient
+  or the line shows zod's own message. In the specs directory's files, an object whose keys are anything and whose
+  values are checked is a `recordOf`, not a `z.record`, which skips a key `__proto__` without checking its value, since
+  the harness uses the file as it read it, not zod's output. They're read as strictly as their schema says, but for
+  `config.json`, which keeps fields it doesn't take, so a file from before a field was removed still reads. Don't make
+  the harness's other files lenient
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 
-The older modules, such as `runs.ts`, `project.ts` and `commands/check-references.ts`, are written as functions over plain structs. **They
-move to this style when a pull request changes them**, one module at a time, as part of that change. Don't rewrite them
-in one sweep.
+The older modules, such as `runs.ts`, `project.ts` and `commands/check-references.ts`, are written as functions over
+plain structs. **They move to this style when a pull request changes them**, one module at a time, as part of that
+change. Don't rewrite them in one sweep.

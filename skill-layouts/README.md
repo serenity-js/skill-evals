@@ -79,7 +79,8 @@ link in one, naming its path. Nor may it contain a `.git`, a directory or a file
 `cases/`, `projects/` or `rules/`: git would take it for a repository's, and run the commands its configuration names,
 such as a diff driver's. `validate` and `check-references` refuse one, naming its path, before they read anything
 else, and the harness's walks over those trees refuse one rather than read it as files. A `.git` beside them, where a
-specs directory that's a clone of its own has it, is fine. The git that diffs a rule's examples is given no
+specs directory that's a clone of its own has it, is fine. These checks catch a link or a clone left in a specs directory by mistake:
+the walks don't see a name with a line break in it, nor anything under one. The git that diffs a rule's examples is given no
 repository, and neither the configuration nor the `GIT_*` variables of whoever runs the harness.
 
 A pattern rule's verdict depends only on the lines a change added: fail when a violation is on one, pass otherwise
