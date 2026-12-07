@@ -15,10 +15,10 @@ const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
 const template = { name: 'greeter', scripts: { test: 'cross-env GREETINGS_API=https://api.example.com mocha' } };
 const config: Config = { models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' }, apiServer: { port: 4170 }, runTimeoutMinutes: 30, testTimeoutMinutes: 10 };
 
-/** Randomness that gives the IDs it's given, in turn, and keeps the runs in the order they're planned */
+/** Randomness that gives the IDs it's given, in turn, and shuffles by reversing */
 const scripted = (ids: string[]): Randomness => {
     let next = 0;
-    return { id: () => ids[next++], shuffled: items => [ ...items ] };
+    return { id: () => ids[next++], shuffled: items => [ ...items ].reverse() };
 };
 
 describe('the run command', () => {
@@ -29,6 +29,7 @@ describe('the run command', () => {
     let prepared: Array<{ template: { directory: string, commit: string }, lockfile: string }>;
     let started: Array<{ command: string, cwd: string, env: NodeJS.ProcessEnv }>;
     let serverLogs: string[];
+    let checks: string[];
 
     const agent: StartAgent = async (command, _args, { cwd, env, stdout, stderr }) => {
         started.push({ command, cwd, env });
@@ -42,6 +43,7 @@ describe('the run command', () => {
         host: { PATH: '/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' },
         userHome: join(root, 'user-home'),
         prepare: (from, lockfile) => {
+            checks.push('prepare');
             prepared.push({ template: from, lockfile });
             const project = join(root, 'prepared');
             mkdirSync(join(project, 'node_modules'), { recursive: true });
@@ -50,6 +52,10 @@ describe('the run command', () => {
         },
         withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' } })),
         startAgent: agent,
+        versionOf: agent => `${ agent } 1.0.0`,
+        checkPort: async () => {
+            checks.push('port');
+        },
         randomness: scripted([ 'aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004' ]),
         filesystem: nodeFilesystem(),
         log: () => undefined,
@@ -65,6 +71,7 @@ describe('the run command', () => {
         prepared = [];
         started = [];
         serverLogs = [];
+        checks = [];
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -73,11 +80,11 @@ describe('the run command', () => {
 
         const plan = new ResultsDirectory(args.out, nodeFilesystem()).plan()!;
         expect(plan.map(({ case: name, agent, repeat, order }) => `${ order } ${ name } ${ agent } ${ repeat }`)).toEqual([
-            '1 greet-a-visitor kiro 1', '2 greet-a-visitor kiro 2', '3 greet-a-visitor copilot 1', '4 greet-a-visitor copilot 2',
+            '1 greet-a-visitor copilot 2', '2 greet-a-visitor copilot 1', '3 greet-a-visitor kiro 2', '4 greet-a-visitor kiro 1',
         ]);
         expect(serverLogs).toEqual([ join(args.out, 'server.jsonl') ]);
         expect(started.map(({ command, cwd }) => `${ command } ${ cwd.split('/').at(-1) }`)).toEqual([
-            'kiro-cli aaaa0001', 'kiro-cli aaaa0002', 'copilot aaaa0003', 'copilot aaaa0004',
+            'copilot aaaa0001', 'copilot aaaa0002', 'kiro-cli aaaa0003', 'kiro-cli aaaa0004',
         ]);
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
     });
@@ -116,6 +123,28 @@ describe('the run command', () => {
             .rejects.toThrow(/^nothing run: .*KIRO_API_KEY/);
         expect(prepared).toEqual([]);
         expect(existsSync(join(args.out, 'plan.json'))).toBe(false);
+    });
+
+    it("refuses to start an agent that isn't installed, and checks the local API server's port is free, before it prepares anything", async () => {
+        await expect(runCases(args, dependencies({ versionOf: agent => agent === 'copilot' ? 'not installed' : '1.0.0' })))
+            .rejects.toThrow('nothing run: copilot, the CLI of copilot, isn\'t installed, or doesn\'t start');
+        expect(prepared).toEqual([]);
+
+        await runCases(args, dependencies());
+        expect(checks).toEqual([ 'port', 'prepare' ]);
+    });
+
+    it("goes on to the next run when one can't be run, and says which couldn't, once they've all been tried", async () => {
+        let attempt = 0;
+        const flaky: StartAgent = async (command, startArgs, options) => {
+            if (attempt++ === 1) {
+                throw new Error('spawn copilot ENOENT');
+            }
+            return agent(command, startArgs, options);
+        };
+
+        await expect(runCases(args, dependencies({ startAgent: flaky }))).rejects.toThrow('1 of 4 runs couldn\'t be run: aaaa0002 (spawn copilot ENOENT)');
+        expect(started.length).toBe(3);
     });
 
     it('refuses results that already have a plan, rather than mix the runs of two evaluations', async () => {

@@ -43,6 +43,11 @@ describe("an agent's run", () => {
     let started: Started[];
     const host = { PATH: '/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1' };
 
+    // the agent's own git, with none of the user's configuration
+    const agentGit = (cwd: string, ...gitArgs: string[]) => execFileSync('git', [ '-c', 'user.name=agent', '-c', 'user.email=agent@localhost', '-c', 'commit.gpgsign=false', ...gitArgs ], {
+        cwd, stdio: 'ignore', env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    });
+
     /** An agent that streams a line, writes to stderr, changes the project, commits part of it, and exits */
     const agent = (exitCode = 0, timedOut = false): StartAgent => async (command, args, options) => {
         started.push({
@@ -57,9 +62,14 @@ describe("an agent's run", () => {
         writeFileSync(options.stderr, 'warming up\n');
         mkdirSync(join(options.cwd, 'src'), { recursive: true });
         writeFileSync(join(options.cwd, 'src', 'greeting.ts'), 'export const greeting = (name: string) => `Hello, ${ name }!`;\n');
-        execFileSync('git', [ '-c', 'user.name=agent', '-c', 'user.email=agent@localhost', '-c', 'commit.gpgsign=false', 'add', 'src/greeting.ts' ], { cwd: options.cwd });
-        execFileSync('git', [ '-c', 'user.name=agent', '-c', 'user.email=agent@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'greet' ], { cwd: options.cwd });
+        agentGit(options.cwd, 'add', 'src/greeting.ts');
+        agentGit(options.cwd, 'commit', '--quiet', '-m', 'greet');
         writeFileSync(join(options.cwd, 'src', 'farewell.ts'), 'export const farewell = "Bye";\n');
+        // what the project's code and tests write, in its directories and its ignored paths, as project.json names them
+        mkdirSync(join(options.cwd, 'visitors'), { recursive: true });
+        writeFileSync(join(options.cwd, 'visitors', 'ada.json'), '{}\n');
+        mkdirSync(join(options.cwd, 'reports'), { recursive: true });
+        writeFileSync(join(options.cwd, 'reports', 'index.html'), '<html></html>\n');
         mkdirSync(join(options.cwd, 'node_modules', 'left-pad'), { recursive: true });
         writeFileSync(join(options.cwd, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
         return { exitCode, durationMs: 1234, timedOut };
@@ -71,7 +81,7 @@ describe("an agent's run", () => {
             projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
             filesystem,
             copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
-            repository: new RunRepository({ run, filesystem, host }),
+            repository: new RunRepository({ run, filesystem, host, repositories: new Work(work).repositories }),
             prepareHomes: (directory, npmCache): AgentHomes => prepareAgentHomes(directory, npmCache),
             startAgent,
             work: new Work(work),
@@ -129,7 +139,7 @@ describe("an agent's run", () => {
         expect(Object.keys(env)).not.toContain('GH_TOKEN');
     });
 
-    it("saves the agent's stream and log in the run's results, and the diff of what it changed, committed or not, and nothing it installed", async () => {
+    it("saves the agent's stream and log in the run's results, and the diff of what it changed, committed or not, and nothing installed, or written by the project's code and tests", async () => {
         await perform(agent());
 
         const files = new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001');
@@ -139,6 +149,8 @@ describe("an agent's run", () => {
         expect(diff).toContain('+++ b/src/greeting.ts');
         expect(diff).toContain('+++ b/src/farewell.ts');
         expect(diff).not.toContain('node_modules');
+        expect(diff).not.toContain('visitors/ada.json');
+        expect(diff).not.toContain('reports/index.html');
         expect(diff).not.toContain('visitors.ts');
     });
 

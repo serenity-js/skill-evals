@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 
 import yargs, { type Argv } from 'yargs';
 
+import { adapterOf, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
 import { spawnWithTimeout } from './child-processes.ts';
 import { checkReferences, type CheckReferencesArguments, checkReferencesCommand } from './commands/check-references.ts';
@@ -82,11 +83,10 @@ if (import.meta.main) {
                     host: process.env,
                     userHome: homedir(),
                     prepare: preparedWithSkills(args, log),
-                    withServer: async (serverLog, use) => {
-                        await ensurePortFree(config.apiServer.port);
-                        return withApiServer(serverLog, config.apiServer.port, use);
-                    },
+                    withServer: (serverLog, use) => withApiServer(serverLog, config.apiServer.port, use),
+                    checkPort: () => ensurePortFree(config.apiServer.port),
                     startAgent: spawnWithTimeout,
+                    versionOf: agent => versionOf(adapterOf(agent)),
                     randomness: cryptoRandomness,
                     filesystem: nodeFilesystem(),
                     log,

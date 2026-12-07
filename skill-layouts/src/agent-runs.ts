@@ -23,10 +23,8 @@ export type StartAgent = (
 /** How an agent's run went, as the harness saw it */
 export interface PerformedRun extends Finished {
     readonly id: string;
-    /** The names of the variables the agent's environment held, sorted, without their values */
+    /** The names of the variables the agent's environment held, sorted, without their values, for the run's record */
     readonly environment: readonly string[];
-    /** The commit the run started from, which its diff is against */
-    readonly start: string;
 }
 
 export interface AgentRunsDependencies {
@@ -78,6 +76,6 @@ export class AgentRuns {
         const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 });
         filesystem.writeFile(files.diff, repository.diffSince(directory, start));
 
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), start };
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
     }
 }

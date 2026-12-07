@@ -94,13 +94,13 @@ describe('the command line', () => {
 
     describe('run', () => {
 
-        it('runs every case by every agent once, with the results in target/, named by when it started, and the template next to the clone', async () => {
+        it('runs every case by every agent once, with the results in target/ and the work in a directory of its own, both named by when it started, and the template next to the clone', async () => {
             expect(await parsed([ 'run', 'specs', '--serenity-js', '/work/serenity-js' ], '/cwd')).toEqual({ run: {
                 specs: '/cwd/specs',
                 serenityJs: '/work/serenity-js',
                 out: join(evalRoot, 'target', '2026-12-07T09-30-15-123Z'),
                 template: '/work/serenity-js-mocha-template',
-                work: join(tmpdir(), 'skill-layouts'),
+                work: join(tmpdir(), 'skill-layouts', 'run-2026-12-07T09-30-15-123Z'),
                 agents: [ 'kiro', 'copilot' ],
                 repeats: 1,
                 cases: undefined,

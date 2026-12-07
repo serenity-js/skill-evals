@@ -23,6 +23,11 @@ export class Work {
         return join(this.directory, 'homes', id);
     }
 
+    /** The harness's repositories of the runs' working copies, outside them, which the runs' diffs come from */
+    get repositories(): string {
+        return join(this.directory, 'repositories');
+    }
+
     /** npm's cache, which every agent's run shares */
     get npmCache(): string {
         return join(this.directory, 'npm-cache');

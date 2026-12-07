@@ -15,6 +15,10 @@ describe('the work directory', () => {
         expect(work.homes('e5f6a7b8')).toBe(join('/work', 'homes', 'e5f6a7b8'));
     });
 
+    it("keeps the harness's repositories of the runs apart from their working copies", () => {
+        expect(work.repositories).toBe(join('/work', 'repositories'));
+    });
+
     it("shares npm's cache between the runs", () => {
         expect(work.npmCache).toBe(join('/work', 'npm-cache'));
     });

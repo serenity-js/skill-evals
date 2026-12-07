@@ -12,7 +12,8 @@ export const ENVIRONMENT_BASICS = [ 'PATH', 'HOME', 'USER', 'LANG', 'TERM', 'TMP
 /** The local API server is reached directly, never through a proxy the environment, or a sandbox, may name. */
 const NO_PROXY = { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
 
-function basicsOf(host: NodeJS.ProcessEnv): Record<string, string> {
+/** What a command line needs of the host's environment to work, and nothing that would identify or authorise anything */
+export function basicsOf(host: NodeJS.ProcessEnv): Record<string, string> {
     return Object.fromEntries(Object.entries(host)
         .filter((entry): entry is [ string, string ] => entry[1] !== undefined && (ENVIRONMENT_BASICS.includes(entry[0]) || entry[0].startsWith('LC_'))));
 }

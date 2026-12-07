@@ -51,7 +51,8 @@ pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/ser
   system than macOS, or inside another sandbox. They then run with your user's access to your files and the network.
   Where `sandbox-exec` can start, the checks run under it, with or without `--unsandboxed`
 - `--work` is where the tarballs, the projects, and the working copies and homes of the checks and the runs go. By
-  default, a directory in the system's temporary directory, outside any repository
+  default, a directory in the system's temporary directory, outside any repository; for `run`, one of its own, named
+  by when it started, so that another command doesn't replace what its runs start from
 
 `config.json` pins each agent's model, sets the port of the local API server, `apiServer.port`, and the runs' and the
 checks' timeouts.
@@ -159,11 +160,15 @@ prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
 `npx skills`, as a user would. Each run then gets a copy of that project, with its case's project laid over it, as
-`check-references` lays it, committed, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The agent
-starts there with the case's prompt, the model `config.json` pins, and the environment the checks get too: the
-project's `directories`, each in the working copy. When it's done, or its time is up, the run saves the agent's
-stream and log, and `diff.patch`, what changed since the run's commit, what the agent committed itself included, and
-none of what the harness installed or the project's tests write.
+`check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
+twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
+harness's, outside it, in `<work>/repositories/`, which the agent can't change. The agent starts there with the case's
+prompt, the model `config.json` pins, and the environment the checks get too: the project's `directories`, each in the
+working copy. When it's done, or its time is up, the run saves the agent's stream and log, and `diff.patch`: what
+changed since the harness's commit, what the agent committed itself included, and none of what the harness installed or
+the project's code and tests write. The harness's git reads nothing the agent wrote: not its `.git`, `.gitignore` or
+`.gitattributes`. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run` names the
+runs that couldn't be run once it has tried them all.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

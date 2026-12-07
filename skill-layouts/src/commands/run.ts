@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { CommandModule } from 'yargs';
 
 import { AgentRuns, type StartAgent } from '../agent-runs.ts';
-import { type Agent, AGENTS, prepareAgentHomes } from '../agents/index.ts';
+import { adapterOf, type Agent, AGENTS, prepareAgentHomes } from '../agents/index.ts';
 import type { ApiServerUrls } from '../api-server.ts';
 import { CaseProjects } from '../case-references.ts';
 import { run } from '../child-processes.ts';
@@ -53,10 +53,17 @@ export interface RunCasesDependencies {
     /** Starts the local API server, logging to `log`, for as long as `use` takes */
     withServer: <T>(log: string, use: (server: { urls: ApiServerUrls }) => Promise<T>) => Promise<T>;
     startAgent: StartAgent;
+    /** What an agent's CLI says its version is, or `not installed` when it can't start, as versionOf in agents/ says */
+    versionOf: (agent: Agent) => string;
+    /** Refuses a port of the local API server that something else listens on */
+    checkPort: () => Promise<void>;
     randomness: Randomness;
     filesystem: Filesystem;
     log: (message: string) => void;
 }
+
+// what versionOf says of an agent whose CLI can't start
+const NOT_INSTALLED = 'not installed';
 
 /** The name the template's repository has, such as serenity-js-mocha-template, which its saved lockfile is kept under */
 const templateNameOf = (repository: string) => basename(repository.replace(/\/+$/, '')).replace(/\.git$/, '');
@@ -67,7 +74,7 @@ const templateNameOf = (repository: string) => basename(repository.replace(/\/+$
  * results that already have runs.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
-    const { config, host, userHome, prepare, withServer, startAgent, randomness, filesystem, log } = dependencies;
+    const { config, host, userHome, prepare, withServer, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
 
     const specs = validSpecs(args.specs);
     const names = [ ...specs.cases.keys() ];
@@ -75,7 +82,10 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     if (unknown.length > 0) {
         throw new Error(`the specs directory has no case ${ unknown.join(', ') }: it has ${ names.join(', ') }`);
     }
-    const problems = preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: () => [] });
+    const problems = [
+        ...preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: () => [] }),
+        ...args.agents.filter(agent => versionOf(agent) === NOT_INSTALLED).map(agent => `${ adapterOf(agent).executable }, the CLI of ${ agent }, isn't installed, or doesn't start`),
+    ];
     if (problems.length > 0) {
         throw new Error(`nothing run: ${ problems.join('; ') }`);
     }
@@ -85,6 +95,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     }
 
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
+    await checkPort();
     const project = prepare({ directory: args.template, commit }, results.lockfile(templateNameOf(repository)));
     const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
     results.savePlan(plan);
@@ -94,7 +105,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
         filesystem,
         copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
-        repository: new RunRepository({ run, filesystem, host }),
+        repository: new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories }),
         prepareHomes: prepareAgentHomes,
         startAgent,
         work: new Work(args.work),
@@ -103,13 +114,27 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         runTimeoutMinutes: config.runTimeoutMinutes,
         host,
     });
+    // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
+    // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
+    const failed: Array<{ id: string, why: string }> = [];
     await withServer(results.serverLog, async server => {
         for (const planned of plan) {
             const found = specs.cases.get(planned.case)!;
-            const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-            log(`${ planned.order }/${ plan.length } ${ planned.id }: ${ planned.agent } on ${ planned.case }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s`);
+            const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ planned.agent } on ${ planned.case }`;
+            try {
+                const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
+                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s`);
+            }
+            catch (error) {
+                const why = (error as Error).message.split('\n')[0];
+                failed.push({ id: planned.id, why });
+                log(`${ ran }, couldn't be run: ${ why }`);
+            }
         }
     });
+    if (failed.length > 0) {
+        throw new Error(`${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }`);
+    }
 }
 
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */
@@ -153,7 +178,7 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
             .option('cases', { type: 'string', requiresArg: true, describe: 'The cases to run, by name, as a,b; by default, every case' })
             .option('out', { type: 'string', requiresArg: true, describe: 'Where the results go; by default, skill-layouts/target/<date and time>' })
             .option('template', { type: 'string', requiresArg: true, describe: 'A clone of the template the projects start from; by default, serenity-js-mocha-template next to the serenity-js clone' })
-            .option('work', { type: 'string', requiresArg: true, describe: "Where the project and the runs' working copies and homes go; by default, in the system's temporary directory" })
+            .option('work', { type: 'string', requiresArg: true, describe: "Where the project and the runs' working copies and homes go; by default, a directory of its own in the system's temporary directory" })
             .check(notEmpty('specs', 'serenity-js', 'out', 'template', 'work'))
             .check(argv => {
                 const unknown = listOf(argv.agents).filter(agent => ! (AGENTS as readonly string[]).includes(agent));
@@ -170,12 +195,15 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
             }),
         handler: argv => {
             const serenityJs = resolve(cwd, argv['serenity-js']);
+            const when = now().toISOString().replace(/[:.]/g, '-');
             return handler({
                 specs: resolve(cwd, argv.specs),
                 serenityJs,
-                out: resolve(cwd, argv.out ?? join(evalRoot, 'target', now().toISOString().replace(/[:.]/g, '-'))),
+                out: resolve(cwd, argv.out ?? join(evalRoot, 'target', when)),
                 template: resolve(cwd, argv.template ?? join(dirname(serenityJs), 'serenity-js-mocha-template')),
-                work: resolve(cwd, argv.work ?? join(tmpdir(), 'skill-layouts')),
+                // a directory of its own, so that another run, or check-references, doesn't replace the tarballs and
+                // the project its runs start from
+                work: resolve(cwd, argv.work ?? join(tmpdir(), 'skill-layouts', `run-${ when }`)),
                 agents: [ ...new Set(listOf(argv.agents)) ] as Agent[],
                 repeats: argv.repeats,
                 cases: argv.cases === undefined ? undefined : [ ...new Set(listOf(argv.cases)) ],
