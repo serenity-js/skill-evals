@@ -1,0 +1,161 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { AgentRuns, type StartAgent } from '../src/agent-runs.ts';
+import { type AgentHomes, prepareAgentHomes } from '../src/agents/index.ts';
+import { CaseProjects } from '../src/case-references.ts';
+import { run } from '../src/child-processes.ts';
+import { nodeFilesystem } from '../src/filesystem.ts';
+import { ResultsDirectory } from '../src/results/results-directory.ts';
+import type { PlannedRun } from '../src/results/schemas.ts';
+import { RunRepository } from '../src/run-repository.ts';
+import { Specs } from '../src/specs.ts';
+import { Work } from '../src/work.ts';
+import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
+
+const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
+const urls = { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' };
+const template = { name: 'greeter', scripts: { test: 'cross-env GREETINGS_API=https://api.example.com mocha' } };
+
+/** How the agent double was started, and what it saw of the working copy when it was */
+interface Started {
+    command: string;
+    args: string[];
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    stdout: string;
+    stderr: string;
+    timeoutMs: number;
+    /** The working copy's package.json and src/visitors.ts, as the agent found them, and whether an earlier run's src/farewell.ts was there */
+    found: { manifest: string, visitors: string | undefined, farewell: boolean };
+}
+
+describe("an agent's run", () => {
+
+    let root: string;
+    let prepared: string;
+    let work: string;
+    let out: string;
+    let started: Started[];
+    const host = { PATH: '/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1' };
+
+    /** An agent that streams a line, writes to stderr, changes the project, commits part of it, and exits */
+    const agent = (exitCode = 0, timedOut = false): StartAgent => async (command, args, options) => {
+        started.push({
+            command, args, ...options,
+            found: {
+                manifest: readFileSync(join(options.cwd, 'package.json'), 'utf8'),
+                visitors: existsSync(join(options.cwd, 'src', 'visitors.ts')) ? readFileSync(join(options.cwd, 'src', 'visitors.ts'), 'utf8') : undefined,
+                farewell: existsSync(join(options.cwd, 'src', 'farewell.ts')),
+            },
+        });
+        writeFileSync(options.stdout, '{"type":"runStarted"}\n');
+        writeFileSync(options.stderr, 'warming up\n');
+        mkdirSync(join(options.cwd, 'src'), { recursive: true });
+        writeFileSync(join(options.cwd, 'src', 'greeting.ts'), 'export const greeting = (name: string) => `Hello, ${ name }!`;\n');
+        execFileSync('git', [ '-c', 'user.name=agent', '-c', 'user.email=agent@localhost', '-c', 'commit.gpgsign=false', 'add', 'src/greeting.ts' ], { cwd: options.cwd });
+        execFileSync('git', [ '-c', 'user.name=agent', '-c', 'user.email=agent@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'greet' ], { cwd: options.cwd });
+        writeFileSync(join(options.cwd, 'src', 'farewell.ts'), 'export const farewell = "Bye";\n');
+        mkdirSync(join(options.cwd, 'node_modules', 'left-pad'), { recursive: true });
+        writeFileSync(join(options.cwd, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;\n');
+        return { exitCode, durationMs: 1234, timedOut };
+    };
+
+    const runsWith = (startAgent: StartAgent) => {
+        const filesystem = nodeFilesystem();
+        return new AgentRuns({
+            projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
+            filesystem,
+            copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
+            repository: new RunRepository({ run, filesystem, host }),
+            prepareHomes: (directory, npmCache): AgentHomes => prepareAgentHomes(directory, npmCache),
+            startAgent,
+            work: new Work(work),
+            results: new ResultsDirectory(out, filesystem),
+            models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' },
+            runTimeoutMinutes: 30,
+            host,
+        });
+    };
+
+    const specs = () => Specs.read(FIXTURE, () => '');
+    const planned = (agent: PlannedRun['agent'] = 'kiro'): PlannedRun => ({ id: 'aaaa0001', agent, case: 'greet-a-visitor', repeat: 1, order: 1 });
+    const perform = (startAgent: StartAgent, run = planned()) => {
+        const read = specs();
+        const found = read.cases.get(run.case)!;
+        return runsWith(startAgent).perform(run, found, read.projects.get(found.definition.project)!, prepared, urls);
+    };
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-agent-runs-'));
+        prepared = join(root, 'prepared');
+        work = join(root, 'work');
+        out = join(root, 'out');
+        started = [];
+        mkdirSync(join(prepared, 'node_modules'), { recursive: true });
+        writeFileSync(join(prepared, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it("starts the agent in a working copy of its own, in <work>, with the project's fixture and replacements made", async () => {
+        await perform(agent());
+
+        expect(started[0].cwd).toBe(new Work(work).run('aaaa0001'));
+        expect(started[0].found.manifest).toContain('GREETINGS_API=http://127.0.0.1:4170/v4/ mocha');
+        expect(started[0].found.visitors).toBe(readFileSync(join(FIXTURE, 'projects', 'greeter', 'fixture', 'src', 'visitors.ts'), 'utf8'));
+        expect(readFileSync(join(prepared, 'package.json'), 'utf8')).toContain('https://api.example.com');
+    });
+
+    it("gives the agent the case's prompt and the pinned model, as its adapter's command line has them", async () => {
+        await perform(agent());
+
+        expect(started[0].command).toBe('kiro-cli');
+        expect(started[0].args).toEqual(expect.arrayContaining([ '--model', 'claude-sonnet-5.5', 'Greet each visitor by name, and add a test for it.\n' ]));
+        expect(started[0].timeoutMs).toBe(30 * 60_000);
+    });
+
+    it("gives the agent the directories its project's project.json names, in its working copy, with its own homes and only its own credential", async () => {
+        await perform(agent());
+
+        const { env, cwd } = started[0];
+        expect(env.VISITORS_DIR).toBe(join(cwd, 'visitors'));
+        expect(env.HOME).toBe(join(new Work(work).homes('aaaa0001'), 'home'));
+        expect(env.KIRO_API_KEY).toBe('kiro-key');
+        expect(Object.keys(env)).not.toContain('COPILOT_GITHUB_TOKEN');
+        expect(Object.keys(env)).not.toContain('GH_TOKEN');
+    });
+
+    it("saves the agent's stream and log in the run's results, and the diff of what it changed, committed or not, and nothing it installed", async () => {
+        await perform(agent());
+
+        const files = new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001');
+        expect(readFileSync(files.stream, 'utf8')).toBe('{"type":"runStarted"}\n');
+        expect(readFileSync(files.agentLog, 'utf8')).toBe('warming up\n');
+        const diff = readFileSync(files.diff, 'utf8');
+        expect(diff).toContain('+++ b/src/greeting.ts');
+        expect(diff).toContain('+++ b/src/farewell.ts');
+        expect(diff).not.toContain('node_modules');
+        expect(diff).not.toContain('visitors.ts');
+    });
+
+    it('says how the agent did, and which variables its environment held, without their values', async () => {
+        const performed = await perform(agent(3, true));
+
+        expect(performed).toMatchObject({ id: 'aaaa0001', exitCode: 3, timedOut: true, durationMs: 1234 });
+        expect(performed.environment).toEqual([ ...performed.environment ].sort());
+        expect(performed.environment).toEqual(expect.arrayContaining([ 'HOME', 'KIRO_API_KEY', 'KIRO_HOME', 'PATH', 'VISITORS_DIR' ]));
+        expect(performed.environment.join()).not.toContain('kiro-key');
+    });
+
+    it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {
+        await perform(agent());
+        await perform(agent());
+
+        expect(started[1].found.manifest).toContain('GREETINGS_API=http://127.0.0.1:4170/v4/ mocha');
+        expect(started[1].found.farewell).toBe(false);
+    });
+});
