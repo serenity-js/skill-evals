@@ -140,9 +140,13 @@ export async function spawnWithTimeout(
         outputs.forEach(output => output.end());
     };
     // an output that can't be written loses what the command prints, so the command is stopped, rather than left to
-    // fill its pipe and wait there until its timeout
+    // fill its pipe and wait there until its timeout; and the harness stops waiting for its output, which a process
+    // that left the group could hold open for ever
     for (const output of outputs) {
-        output.on('error', () => signalGroup('SIGKILL'));
+        output.on('error', () => {
+            signalGroup('SIGKILL');
+            stopWaiting();
+        });
     }
     const timeout = setTimeout(() => {
         timedOut = true;

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -82,7 +82,7 @@ describe('spawnWithTimeout', () => {
     it('resolves after the deadline, with timedOut, though a process that left the group keeps the output open', async () => {
         // a detached sleep, in a process group of its own, inherits the output, and outlives its parent
         const script = [
-            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'inherit' ] })",
+            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'ignore' ] })",
             "require('fs').writeFileSync('held.pid', String(sleep.pid))",
             'sleep.unref()',
             'setInterval(() => {}, 1000)',
@@ -141,6 +141,39 @@ describe('spawnWithTimeout', () => {
         expect(Date.now() - started).toBeLessThan(10_000);
     }, 30_000);
 
+    it("rejects at once when its output can't be saved, though a process that left the group keeps that output open", async () => {
+        const failing = () => new Writable({
+            write(_chunk, _encoding, done) {
+                done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+            },
+        });
+        // a detached sleep, in a process group of its own, inherits the output, and outlives its parent
+        const script = [
+            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'ignore' ] })",
+            "require('fs').writeFileSync('held.pid', String(sleep.pid))",
+            'sleep.unref()',
+            "process.stdout.write('x'.repeat(4 * 1024 * 1024))",
+            'setInterval(() => {}, 1000)',
+        ].join('; ');
+        const started = Date.now();
+        try {
+            await expect(spawnWithTimeout(process.execPath, [ '-e', script ], {
+                cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000,
+                // only the output the detached process holds can't be saved
+                openOutput: path => path.endsWith('stdout') ? failing() : createWriteStream(path),
+            })).rejects.toThrow('no space left on device');
+            expect(Date.now() - started).toBeLessThan(10_000);
+        }
+        finally {
+            try {
+                process.kill(Number(readFileSync(join(directory, 'held.pid'), 'utf8')), 'SIGKILL');
+            }
+            catch {
+                // gone already
+            }
+        }
+    }, 30_000);
+
     it("rejects, rather than throws, when the command can't start for a reason spawn throws, such as a working directory that's a file", async () => {
         writeFileSync(join(directory, 'a-file'), '');
         let thrown: unknown;
@@ -182,7 +215,7 @@ describe('spawnWithTimeout', () => {
         await childExited;
 
         expect(result).toMatchObject({ exitCode: 0, timedOut: false });
-    });
+    }, 15_000);
 
     it('stops the agent, and every process it started, when it runs out of time, and says it timed out', async () => {
         // the agent's child holds the write end of a FIFO, and nothing else does, so the reader's end of it comes exactly
