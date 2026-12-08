@@ -210,6 +210,7 @@ describe("a run's repository", () => {
         [ 'a directory', (at: string) => mkdirSync(join(at, '.git')) ],
         [ 'a link to a repository elsewhere', (at: string) => symlinkSync(join(root, 'elsewhere.git'), join(at, '.git')) ],
         [ 'a file naming one', (at: string) => writeFileSync(join(at, '.git'), `gitdir: ${ join(root, 'elsewhere.git') }\n`) ],
+        [ 'a directory in another case, deeper', (at: string) => mkdirSync(join(at, 'src', '.Git'), { recursive: true }) ],
     ])("refuses to start a run whose working copy has a .git already, as %s, which only an earlier run's agent could have left in the project, before any git runs", (_, plant) => {
         const elsewhere = join(root, 'elsewhere.git');
         mkdirSync(elsewhere);
@@ -221,7 +222,7 @@ describe("a run's repository", () => {
         };
 
         expect(() => new RunRepository({ run: recording, filesystem: nodeFilesystem(), host, repositories }).start(directory, []))
-            .toThrow(`${ join(directory, '.git') } is a .git, which the working copy has before its run`);
+            .toThrow(/ is a \.git, which the working copy has before its run/);
         expect(commands).toEqual([]);
         expect(readdirSync(elsewhere)).toEqual([]);
     });

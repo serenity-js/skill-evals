@@ -107,8 +107,8 @@ export class RunRepository {
     /**
      * What changed in `directory` since the run started, committed by the agent or not, but for what the run leaves out.
      * It refuses a run whose agent changed the harness's repository, which it could only have reached by writing
-     * outside its working copy, before git reads any of it; and one whose agent left a repository of its own in the
-     * working copy but at its top, whose files git would only show as a commit.
+     * outside its working copy, by its fingerprint, before it runs git; and one whose agent left a repository of its
+     * own in the working copy but at its top, whose files git would only show as a commit.
      */
     diffSince(directory: string, start: RunStart): string {
         this.refuseChanged(directory, start);

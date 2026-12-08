@@ -256,14 +256,15 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
 
 - **A process an agent started that left its process group, with `setsid`, outlives the agent.** Nothing stops it,
   and if the agent's sandbox lets it write in `<work>`, it can change the harness's repository of its run between the
-  harness's check of it and git's reading of it, so the diff misses what the agent changed. The harness's
-  repositories should be where no agent's sandbox can write
+  harness's check of it and git's reading of it, so the diff misses what the agent changed, or shows what it didn't,
+  or the harness's git reads configuration it planted. The harness's repositories should be where no agent's sandbox
+  can write
 - **An earlier run's agent can change the project the later runs copy,** in `<work>/projects/`, if its sandbox lets it
   write in `<work>`: a skill's files, or `node_modules`, which the later runs' diffs leave out. The harness should
   check the project is as it prepared it before each run, or keep it where no agent's sandbox can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
-  agent exits, and a child that left its process group can hold the pipes open. The harness should kill the group,
-  and keep the timer running until the output closes
+  agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
+  The harness should keep the timer running until the output closes
 - **A stream whose final line was cut off throws.** The parsers should skip the final line only, when it doesn't
   parse, and record that they did; an unparseable line anywhere else should still stop the scoring
 - **Kiro's parser keeps only the last model the stream reports,** and its `modelAnswered` means the session started,
