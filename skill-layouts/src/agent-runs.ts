@@ -20,6 +20,27 @@ export type StartAgent = (
     options: { cwd: string, env: NodeJS.ProcessEnv, stdout: string, stderr: string, timeoutMs: number },
 ) => Promise<Finished>;
 
+/** The project the runs start from, as it was prepared: where it is, and its fingerprint then */
+export class PreparedProject {
+
+    static of(directory: string, fingerprint: string): PreparedProject {
+        return new PreparedProject(directory, fingerprint);
+    }
+
+    readonly directory: string;
+    /** fingerprintOf the project, once it was prepared, which every run's copy of it is to have */
+    readonly fingerprint: string;
+
+    private constructor(directory: string, fingerprint: string) {
+        this.directory = directory;
+        this.fingerprint = fingerprint;
+    }
+
+    toString(): string {
+        return this.directory;
+    }
+}
+
 /** How an agent's run went, as the harness saw it */
 export interface PerformedRun extends Finished {
     readonly id: string;
@@ -43,6 +64,8 @@ export interface AgentRunsDependencies {
     runTimeoutMinutes: number;
     /** The environment the harness runs in, whose basics and credentials the agents get some of */
     host: NodeJS.ProcessEnv;
+    /** What fingerprintOf says of a directory: every entry's path and kind, a file's contents and a link's target */
+    fingerprint: (directory: string) => string;
 }
 
 export class AgentRuns {
@@ -56,14 +79,18 @@ export class AgentRuns {
     /**
      * Runs the planned run's agent on `found`, its case, in a copy of `prepared`, the project with the packages
      * installed, with `project` laid over it, and the local API server's `urls` filled in. Saves the agent's stream,
-     * its log and the run's diff in the run's results.
+     * its log and the run's diff in the run's results. It refuses a copy that isn't as the project was prepared, which
+     * an earlier run's agent could have changed, were its sandbox to let it write there.
      */
-    async perform(planned: PlannedRun, found: Case, project: Project, prepared: string, urls: ApiServerUrls): Promise<PerformedRun> {
-        const { projects, filesystem, copyProject, repository, prepareHomes, startAgent, work, results, models, runTimeoutMinutes, host } = this.dependencies;
+    async perform(planned: PlannedRun, found: Case, project: Project, prepared: PreparedProject, urls: ApiServerUrls): Promise<PerformedRun> {
+        const { projects, filesystem, copyProject, repository, prepareHomes, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
 
         const directory = work.run(planned.id);
         filesystem.remove(directory);
-        copyProject(prepared, directory);
+        copyProject(prepared.directory, directory);
+        if (fingerprint(directory) !== prepared.fingerprint) {
+            throw new Error(`the copy of the prepared project in ${ directory } isn't as it was prepared, in ${ prepared.directory }: an earlier run's agent may have changed it`);
+        }
         projects.layOver(projects.at(directory), project, urls);
         const start = repository.start(directory, exclusionsOf(project.definition));
 

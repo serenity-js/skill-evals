@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AgentRuns, type StartAgent } from '../src/agent-runs.ts';
+import { AgentRuns, PreparedProject, type StartAgent } from '../src/agent-runs.ts';
 import { type AgentHomes, prepareAgentHomes } from '../src/agents/index.ts';
 import { CaseProjects } from '../src/case-references.ts';
 import { run } from '../src/child-processes.ts';
@@ -14,6 +14,7 @@ import { ResultsDirectory } from '../src/results/results-directory.ts';
 import type { PlannedRun } from '../src/results/schemas.ts';
 import { RunRepository } from '../src/run-repository.ts';
 import { Specs } from '../src/specs.ts';
+import { fingerprintOf } from '../src/tree.ts';
 import { Work } from '../src/work.ts';
 import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
@@ -41,6 +42,8 @@ describe("an agent's run", () => {
     let work: string;
     let out: string;
     let started: Started[];
+    // the prepared project as it was when it was prepared, when a spec takes its fingerprint before changing it
+    let preparedProject: PreparedProject | undefined;
     const host = { PATH: '/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1' };
 
     // the agent's own git, with none of the user's configuration
@@ -89,6 +92,7 @@ describe("an agent's run", () => {
             models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' },
             runTimeoutMinutes: 30,
             host,
+            fingerprint: fingerprintOf,
         });
     };
 
@@ -97,7 +101,7 @@ describe("an agent's run", () => {
     const perform = (startAgent: StartAgent, run = planned()) => {
         const read = specs();
         const found = read.cases.get(run.case)!;
-        return runsWith(startAgent).perform(run, found, read.projects.get(found.definition.project)!, prepared, urls);
+        return runsWith(startAgent).perform(run, found, read.projects.get(found.definition.project)!, preparedProject ?? PreparedProject.of(prepared, fingerprintOf(prepared)), urls);
     };
 
     beforeEach(() => {
@@ -106,6 +110,7 @@ describe("an agent's run", () => {
         work = join(root, 'work');
         out = join(root, 'out');
         started = [];
+        preparedProject = undefined;
         mkdirSync(join(prepared, 'node_modules'), { recursive: true });
         writeFileSync(join(prepared, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
     });
@@ -182,6 +187,20 @@ describe("an agent's run", () => {
         };
 
         await expect(perform(failing)).rejects.toThrow(/^the agent left a repository in app\/\.git, .*; and the agent's run failed: no space left on device$/);
+    });
+
+    it.each([
+        [ 'a skill file changed', () => writeFileSync(join(prepared, 'node_modules', 'skill.md'), '# changed\n') ],
+        [ 'a file added', () => writeFileSync(join(prepared, 'planted.ts'), 'export {};\n') ],
+        [ 'a link added', () => symlinkSync('/etc', join(prepared, 'node_modules', 'etc')) ],
+        [ 'a file removed', () => rmSync(join(prepared, 'package.json')) ],
+    ])("refuses to start a run whose copy of the prepared project isn't as it was prepared, with %s, as an earlier run's agent could have left it", async (_, change) => {
+        writeFileSync(join(prepared, 'node_modules', 'skill.md'), '# a skill\n');
+        preparedProject = PreparedProject.of(prepared, fingerprintOf(prepared));
+        change();
+
+        await expect(perform(agent())).rejects.toThrow(`the copy of the prepared project in ${ new Work(work).run('aaaa0001') } isn't as it was prepared, in ${ prepared }: an earlier run's agent may have changed it`);
+        expect(started).toEqual([]);
     });
 
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {

@@ -159,7 +159,9 @@ whose projects start from more than one template, a case they don't have, an age
 API server that's in use, and an `--out` that has runs already, before it prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
-`npx skills`, as a user would. Each run then gets a copy of that project, with its case's project laid over it, as
+`npx skills`, as a user would. It installs them, and runs `npx skills`, without any of your credentials, the agents'
+included, and takes a fingerprint of the project then. Each run then gets a copy of that project, refused unless it has
+that fingerprint, since an earlier run's agent may have changed the project, with its case's project laid over it, as
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
 harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
@@ -259,9 +261,6 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   harness's check of it and git's reading of it, so the diff misses what the agent changed, or shows what it didn't,
   or the harness's git reads configuration it planted. The harness's repositories should be where no agent's sandbox
   can write
-- **An earlier run's agent can change the project the later runs copy,** in `<work>/projects/`, if its sandbox lets it
-  write in `<work>`: a skill's files, or `node_modules`, which the later runs' diffs leave out. The harness should
-  check the project is as it prepared it before each run, or keep it where no agent's sandbox can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes
