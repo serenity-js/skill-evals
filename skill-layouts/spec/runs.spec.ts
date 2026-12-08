@@ -106,16 +106,36 @@ describe('spawnWithTimeout', () => {
         }
     });
 
-    it("rejects a command that can't start, and leaves no timer running that would keep the harness alive until its timeout", async () => {
-        const timers = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;
-        const before = timers();
+    it("rejects a command that can't start only once its output files are complete, however slowly they're finished", async () => {
+        const finished: string[] = [];
+        const slowly = (path: string) => new Writable({
+            write(_chunk, _encoding, done) {
+                done();
+            },
+            final(done) {
+                setTimeout(() => {
+                    finished.push(path);
+                    done();
+                }, 200);
+            },
+        });
 
         await expect(spawnWithTimeout(join(directory, 'no-such-agent'), [], {
-            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000,
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, openOutput: slowly,
         })).rejects.toThrow(/ENOENT/);
 
-        expect(timers()).toBe(before);
+        expect(finished.sort()).toEqual([ join(directory, 'stderr'), join(directory, 'stdout') ]);
     });
+
+    it("leaves nothing running when a command can't start, which would keep the harness alive until the command's timeout", () => {
+        // in a process of its own, whose exit says whether anything was left running
+        const script = `import { spawnWithTimeout } from ${ JSON.stringify(join(import.meta.dirname, '..', 'src', 'child-processes.ts')) };
+            await spawnWithTimeout('/no-such-agent', [], { cwd: ${ JSON.stringify(directory) }, env: process.env, stdout: ${ JSON.stringify(join(directory, 'stdout')) }, stderr: ${ JSON.stringify(join(directory, 'stderr')) }, timeoutMs: 60_000 }).catch(() => undefined);`;
+        const started = Date.now();
+        execFileSync(process.execPath, [ '--input-type=module', '-e', script ], { stdio: 'ignore', timeout: 30_000 });
+
+        expect(Date.now() - started).toBeLessThan(10_000);
+    }, 40_000);
 
     it('stops every process the agent left in its group when it exits in time, so none of them goes on changing its working copy', async () => {
         // as in the spec below: the FIFO's reader ends when the child that holds it exits, which an agent's exit alone
@@ -130,7 +150,7 @@ describe('spawnWithTimeout', () => {
         await childExited;
 
         expect(result).toMatchObject({ exitCode: 0, timedOut: false });
-    });
+    }, 20_000);
 
     it('stops the agent, and every process it started, when it runs out of time, and says it timed out', async () => {
         // the agent's child holds the write end of a FIFO, and nothing else does, so the reader's end of it comes exactly

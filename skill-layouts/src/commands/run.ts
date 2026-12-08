@@ -73,8 +73,9 @@ const templateNameOf = (repository: string) => basename(repository.replace(/\/+$
 
 /**
  * Runs the agents on the cases of the specs directory, and saves each run's stream, log and diff in `args.out`. Before
- * it prepares anything, it refuses specs that aren't valid, a case they don't have, an agent that can't start, and
- * results that already have runs.
+ * it prepares anything, it refuses specs that aren't valid, a case they don't have, an agent that can't start, results
+ * that already have runs, specs whose projects don't start from one template, and a port of the local API server
+ * that's in use.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
     const { config, host, userHome, prepare, withServer, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;

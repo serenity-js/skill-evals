@@ -154,21 +154,33 @@ export function spawnWithTimeout(
         // changing its working copy, or holding its output open, once the agent has exited
         signalGroup('SIGKILL');
     });
+    // a command that can't start never exits, so nothing else stops its timer
+    let startError: Error | undefined;
     const closed = new Promise<number>((resolve, reject) => {
         child.on('error', error => {
-            // a command that can't start never exits, so nothing else stops its timer
             clearTimeout(timeout);
-            reject(error);
+            startError = error;
         });
         child.on('close', code => {
             clearTimeout(abandon);
-            resolve(code ?? exitCode ?? 1);
+            if (startError) {
+                reject(startError);
+            }
+            else {
+                resolve(code ?? exitCode ?? 1);
+            }
         });
     });
 
-    // the output files are read afterwards, so they have to be complete, not just the command finished
-    return Promise.all([ closed, ...outputs.map(output => finished(output)) ])
-        .then(([ exitCode ]) => ({ exitCode, durationMs: Date.now() - started, timedOut }));
+    // the output files are read afterwards, so they have to be complete, not just the command finished, whichever way
+    // it went
+    return Promise.allSettled([ closed, ...outputs.map(output => finished(output)) ]).then(([ command, ...written ]) => {
+        const failed = [ command, ...written ].find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) {
+            throw failed.reason;
+        }
+        return { exitCode: (command as PromiseFulfilledResult<number>).value, durationMs: Date.now() - started, timedOut };
+    });
 }
 
 /** A command that runs until it's stopped, such as the local API server. */
