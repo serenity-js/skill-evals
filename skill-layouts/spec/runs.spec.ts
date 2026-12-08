@@ -176,7 +176,7 @@ describe('spawnWithTimeout', () => {
         expect(Date.now() - started).toBeLessThan(3_000);
     }, 30_000);
 
-    it("waits for the other output only as long as graceMs, when a process that left the group holds it", async ({ onTestFinished }) => {
+    it('waits for the other output only as long as graceMs, when a process that left the group holds it', async ({ onTestFinished }) => {
         const failing = () => new Writable({
             write(_chunk, _encoding, done) {
                 done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
