@@ -249,7 +249,7 @@ describe('copyTree', () => {
         symlinkSync('../original', join(root, 'projects', 'link'));
         mkdirSync(join(root, 'elsewhere', 'runs'));
 
-        expect(() => copyTree(join(root, 'projects', 'link'), join(root, 'elsewhere', 'runs', 'r1'))).toThrow();
+        expect(() => copyTree(join(root, 'projects', 'link'), join(root, 'elsewhere', 'runs', 'r1'))).toThrow(`${ join(root, 'projects', 'link') } isn't a directory, so it isn't copied`);
         expect(lstatSync(join(root, 'elsewhere', 'original')).mode & 0o777).toBe(0o700);
         expect(lstatSync(join(root, 'elsewhere', 'original', 'id')).mode & 0o777).toBe(0o600);
     });

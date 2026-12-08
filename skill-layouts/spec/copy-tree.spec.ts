@@ -35,9 +35,11 @@ describe('copyTree, while something changes its copy', () => {
         chmodSync(join(root, 'from', 'skills', 'id'), 0o666);
         chmodSync(join(root, 'from', 'skills'), 0o777);
         chmodSync(join(root, 'from'), 0o777);
-        mkdirSync(join(root, 'victim'));
-        writeFileSync(join(root, 'victim', 'id'), 'secret\n');
-        chmodSync(join(root, 'victim', 'id'), 0o600);
+        // with the same paths as the copy, so a walk through a link to it would set their modes
+        mkdirSync(join(root, 'victim', 'skills'), { recursive: true });
+        writeFileSync(join(root, 'victim', 'skills', 'id'), 'secret\n');
+        chmodSync(join(root, 'victim', 'skills', 'id'), 0o600);
+        chmodSync(join(root, 'victim', 'skills'), 0o700);
         chmodSync(join(root, 'victim'), 0o700);
     });
     afterEach(() => {
@@ -45,20 +47,20 @@ describe('copyTree, while something changes its copy', () => {
         rmSync(root, { recursive: true, force: true });
     });
 
-    const victimModes = () => [ lstatSync(join(root, 'victim')).mode & 0o777, lstatSync(join(root, 'victim', 'id')).mode & 0o777 ];
+    const victimModes = () => [ 'victim', 'victim/skills', 'victim/skills/id' ].map(path => lstatSync(join(root, path)).mode & 0o777);
 
     it('sets no mode through a link in the copy, where the original has a directory', () => {
-        Object.assign(swapped, { path: 'skills', target: '../victim' });
+        Object.assign(swapped, { path: 'skills', target: '../victim/skills' });
 
         copyTree(join(root, 'from'), join(root, 'to'));
 
-        expect(victimModes()).toEqual([ 0o700, 0o600 ]);
+        expect(victimModes()).toEqual([ 0o700, 0o700, 0o600 ]);
     });
 
     it('refuses a copy that is a link, setting no mode through it', () => {
         Object.assign(swapped, { path: '.', target: join(root, 'victim') });
 
         expect(() => copyTree(join(root, 'from'), join(root, 'to'))).toThrow(`${ join(root, 'to') } isn't a directory once copied, so its modes aren't set`);
-        expect(victimModes()).toEqual([ 0o700, 0o600 ]);
+        expect(victimModes()).toEqual([ 0o700, 0o700, 0o600 ]);
     });
 });
