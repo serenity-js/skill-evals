@@ -159,9 +159,10 @@ whose projects start from more than one template, a case they don't have, an age
 API server that's in use, and an `--out` that has runs already, before it prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
-`npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment, your
-proxies and certificate authorities, but none of the credentials it holds, the agents' included, and takes a
-fingerprint of the project then. Each run then gets a copy of that project, refused unless it has
+`npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
+proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
+credentials, the agents' included, nor its `npm_config_*` settings: npm reads yours from `~/.npmrc`. It takes a
+fingerprint of the project then. Each run then gets a copy of that project, with its modes, refused unless it has
 that fingerprint, since an earlier run's agent may have changed the project, with its case's project laid over it, as
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
@@ -260,8 +261,9 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
 - **A process an agent started that left its process group, with `setsid`, outlives the agent.** Nothing stops it,
   and if the agent's sandbox lets it write in `<work>`, it can change the harness's repository of its run between the
   harness's check of it and git's reading of it, so the diff misses what the agent changed, or shows what it didn't,
-  or the harness's git reads configuration it planted. The harness's repositories should be where no agent's sandbox
-  can write
+  or the harness's git reads configuration it planted. It can change a later run's copy of the prepared project, too,
+  once the harness has checked its fingerprint. The harness's repositories and the runs' copies should be where no
+  other run's agent can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes

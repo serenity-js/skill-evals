@@ -1,7 +1,6 @@
 // run <specs>: runs the agents on the cases of a specs directory, each case by each agent, as many times as it's
 // repeated, in a random order, each in a working copy of its own, and saves what each run left: the agent's stream and
 // log, and the diff of what it changed. The project the runs start from has the skills the packages ship.
-import { cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -19,7 +18,7 @@ import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirector
 import { ResultsDirectory } from '../results/results-directory.ts';
 import { RunRepository } from '../run-repository.ts';
 import { preflightProblems } from '../runs.ts';
-import { fingerprintOf } from '../tree.ts';
+import { copyTree, fingerprintOf } from '../tree.ts';
 import { Work } from '../work.ts';
 import { WorkingCopyPaths } from '../working-copy-paths.ts';
 import { counted, templateOf, validSpecs } from './specs-directory.ts';
@@ -110,7 +109,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const runs = new AgentRuns({
         projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
         filesystem,
-        copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
+        copyProject: copyTree,
         repository: new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories }),
         prepareHomes: prepareAgentHomes,
         startAgent,

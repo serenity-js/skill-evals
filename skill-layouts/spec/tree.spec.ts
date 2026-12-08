@@ -1,10 +1,10 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { filesUnder, fingerprintOf, gitEntriesUnder, hashOf } from '../src/tree.ts';
+import { copyTree, filesUnder, fingerprintOf, gitEntriesUnder, hashOf } from '../src/tree.ts';
 
 describe('hashOf', () => {
 
@@ -165,6 +165,24 @@ describe('fingerprintOf', () => {
         expect(fingerprintOf(root)).not.toBe(file);
     });
 
+    it("changes with the directory's own mode, or the directory replaced by a link to one just like it", () => {
+        const before = fingerprintOf(root);
+        chmodSync(root, 0o777);
+        expect(fingerprintOf(root)).not.toBe(before);
+        chmodSync(root, 0o700);
+
+        const moved = `${ root }-moved`;
+        renameSync(root, moved);
+        symlinkSync(moved, root);
+        try {
+            expect(fingerprintOf(root)).not.toBe(before);
+        }
+        finally {
+            rmSync(root);
+            renameSync(moved, root);
+        }
+    });
+
     it("tells two files from one whose contents spell out the other's entry", () => {
         const two = mkdtempSync(join(tmpdir(), 'skill-layouts-fingerprint-'));
         const one = mkdtempSync(join(tmpdir(), 'skill-layouts-fingerprint-'));
@@ -178,6 +196,41 @@ describe('fingerprintOf', () => {
         finally {
             rmSync(two, { recursive: true, force: true });
             rmSync(one, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('copyTree', () => {
+
+    let root: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-copy-'));
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('copies a tree with every mode as it was, those the umask would mask too, and its links as they are', () => {
+        const from = join(root, 'from');
+        mkdirSync(join(from, 'shared'), { recursive: true });
+        mkdirSync(join(from, 'private'));
+        writeFileSync(join(from, 'shared', 'writable.md'), '# anyone\n', { mode: 0o666 });
+        writeFileSync(join(from, 'private', 'secret.md'), '# me\n');
+        symlinkSync('../shared/writable.md', join(from, 'private', 'link.md'));
+        chmodSync(join(from, 'shared', 'writable.md'), 0o666);
+        chmodSync(join(from, 'shared'), 0o777);
+        chmodSync(join(from, 'private', 'secret.md'), 0o400);
+        chmodSync(join(from, 'private'), 0o500);
+        chmodSync(from, 0o750);
+        try {
+            copyTree(from, join(root, 'to'));
+
+            expect(fingerprintOf(join(root, 'to'))).toBe(fingerprintOf(from));
+            expect(lstatSync(join(root, 'to', 'shared', 'writable.md')).mode & 0o777).toBe(0o666);
+            expect(readlinkSync(join(root, 'to', 'private', 'link.md'))).toBe('../shared/writable.md');
+        }
+        finally {
+            chmodSync(join(from, 'private'), 0o700);
+            chmodSync(join(root, 'to', 'private'), 0o700);
         }
     });
 });

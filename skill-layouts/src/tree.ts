@@ -4,7 +4,7 @@
 // them), so a link here is skipped, not descended into. Nor may it have a .git, such as a clone left in an example,
 // which git would take for a repository's, so the walk refuses one, rather than read it as files.
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import fg from 'fast-glob';
@@ -54,28 +54,53 @@ export function hashOf(path: string): string {
     return `sha256:${ hash.digest('hex') }`;
 }
 
+/** Each entry under `directory`, its path relative to it, and its kind, links not followed, sorted by code unit */
+function entriesUnder(directory: string) {
+    return fg.sync('**', { ...WALK, cwd: directory, onlyFiles: false, objectMode: true })
+        .sort((one, other) => one.path < other.path ? -1 : one.path > other.path ? 1 : 0);
+}
+
+const modeOf = (path: string) => (lstatSync(path).mode & 0o7777).toString(8);
+
 /**
- * A SHA-256 of everything under `directory`, as it is: each entry's path, kind and mode, a file's contents, and where a
- * link points, without following it. So it changes with any file, link or directory added, removed or changed, its
- * mode too, hidden ones too, as the harness's repository of a run would, were the agent to write in it. A file counts
- * by its contents' own SHA-256, of a fixed length, so no file's contents can pass for other entries.
+ * A SHA-256 of `directory` and everything under it, as it is: its own kind and mode, each entry's path, kind and mode,
+ * a file's contents, and where a link points, without following it. So it changes with any file, link or directory
+ * added, removed or changed, its mode too, hidden ones too, as the harness's repository of a run would, were the agent
+ * to write in it, and with the directory itself replaced by a link, which it doesn't follow either. A file counts by
+ * its contents' own SHA-256, of a fixed length, so no file's contents can pass for other entries.
  */
 export function fingerprintOf(directory: string): string {
     const hash = createHash('sha256');
-    const entries = fg.sync('**', { ...WALK, cwd: directory, onlyFiles: false, objectMode: true }).sort((one, other) => one.path.localeCompare(other.path));
-    for (const { path, dirent } of entries) {
+    if (lstatSync(directory).isSymbolicLink()) {
+        return `sha256:${ hash.update(`root link\0${ readlinkSync(directory) }\0`).digest('hex') }`;
+    }
+    hash.update(`root\0${ modeOf(directory) }\0`);
+    for (const { path, dirent } of entriesUnder(directory)) {
         const location = join(directory, path);
         if (dirent.isSymbolicLink()) {
             hash.update(`link\0${ path }\0${ readlinkSync(location) }\0`);
-            continue;
         }
-        const mode = (lstatSync(location).mode & 0o7777).toString(8);
-        if (dirent.isFile()) {
-            hash.update(`file\0${ path }\0${ mode }\0${ createHash('sha256').update(readFileSync(location)).digest('hex') }\0`);
+        else if (dirent.isFile()) {
+            hash.update(`file\0${ path }\0${ modeOf(location) }\0${ createHash('sha256').update(readFileSync(location)).digest('hex') }\0`);
         }
         else {
-            hash.update(`${ dirent.isDirectory() ? 'directory' : 'other' }\0${ path }\0${ mode }\0`);
+            hash.update(`${ dirent.isDirectory() ? 'directory' : 'other' }\0${ path }\0${ modeOf(location) }\0`);
         }
     }
     return `sha256:${ hash.digest('hex') }`;
+}
+
+/**
+ * Copies the directory `from`, with everything under it, to `to`, keeping its links as they are, and every mode as it
+ * was: cpSync masks a copied file's mode with the umask, so a copy would have another fingerprint than its original.
+ * The modes are set deepest first, so a directory that can't be written or searched any more has its own set last.
+ */
+export function copyTree(from: string, to: string): void {
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+    for (const { path, dirent } of entriesUnder(from).reverse()) {
+        if (! dirent.isSymbolicLink()) {
+            chmodSync(join(to, path), lstatSync(join(from, path)).mode & 0o7777);
+        }
+    }
+    chmodSync(to, lstatSync(from).mode & 0o7777);
 }

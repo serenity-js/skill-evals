@@ -55,7 +55,7 @@ export interface PerformedRun extends Finished {
 export interface AgentRunsDependencies {
     projects: CaseProjects;
     filesystem: Pick<Filesystem, 'remove' | 'makeDirectory' | 'writeFile'>;
-    /** Copies the prepared project, with its node_modules, keeping its links as they are */
+    /** Copies the prepared project, with its node_modules, keeping its links and modes as they are */
     copyProject: (from: string, to: string) => void;
     repository: RunRepository;
     /** Empty homes for a run, in `directory`, with npm's cache, which every run shares, in `npmCache` */

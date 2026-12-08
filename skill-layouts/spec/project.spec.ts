@@ -322,7 +322,7 @@ describe('withoutSkills', () => {
         }
     });
 
-    it('gives npm the proxies and certificate authorities the host names, so it reaches the registry as the user would', () => {
+    it('gives npm the proxies and certificate authorities the host names', () => {
         const bin = join(root, 'bin');
         const recorded = join(root, 'npm.env');
         mkdirSync(bin);

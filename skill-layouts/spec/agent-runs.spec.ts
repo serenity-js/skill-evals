@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +14,7 @@ import { ResultsDirectory } from '../src/results/results-directory.ts';
 import type { PlannedRun } from '../src/results/schemas.ts';
 import { RunRepository } from '../src/run-repository.ts';
 import { Specs } from '../src/specs.ts';
-import { fingerprintOf } from '../src/tree.ts';
+import { copyTree, fingerprintOf } from '../src/tree.ts';
 import { Work } from '../src/work.ts';
 import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
@@ -83,7 +83,7 @@ describe("an agent's run", () => {
         return new AgentRuns({
             projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
             filesystem,
-            copyProject: (from, to) => cpSync(from, to, { recursive: true, verbatimSymlinks: true }),
+            copyProject: copyTree,
             repository: new RunRepository({ run, filesystem, host, repositories: new Work(work).repositories }),
             prepareHomes: (directory, npmCache): AgentHomes => prepareAgentHomes(directory, npmCache),
             startAgent,
@@ -195,6 +195,10 @@ describe("an agent's run", () => {
         [ 'a link added', () => symlinkSync('/etc', join(prepared, 'node_modules', 'etc')) ],
         [ 'a file removed', () => rmSync(join(prepared, 'package.json')) ],
         [ "a file's mode changed", () => chmodSync(join(prepared, 'package.json'), 0o755) ],
+        [ 'the project replaced by a link to one just like it', () => {
+            renameSync(prepared, `${ prepared }-elsewhere`);
+            symlinkSync(`${ prepared }-elsewhere`, prepared);
+        } ],
     ])("refuses to start a run whose copy of the prepared project isn't as it was prepared, with %s, as an earlier run's agent could have left it", async (_, change) => {
         writeFileSync(join(prepared, 'node_modules', 'skill.md'), '# a skill\n');
         preparedProject = runsWith(agent()).prepared(prepared);
@@ -202,6 +206,16 @@ describe("an agent's run", () => {
 
         await expect(perform(agent())).rejects.toThrow(`the copy of the prepared project in ${ new Work(work).run('aaaa0001') } isn't as it was prepared, in ${ prepared }: an earlier run's agent may have changed it`);
         expect(started).toEqual([]);
+    });
+
+    it('starts a run from a copy of a project with files whose modes the umask would mask', async () => {
+        chmodSync(join(prepared, 'package.json'), 0o666);
+        mkdirSync(join(prepared, 'shared'), { mode: 0o777 });
+        chmodSync(join(prepared, 'shared'), 0o777);
+
+        await perform(agent());
+
+        expect(started).toHaveLength(1);
     });
 
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {
