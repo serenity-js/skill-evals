@@ -93,12 +93,17 @@ export function fingerprintOf(directory: string): string {
 /**
  * Copies the directory `from`, with everything under it, to `to`, keeping its links as they are, and every mode as it
  * was: cpSync masks a copied file's mode with the umask, so a copy would have another fingerprint than its original.
- * The modes are set deepest first, so a directory that can't be written or searched any more has its own set last.
+ * The modes are set deepest first, so a directory that can't be written any more has its own set last. It refuses a
+ * `from` that's a link, whose copy, a link too, could point somewhere else, whose modes it would then set.
  */
 export function copyTree(from: string, to: string): void {
+    if (! lstatSync(from).isDirectory()) {
+        throw new Error(`${ from } isn't a directory, so it isn't copied`);
+    }
     cpSync(from, to, { recursive: true, verbatimSymlinks: true });
     for (const { path, dirent } of entriesUnder(from).reverse()) {
-        if (! dirent.isSymbolicLink()) {
+        // cpSync copies files, directories and links only, so a named pipe or a socket has no copy to set
+        if (dirent.isFile() || dirent.isDirectory()) {
             chmodSync(join(to, path), lstatSync(join(from, path)).mode & 0o7777);
         }
     }

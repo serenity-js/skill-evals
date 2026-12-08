@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -230,7 +230,28 @@ describe('copyTree', () => {
         }
         finally {
             chmodSync(join(from, 'private'), 0o700);
-            chmodSync(join(root, 'to', 'private'), 0o700);
+            if (existsSync(join(root, 'to', 'private'))) {
+                chmodSync(join(root, 'to', 'private'), 0o700);
+            }
         }
+    });
+
+    it('refuses to copy a link, changing no mode where its copy would point, which may not be where it points', () => {
+        // the link points at the original, from where it is, and at the victim, from where its copy would be
+        mkdirSync(join(root, 'original'), { mode: 0o755 });
+        writeFileSync(join(root, 'original', 'id'), 'original\n');
+        chmodSync(join(root, 'original', 'id'), 0o666);
+        mkdirSync(join(root, 'elsewhere', 'victim'), { recursive: true });
+        writeFileSync(join(root, 'elsewhere', 'victim', 'id'), 'secret\n');
+        chmodSync(join(root, 'elsewhere', 'victim', 'id'), 0o600);
+        chmodSync(join(root, 'elsewhere', 'victim'), 0o700);
+        mkdirSync(join(root, 'projects'));
+        symlinkSync('../original', join(root, 'projects', 'link'));
+        mkdirSync(join(root, 'elsewhere', 'runs'));
+        writeFileSync(join(root, 'elsewhere', 'runs', 'placeholder'), '');
+
+        expect(() => copyTree(join(root, 'projects', 'link'), join(root, 'elsewhere', 'runs', 'r1'))).toThrow(`${ join(root, 'projects', 'link') } isn't a directory, so it isn't copied`);
+        expect(lstatSync(join(root, 'elsewhere', 'victim')).mode & 0o777).toBe(0o700);
+        expect(lstatSync(join(root, 'elsewhere', 'victim', 'id')).mode & 0o777).toBe(0o600);
     });
 });

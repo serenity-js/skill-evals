@@ -162,8 +162,9 @@ It packs the packages, installs them into a copy of the template at the projects
 `npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
 proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
 credentials, the agents' included, nor its `npm_config_*` settings: npm reads yours from `~/.npmrc`. It takes a
-fingerprint of the project then. Each run then gets a copy of that project, with its modes, refused unless it has
-that fingerprint, since an earlier run's agent may have changed the project, with its case's project laid over it, as
+fingerprint of the project then. Each run is refused unless the project still has that fingerprint, since an earlier
+run's agent may have changed it, and then gets a copy of it, with its modes, refused unless it has that fingerprint too,
+with its case's project laid over it, as
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
 harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write

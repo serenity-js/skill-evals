@@ -88,17 +88,31 @@ export class AgentRuns {
     /**
      * Runs the planned run's agent on `found`, its case, in a copy of `prepared`, the project with the packages
      * installed, with `project` laid over it, and the local API server's `urls` filled in. Saves the agent's stream,
-     * its log and the run's diff in the run's results. It refuses a copy that isn't as the project was prepared, which
-     * an earlier run's agent could have changed, were its sandbox to let it write there.
+     * its log and the run's diff in the run's results. It refuses a project that isn't as it was prepared, which an
+     * earlier run's agent could have changed, were its sandbox to let it write there, before copying it, and a copy
+     * that isn't as the project is.
      */
     async perform(planned: PlannedRun, found: Case, project: Project, prepared: PreparedProject, urls: ApiServerUrls): Promise<PerformedRun> {
         const { projects, filesystem, copyProject, repository, prepareHomes, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
 
+        // the project is checked before it's copied, since copying one an agent changed, such as to a link, or with a
+        // directory no one can read, could change files elsewhere, or stop the harness, and its copy is checked after
+        let now: string | undefined;
+        let unreadable: unknown;
+        try {
+            now = fingerprint(prepared.directory);
+        }
+        catch (error) {
+            unreadable = error;
+        }
+        if (now !== prepared.fingerprint) {
+            throw new Error(`the prepared project, in ${ prepared.directory }, isn't as it was prepared: an earlier run's agent may have changed it`, unreadable === undefined ? undefined : { cause: unreadable });
+        }
         const directory = work.run(planned.id);
         filesystem.remove(directory);
         copyProject(prepared.directory, directory);
         if (fingerprint(directory) !== prepared.fingerprint) {
-            throw new Error(`the copy of the prepared project in ${ directory } isn't as it was prepared, in ${ prepared.directory }: an earlier run's agent may have changed it`);
+            throw new Error(`the copy of the prepared project in ${ directory } isn't as the project, in ${ prepared.directory }, is: it may have a named pipe or a socket, which aren't copied, or something changed one of them while it was copied`);
         }
         projects.layOver(projects.at(directory), project, urls);
         const start = repository.start(directory, exclusionsOf(project.definition));

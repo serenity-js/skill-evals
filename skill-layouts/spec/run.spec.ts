@@ -158,7 +158,7 @@ describe('the run command', () => {
             return agent(command, startArgs, options);
         };
 
-        await expect(runCases(args, dependencies({ startAgent: tampering }))).rejects.toThrow(/^3 of 4 runs couldn't be run: aaaa0002 \(the copy of the prepared project in .* isn't as it was prepared/);
+        await expect(runCases(args, dependencies({ startAgent: tampering }))).rejects.toThrow(/^3 of 4 runs couldn't be run: aaaa0002 \(the prepared project, in .*, isn't as it was prepared: an earlier run's agent may have changed it\)/);
         expect(started.length).toBe(1);
     });
 
