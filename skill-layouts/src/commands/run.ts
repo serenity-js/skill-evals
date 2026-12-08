@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import type { CommandModule } from 'yargs';
 
-import { AgentRuns, PreparedProject, type StartAgent } from '../agent-runs.ts';
+import { AgentRuns, type StartAgent } from '../agent-runs.ts';
 import { adapterOf, type Agent, AGENTS, NOT_INSTALLED, prepareAgentHomes } from '../agents/index.ts';
 import type { ApiServerUrls } from '../api-server.ts';
 import { CaseProjects } from '../case-references.ts';
@@ -103,8 +103,6 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
     await checkPort();
     const prepared = prepare({ directory: args.template, commit }, results.lockfile(templateNameOf(repository)));
-    // as the project is now, before any run, so a run whose copy of it isn't can be refused
-    const project = PreparedProject.of(prepared, fingerprintOf(prepared));
     const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
     results.savePlan(plan);
     log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
@@ -123,6 +121,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         host,
         fingerprint: fingerprintOf,
     });
+    // as the project is now, before any run, so a run whose copy of it isn't can be refused
+    const project = runs.prepared(prepared);
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];

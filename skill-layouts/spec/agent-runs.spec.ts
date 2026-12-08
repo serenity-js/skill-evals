@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AgentRuns, PreparedProject, type StartAgent } from '../src/agent-runs.ts';
+import { AgentRuns, type PreparedProject, type StartAgent } from '../src/agent-runs.ts';
 import { type AgentHomes, prepareAgentHomes } from '../src/agents/index.ts';
 import { CaseProjects } from '../src/case-references.ts';
 import { run } from '../src/child-processes.ts';
@@ -101,7 +101,7 @@ describe("an agent's run", () => {
     const perform = (startAgent: StartAgent, run = planned()) => {
         const read = specs();
         const found = read.cases.get(run.case)!;
-        return runsWith(startAgent).perform(run, found, read.projects.get(found.definition.project)!, preparedProject ?? PreparedProject.of(prepared, fingerprintOf(prepared)), urls);
+        return runsWith(startAgent).perform(run, found, read.projects.get(found.definition.project)!, preparedProject ?? runsWith(startAgent).prepared(prepared), urls);
     };
 
     beforeEach(() => {
@@ -194,9 +194,10 @@ describe("an agent's run", () => {
         [ 'a file added', () => writeFileSync(join(prepared, 'planted.ts'), 'export {};\n') ],
         [ 'a link added', () => symlinkSync('/etc', join(prepared, 'node_modules', 'etc')) ],
         [ 'a file removed', () => rmSync(join(prepared, 'package.json')) ],
+        [ "a file's mode changed", () => chmodSync(join(prepared, 'package.json'), 0o755) ],
     ])("refuses to start a run whose copy of the prepared project isn't as it was prepared, with %s, as an earlier run's agent could have left it", async (_, change) => {
         writeFileSync(join(prepared, 'node_modules', 'skill.md'), '# a skill\n');
-        preparedProject = PreparedProject.of(prepared, fingerprintOf(prepared));
+        preparedProject = runsWith(agent()).prepared(prepared);
         change();
 
         await expect(perform(agent())).rejects.toThrow(`the copy of the prepared project in ${ new Work(work).run('aaaa0001') } isn't as it was prepared, in ${ prepared }: an earlier run's agent may have changed it`);

@@ -39,6 +39,10 @@ export class PreparedProject {
     toString(): string {
         return this.directory;
     }
+
+    toJSON(): { directory: string, fingerprint: string } {
+        return { directory: this.directory, fingerprint: this.fingerprint };
+    }
 }
 
 /** How an agent's run went, as the harness saw it */
@@ -64,7 +68,7 @@ export interface AgentRunsDependencies {
     runTimeoutMinutes: number;
     /** The environment the harness runs in, whose basics and credentials the agents get some of */
     host: NodeJS.ProcessEnv;
-    /** What fingerprintOf says of a directory: every entry's path and kind, a file's contents and a link's target */
+    /** What fingerprintOf says of a directory: every entry's path, kind and mode, a file's contents and a link's target */
     fingerprint: (directory: string) => string;
 }
 
@@ -74,6 +78,11 @@ export class AgentRuns {
 
     constructor(dependencies: AgentRunsDependencies) {
         this.dependencies = dependencies;
+    }
+
+    /** The project in `directory`, as it is now, once it's prepared and before any run, which every run's copy is to match */
+    prepared(directory: string): PreparedProject {
+        return PreparedProject.of(directory, this.dependencies.fingerprint(directory));
     }
 
     /**

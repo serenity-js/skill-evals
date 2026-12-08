@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -151,5 +151,33 @@ describe('fingerprintOf', () => {
         mkdirSync(join(root, 'refs'));
 
         expect(fingerprintOf(root)).not.toBe(before);
+    });
+
+    it("changes with a file's or a directory's mode", () => {
+        chmodSync(join(root, 'config'), 0o755);
+        const before = fingerprintOf(root);
+
+        chmodSync(join(root, 'config'), 0o644);
+        const file = fingerprintOf(root);
+        expect(file).not.toBe(before);
+
+        chmodSync(join(root, 'info'), 0o700);
+        expect(fingerprintOf(root)).not.toBe(file);
+    });
+
+    it("tells two files from one whose contents spell out the other's entry", () => {
+        const two = mkdtempSync(join(tmpdir(), 'skill-layouts-fingerprint-'));
+        const one = mkdtempSync(join(tmpdir(), 'skill-layouts-fingerprint-'));
+        try {
+            writeFileSync(join(two, 'a.md'), 'A');
+            writeFileSync(join(two, 'b.md'), 'B');
+            writeFileSync(join(one, 'a.md'), 'A\0file\0b.md\0B');
+
+            expect(fingerprintOf(one)).not.toBe(fingerprintOf(two));
+        }
+        finally {
+            rmSync(two, { recursive: true, force: true });
+            rmSync(one, { recursive: true, force: true });
+        }
     });
 });

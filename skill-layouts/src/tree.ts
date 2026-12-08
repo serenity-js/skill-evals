@@ -4,7 +4,7 @@
 // them), so a link here is skipped, not descended into. Nor may it have a .git, such as a clone left in an example,
 // which git would take for a repository's, so the walk refuses one, rather than read it as files.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import fg from 'fast-glob';
@@ -55,9 +55,10 @@ export function hashOf(path: string): string {
 }
 
 /**
- * A SHA-256 of everything under `directory`, as it is: each entry's path and kind, a file's contents, and where a link
- * points, without following it. So it changes with any file, link or directory added, removed or changed, hidden ones
- * too, as the harness's repository of a run would, were the agent to write in it.
+ * A SHA-256 of everything under `directory`, as it is: each entry's path, kind and mode, a file's contents, and where a
+ * link points, without following it. So it changes with any file, link or directory added, removed or changed, its
+ * mode too, hidden ones too, as the harness's repository of a run would, were the agent to write in it. A file counts
+ * by its contents' own SHA-256, of a fixed length, so no file's contents can pass for other entries.
  */
 export function fingerprintOf(directory: string): string {
     const hash = createHash('sha256');
@@ -66,12 +67,14 @@ export function fingerprintOf(directory: string): string {
         const location = join(directory, path);
         if (dirent.isSymbolicLink()) {
             hash.update(`link\0${ path }\0${ readlinkSync(location) }\0`);
+            continue;
         }
-        else if (dirent.isFile()) {
-            hash.update(`file\0${ path }\0`).update(readFileSync(location)).update('\0');
+        const mode = (lstatSync(location).mode & 0o7777).toString(8);
+        if (dirent.isFile()) {
+            hash.update(`file\0${ path }\0${ mode }\0${ createHash('sha256').update(readFileSync(location)).digest('hex') }\0`);
         }
         else {
-            hash.update(`${ dirent.isDirectory() ? 'directory' : 'other' }\0${ path }\0`);
+            hash.update(`${ dirent.isDirectory() ? 'directory' : 'other' }\0${ path }\0${ mode }\0`);
         }
     }
     return `sha256:${ hash.digest('hex') }`;
