@@ -263,8 +263,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   and if the agent's sandbox lets it write in `<work>`, it can change the harness's repository of its run between the
   harness's check of it and git's reading of it, so the diff misses what the agent changed, or shows what it didn't,
   or the harness's git reads configuration it planted. It can change a later run's copy of the prepared project, too,
-  once the harness has checked its fingerprint. The harness's repositories and the runs' copies should be where no
-  other run's agent can write
+  once the harness has checked its fingerprint, or put a link in it while the harness sets its modes, which the
+  harness would follow. And an agent that can write in `<work>` could replace `<work>/runs` with a link, so that a
+  later run's copy is removed and made somewhere else. The harness's repositories and the runs' copies should be where
+  no run's agent can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes

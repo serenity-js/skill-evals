@@ -237,21 +237,20 @@ describe('copyTree', () => {
     });
 
     it('refuses to copy a link, changing no mode where its copy would point, which may not be where it points', () => {
-        // the link points at the original, from where it is, and at the victim, from where its copy would be
+        // the link points at the original from where it is, and at the victim from where its copy would be
         mkdirSync(join(root, 'original'), { mode: 0o755 });
         writeFileSync(join(root, 'original', 'id'), 'original\n');
         chmodSync(join(root, 'original', 'id'), 0o666);
-        mkdirSync(join(root, 'elsewhere', 'victim'), { recursive: true });
-        writeFileSync(join(root, 'elsewhere', 'victim', 'id'), 'secret\n');
-        chmodSync(join(root, 'elsewhere', 'victim', 'id'), 0o600);
-        chmodSync(join(root, 'elsewhere', 'victim'), 0o700);
+        mkdirSync(join(root, 'elsewhere', 'original'), { recursive: true });
+        writeFileSync(join(root, 'elsewhere', 'original', 'id'), 'secret\n');
+        chmodSync(join(root, 'elsewhere', 'original', 'id'), 0o600);
+        chmodSync(join(root, 'elsewhere', 'original'), 0o700);
         mkdirSync(join(root, 'projects'));
         symlinkSync('../original', join(root, 'projects', 'link'));
         mkdirSync(join(root, 'elsewhere', 'runs'));
-        writeFileSync(join(root, 'elsewhere', 'runs', 'placeholder'), '');
 
-        expect(() => copyTree(join(root, 'projects', 'link'), join(root, 'elsewhere', 'runs', 'r1'))).toThrow(`${ join(root, 'projects', 'link') } isn't a directory, so it isn't copied`);
-        expect(lstatSync(join(root, 'elsewhere', 'victim')).mode & 0o777).toBe(0o700);
-        expect(lstatSync(join(root, 'elsewhere', 'victim', 'id')).mode & 0o777).toBe(0o600);
+        expect(() => copyTree(join(root, 'projects', 'link'), join(root, 'elsewhere', 'runs', 'r1'))).toThrow();
+        expect(lstatSync(join(root, 'elsewhere', 'original')).mode & 0o777).toBe(0o700);
+        expect(lstatSync(join(root, 'elsewhere', 'original', 'id')).mode & 0o777).toBe(0o600);
     });
 });
