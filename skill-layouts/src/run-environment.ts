@@ -18,6 +18,19 @@ export function basicsOf(host: NodeJS.ProcessEnv): Record<string, string> {
         .filter((entry): entry is [ string, string ] => entry[1] !== undefined && (ENVIRONMENT_BASICS.includes(entry[0]) || entry[0].startsWith('LC_'))));
 }
 
+// how the host reaches the network: its proxies, and the certificate authorities it trusts, such as a company's
+const NETWORK_SETTINGS = [ 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'NO_PROXY', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR' ];
+
+/**
+ * How the host reaches the network, for the commands that prepare a project, which npm installs from the registry: its
+ * proxies, and the certificate authorities it trusts. A proxy's URL may hold its own password, but no agent's
+ * credential. The runs and the checks reach only the local API server, so they don't get these.
+ */
+export function networkOf(host: NodeJS.ProcessEnv): Record<string, string> {
+    return Object.fromEntries(Object.entries(host)
+        .filter((entry): entry is [ string, string ] => entry[1] !== undefined && NETWORK_SETTINGS.includes(entry[0])));
+}
+
 /**
  * Whether `name` is a variable the harness's checks, their sandbox, or the agents rely on, which a project's directory
  * can't be named, since it would replace it: the basics, the locale, the proxies, npm's configuration, its cache

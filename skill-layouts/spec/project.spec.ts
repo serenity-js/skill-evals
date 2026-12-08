@@ -322,6 +322,31 @@ describe('withoutSkills', () => {
         }
     });
 
+    it('gives npm the proxies and certificate authorities the host names, so it reaches the registry as the user would', () => {
+        const bin = join(root, 'bin');
+        const recorded = join(root, 'npm.env');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'npm'), `#!/bin/sh\nenv > '${ recorded }'\nexec '${ execFileSync('which', [ 'npm' ], { encoding: 'utf8' }).trim() }' "$@"\n`, { mode: 0o755 });
+        const network = {
+            HTTP_PROXY: 'http://proxy.example:3128', HTTPS_PROXY: 'http://proxy.example:3128', http_proxy: 'http://proxy.example:3128', https_proxy: 'http://proxy.example:3128',
+            NO_PROXY: 'registry.example', no_proxy: 'registry.example', NODE_EXTRA_CA_CERTS: join(root, 'ca.pem'), SSL_CERT_FILE: join(root, 'ca.pem'), SSL_CERT_DIR: root,
+        };
+        const host = { ...process.env };
+        Object.assign(process.env, network, { PATH: `${ bin }:${ process.env.PATH }` });
+        try {
+            withoutSkills(packed, join(root, 'work'));
+        }
+        finally {
+            for (const name of Object.keys(network)) {
+                delete process.env[name];
+            }
+            Object.assign(process.env, host);
+        }
+
+        const recordedNetwork = Object.fromEntries(readFileSync(recorded, 'utf8').split('\n').filter(line => line.includes('=')).map(line => [ line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1) ]).filter(([ name ]) => name in network));
+        expect(recordedNetwork).toEqual(network);
+    });
+
     it('repacks the packages that ship skills without their skills/', () => {
         expect(filesIn(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha'])).toEqual([ 'package/index.js', 'package/package.json' ]);
     });

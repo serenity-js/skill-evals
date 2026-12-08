@@ -159,8 +159,9 @@ whose projects start from more than one template, a case they don't have, an age
 API server that's in use, and an `--out` that has runs already, before it prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
-`npx skills`, as a user would. It installs them, and runs `npx skills`, without any of your credentials, the agents'
-included, and takes a fingerprint of the project then. Each run then gets a copy of that project, refused unless it has
+`npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment, your
+proxies and certificate authorities, but none of the credentials it holds, the agents' included, and takes a
+fingerprint of the project then. Each run then gets a copy of that project, refused unless it has
 that fingerprint, since an earlier run's agent may have changed the project, with its case's project laid over it, as
 `check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
@@ -268,6 +269,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   parse, and record that they did; an unparseable line anywhere else should still stop the scoring
 - **Kiro's parser keeps only the last model the stream reports,** and its `modelAnswered` means the session started,
   not that a model answered
+- **Preparing the project runs its dependencies' install scripts as you, with your `HOME`.** They don't get the
+  credentials your environment holds, but they can read your files, such as the tokens in `~/.npmrc`. Another `HOME`
+  wouldn't stop them: Node.js's `os.userInfo()` gives them yours. The commands that prepare a project should run in a
+  sandbox that keeps them out of your home directory
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
   and the homes stay in `<work>` after the runs
 - **The checks are only sandboxed on macOS.** On Linux, `tsc` and `npm test` only run given `--unsandboxed`, with your
