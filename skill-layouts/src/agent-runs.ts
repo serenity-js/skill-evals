@@ -73,9 +73,14 @@ export class AgentRuns {
 
         const files = results.run(planned.id);
         filesystem.makeDirectory(files.directory);
-        const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 });
-        filesystem.writeFile(files.diff, repository.diffSince(directory, start));
-
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
+        try {
+            const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 });
+            return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
+        }
+        finally {
+            // what the agent changed is saved however its run ended, such as with its output lost, unless the diff
+            // itself is refused, which then says why
+            filesystem.writeFile(files.diff, repository.diffSince(directory, start));
+        }
     }
 }

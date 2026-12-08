@@ -168,12 +168,64 @@ describe('spawnWithTimeout', () => {
         const started = Date.now();
 
         await expect(spawnWithTimeout(process.execPath, [ '-e', script ], {
-            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, graceMs: 500,
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, graceMs: 10_000,
             // only the output the detached process holds can't be saved
             openOutput: path => path.endsWith('stdout') ? failing() : createWriteStream(path),
         })).rejects.toThrow('no space left on device');
-        expect(Date.now() - started).toBeLessThan(10_000);
+        // well within graceMs: the output that can't be saved is let go of at once, rather than waited for
+        expect(Date.now() - started).toBeLessThan(3_000);
     }, 30_000);
+
+    it("waits for the other output only as long as graceMs, when a process that left the group holds it", async ({ onTestFinished }) => {
+        const failing = () => new Writable({
+            write(_chunk, _encoding, done) {
+                done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+            },
+        });
+        const held = join(directory, 'held.pid');
+        onTestFinished(() => {
+            try {
+                process.kill(Number(readFileSync(held, 'utf8')), 'SIGKILL');
+            }
+            catch {
+                // gone already, or never started
+            }
+        });
+        // a detached sleep holds stderr, the output that can be saved, and stdout's can't
+        const script = [
+            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'ignore', 'inherit' ] })",
+            "require('fs').writeFileSync('held.pid', String(sleep.pid))",
+            'sleep.unref()',
+            "process.stdout.write('o')",
+            'setInterval(() => {}, 1000)',
+        ].join('; ');
+        const started = Date.now();
+
+        await expect(spawnWithTimeout(process.execPath, [ '-e', script ], {
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, graceMs: 1_000,
+            openOutput: path => path.endsWith('stdout') ? failing() : createWriteStream(path),
+        })).rejects.toThrow('no space left on device');
+        expect(Date.now() - started).toBeLessThan(5_000);
+    }, 30_000);
+
+    it('leaves no timer running once it has settled, whenever an output fails', () => {
+        // in a process of its own, whose exit says whether anything was left running: an output that fails after the
+        // command has closed, and one that fails as its timeout comes
+        const module = JSON.stringify(join(import.meta.dirname, '..', 'src', 'child-processes.ts'));
+        const failing = (after: number) => `() => new Writable({ write(_c, _e, done) { setTimeout(() => done(new Error('ENOSPC')), ${ after }); }, final(done) { setTimeout(() => done(new Error('ENOSPC')), ${ after }); } })`;
+        for (const [ after, timeoutMs ] of [ [ 100, 60_000 ], [ 395, 400 ] ]) {
+            const script = `import { Writable } from 'node:stream';
+                import { spawnWithTimeout } from ${ module };
+                await spawnWithTimeout(process.execPath, [ '-e', "process.stdout.write('o'); setTimeout(() => {}, ${ timeoutMs === 400 ? 5_000 : 0 })" ], {
+                    cwd: ${ JSON.stringify(directory) }, env: process.env, stdout: ${ JSON.stringify(join(directory, 'stdout')) }, stderr: ${ JSON.stringify(join(directory, 'stderr')) },
+                    timeoutMs: ${ timeoutMs }, graceMs: 20_000, openOutput: path => path.endsWith('stdout') ? (${ failing(after) })() : new Writable({ write(_c, _e, done) { done(); } }),
+                }).catch(() => undefined);`;
+            const started = Date.now();
+            execFileSync(process.execPath, [ '--input-type=module', '-e', script ], { stdio: 'ignore', timeout: 60_000 });
+
+            expect(Date.now() - started, `an output failing after ${ after } ms, with a timeout of ${ timeoutMs } ms`).toBeLessThan(10_000);
+        }
+    }, 120_000);
 
     it("keeps all of the other output when one can't be saved, however slowly the other is written", async () => {
         const failing = () => new Writable({

@@ -163,6 +163,17 @@ describe("an agent's run", () => {
         expect(performed.environment.join()).not.toContain('kiro-key');
     });
 
+    it("still saves the diff of what the agent changed when its run fails, such as when its output can't be saved, and says why it failed", async () => {
+        const failing: StartAgent = async (command, args, options) => {
+            await agent()(command, args, options);
+            throw new Error('no space left on device');
+        };
+
+        await expect(perform(failing)).rejects.toThrow('no space left on device');
+
+        expect(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').diff, 'utf8')).toContain('+++ b/src/farewell.ts');
+    });
+
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {
         await perform(agent());
         await perform(agent());

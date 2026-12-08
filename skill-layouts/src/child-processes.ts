@@ -103,7 +103,8 @@ export interface Finished {
 }
 
 // how long the command gets to stop after SIGTERM, before its process group is killed, and how long its output then
-// gets to close, before the harness stops waiting for it
+// gets to close, before the harness stops waiting for it; and how long the other output gets to close, when one can't
+// be saved
 const GRACE_MS = 10_000;
 
 /**
@@ -134,6 +135,8 @@ export async function spawnWithTimeout(
     let exitCode: number | undefined;
     let kill: NodeJS.Timeout | undefined;
     let abandon: NodeJS.Timeout | undefined;
+    // once the command has closed, there's nothing left to stop, or to wait for
+    let closedYet = false;
     // a process that left the group can keep the pipes open for ever, so in the end the harness closes them itself
     const stopWaiting = () => {
         child.stdout.destroy();
@@ -145,14 +148,16 @@ export async function spawnWithTimeout(
     // its file, for as long as `graceMs`, which is as long as a process that left the group may hold it open
     outputs.forEach((output, index) => output.on('error', () => {
         sources[index].destroy();
-        output.end();
-        signalGroup('SIGKILL');
-        abandon ??= setTimeout(stopWaiting, graceMs);
+        if (! closedYet) {
+            signalGroup('SIGKILL');
+            abandon ??= setTimeout(stopWaiting, graceMs);
+        }
     }));
     const timeout = setTimeout(() => {
         timedOut = true;
         signalGroup('SIGTERM');
         kill = setTimeout(() => signalGroup('SIGKILL'), graceMs);
+        clearTimeout(abandon);
         abandon = setTimeout(stopWaiting, 2 * graceMs);
     }, timeoutMs);
 
@@ -172,6 +177,7 @@ export async function spawnWithTimeout(
             startError = error;
         });
         child.on('close', code => {
+            closedYet = true;
             clearTimeout(abandon);
             if (startError) {
                 reject(startError);
