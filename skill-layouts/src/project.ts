@@ -7,6 +7,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 
 import { adapterOf, AGENTS } from './agents/index.ts';
 import { run as runToCompletion } from './child-processes.ts';
+import { basicsOf } from './run-environment.ts';
 import { type ProjectName, Work } from './work.ts';
 
 /** The packages the template depends on, all packed from the same build, so the template uses one build of the framework. */
@@ -39,9 +40,13 @@ interface Manifest {
 
 const posix = (path: string) => path.split(sep).join('/');
 
+/**
+ * Runs one of the commands that prepare a project, such as npm, npx, git and tar, with the basics of the harness's
+ * environment and none of its credentials: npm runs the install scripts of the project's dependencies, and npx runs the
+ * skills CLI, so neither gets the agents' credentials, or any other the user has exported.
+ */
 function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = {}): string {
-    // the user's whole environment, credentials included: a known issue, in the README
-    return runToCompletion(command, args, { cwd, env: { ...process.env, ...env }, stdio: [ 'ignore', 'pipe', 'pipe' ] });
+    return runToCompletion(command, args, { cwd, env: { ...basicsOf(process.env), ...env }, stdio: [ 'ignore', 'pipe', 'pipe' ] });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

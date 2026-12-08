@@ -271,10 +271,6 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   not that a model answered
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
   and the homes stay in `<work>` after the runs
-- **Preparing the project the references are checked in, or the runs start from, gives npm your whole environment.**
-  `project.ts` runs `npm install`, `npm pack` and `npx skills` with every variable you've exported, credentials
-  included, such as the credentials of the agents `run` runs, which it needs set, and `npm install` runs the install
-  scripts of the project's dependencies with them. They should get the basics the checks get, and no credentials
 - **The checks are only sandboxed on macOS.** On Linux, `tsc` and `npm test` only run given `--unsandboxed`, with your
   access to your files and the network. Linux needs a backend of its own, such as bubblewrap, as another
   `ChecksSandbox` in `sandbox.ts`, whose specs CI's Linux job would run

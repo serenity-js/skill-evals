@@ -296,6 +296,32 @@ describe('withoutSkills', () => {
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+    it("gives npm none of the harness's credentials, the agents' included, but what a command line needs to work", () => {
+        // an npm first on PATH that records the environment it's given, then runs the real one
+        const bin = join(root, 'bin');
+        const recorded = join(root, 'npm.env');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'npm'), `#!/bin/sh\nenv > '${ recorded }'\nexec '${ execFileSync('which', [ 'npm' ], { encoding: 'utf8' }).trim() }' "$@"\n`, { mode: 0o755 });
+        const credentials = { KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1', GH_TOKEN: 'gho_1', NPM_TOKEN: 'npm-token', AWS_SECRET_ACCESS_KEY: 'aws-secret' };
+        const host = { ...process.env };
+        Object.assign(process.env, credentials, { PATH: `${ bin }:${ process.env.PATH }` });
+        try {
+            withoutSkills(packed, join(root, 'work'));
+        }
+        finally {
+            for (const name of Object.keys(credentials)) {
+                delete process.env[name];
+            }
+            Object.assign(process.env, host);
+        }
+
+        const names = readFileSync(recorded, 'utf8').split('\n').map(line => line.split('=')[0]);
+        expect(names).toEqual(expect.arrayContaining([ 'PATH', 'HOME' ]));
+        for (const name of Object.keys(credentials)) {
+            expect(names, name).not.toContain(name);
+        }
+    });
+
     it('repacks the packages that ship skills without their skills/', () => {
         expect(filesIn(withoutSkills(packed, join(root, 'work'))['@serenity-js/mocha'])).toEqual([ 'package/index.js', 'package/package.json' ]);
     });
