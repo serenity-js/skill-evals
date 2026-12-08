@@ -119,6 +119,7 @@ export async function spawnWithTimeout(
 ): Promise<Finished> {
     const started = Date.now();
     const child = spawn(command, args, { cwd, env, detached: true, stdio: [ 'ignore', 'pipe', 'pipe' ] });
+    const sources = [ child.stdout, child.stderr ];
     const outputs = [ child.stdout.pipe(openOutput(stdout)), child.stderr.pipe(openOutput(stderr)) ];
 
     let timedOut = false;
@@ -139,15 +140,15 @@ export async function spawnWithTimeout(
         child.stderr.destroy();
         outputs.forEach(output => output.end());
     };
-    // an output that can't be written loses what the command prints, so the command is stopped, rather than left to
-    // fill its pipe and wait there until its timeout; and the harness stops waiting for its output, which a process
-    // that left the group could hold open for ever
-    for (const output of outputs) {
-        output.on('error', () => {
-            signalGroup('SIGKILL');
-            stopWaiting();
-        });
-    }
+    // an output that can't be written loses what the command prints to it, so the command is stopped, rather than left
+    // to fill its pipe and wait there until its timeout. That output's pipe is let go of; the other's still drains into
+    // its file, for as long as `graceMs`, which is as long as a process that left the group may hold it open
+    outputs.forEach((output, index) => output.on('error', () => {
+        sources[index].destroy();
+        output.end();
+        signalGroup('SIGKILL');
+        abandon ??= setTimeout(stopWaiting, graceMs);
+    }));
     const timeout = setTimeout(() => {
         timedOut = true;
         signalGroup('SIGTERM');

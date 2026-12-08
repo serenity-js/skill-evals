@@ -82,7 +82,7 @@ describe('spawnWithTimeout', () => {
     it('resolves after the deadline, with timedOut, though a process that left the group keeps the output open', async () => {
         // a detached sleep, in a process group of its own, inherits the output, and outlives its parent
         const script = [
-            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'ignore' ] })",
+            "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'inherit' ] })",
             "require('fs').writeFileSync('held.pid', String(sleep.pid))",
             'sleep.unref()',
             'setInterval(() => {}, 1000)',
@@ -141,13 +141,23 @@ describe('spawnWithTimeout', () => {
         expect(Date.now() - started).toBeLessThan(10_000);
     }, 30_000);
 
-    it("rejects at once when its output can't be saved, though a process that left the group keeps that output open", async () => {
+    it("rejects at once when its output can't be saved, though a process that left the group keeps that output open", async ({ onTestFinished }) => {
         const failing = () => new Writable({
             write(_chunk, _encoding, done) {
                 done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
             },
         });
-        // a detached sleep, in a process group of its own, inherits the output, and outlives its parent
+        // a detached sleep, in a process group of its own, inherits stdout, and outlives its parent; it's stopped
+        // however the spec ends, as its pid file is read before the directory is removed
+        const held = join(directory, 'held.pid');
+        onTestFinished(() => {
+            try {
+                process.kill(Number(readFileSync(held, 'utf8')), 'SIGKILL');
+            }
+            catch {
+                // gone already, or never started
+            }
+        });
         const script = [
             "const sleep = require('child_process').spawn('sleep', [ '60' ], { detached: true, stdio: [ 'ignore', 'inherit', 'ignore' ] })",
             "require('fs').writeFileSync('held.pid', String(sleep.pid))",
@@ -156,22 +166,38 @@ describe('spawnWithTimeout', () => {
             'setInterval(() => {}, 1000)',
         ].join('; ');
         const started = Date.now();
-        try {
-            await expect(spawnWithTimeout(process.execPath, [ '-e', script ], {
-                cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000,
-                // only the output the detached process holds can't be saved
-                openOutput: path => path.endsWith('stdout') ? failing() : createWriteStream(path),
-            })).rejects.toThrow('no space left on device');
-            expect(Date.now() - started).toBeLessThan(10_000);
-        }
-        finally {
-            try {
-                process.kill(Number(readFileSync(join(directory, 'held.pid'), 'utf8')), 'SIGKILL');
-            }
-            catch {
-                // gone already
-            }
-        }
+
+        await expect(spawnWithTimeout(process.execPath, [ '-e', script ], {
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, graceMs: 500,
+            // only the output the detached process holds can't be saved
+            openOutput: path => path.endsWith('stdout') ? failing() : createWriteStream(path),
+        })).rejects.toThrow('no space left on device');
+        expect(Date.now() - started).toBeLessThan(10_000);
+    }, 30_000);
+
+    it("keeps all of the other output when one can't be saved, however slowly the other is written", async () => {
+        const failing = () => new Writable({
+            write(_chunk, _encoding, done) {
+                done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+            },
+        });
+        // the command's own bytes, as Node.js may print a warning of its own on stderr too
+        let kept = 0;
+        const slowly = () => new Writable({
+            write(chunk: Buffer, _encoding, done) {
+                setTimeout(() => {
+                    kept += chunk.toString().split('').filter(character => character === '#').length;
+                    done();
+                }, 50);
+            },
+        });
+
+        // all of stderr first, then a byte of stdout, whose file fails
+        await expect(spawnWithTimeout(process.execPath, [ '-e', "process.stderr.write('#'.repeat(1_000_000), () => process.stdout.write('o', () => setInterval(() => {}, 1000)))" ], {
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, graceMs: 5_000,
+            openOutput: path => path.endsWith('stdout') ? failing() : slowly(),
+        })).rejects.toThrow('no space left on device');
+        expect(kept).toBe(1_000_000);
     }, 30_000);
 
     it("rejects, rather than throws, when the command can't start for a reason spawn throws, such as a working directory that's a file", async () => {
