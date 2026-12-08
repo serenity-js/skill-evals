@@ -111,7 +111,7 @@ const GRACE_MS = 10_000;
  * of its own, so stopping it stops whatever it started too, such as the test runs and servers of an agent; and once
  * it exits, whatever it left in its group is stopped too. A process that left the group, with setsid, isn't.
  */
-export function spawnWithTimeout(
+export async function spawnWithTimeout(
     command: string,
     args: string[],
     { cwd, env, stdout, stderr, timeoutMs, graceMs = GRACE_MS, openOutput = path => createWriteStream(path) }:
@@ -139,6 +139,11 @@ export function spawnWithTimeout(
         child.stderr.destroy();
         outputs.forEach(output => output.end());
     };
+    // an output that can't be written loses what the command prints, so the command is stopped, rather than left to
+    // fill its pipe and wait there until its timeout
+    for (const output of outputs) {
+        output.on('error', () => signalGroup('SIGKILL'));
+    }
     const timeout = setTimeout(() => {
         timedOut = true;
         signalGroup('SIGTERM');
@@ -174,13 +179,15 @@ export function spawnWithTimeout(
 
     // the output files are read afterwards, so they have to be complete, not just the command finished, whichever way
     // it went
-    return Promise.allSettled([ closed, ...outputs.map(output => finished(output)) ]).then(([ command, ...written ]) => {
-        const failed = [ command, ...written ].find((result): result is PromiseRejectedResult => result.status === 'rejected');
-        if (failed) {
-            throw failed.reason;
-        }
-        return { exitCode: (command as PromiseFulfilledResult<number>).value, durationMs: Date.now() - started, timedOut };
-    });
+    const [ ran, ...written ] = await Promise.allSettled([ closed, ...outputs.map(output => finished(output)) ]);
+    if (ran.status === 'rejected') {
+        throw ran.reason;
+    }
+    const failed = written.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failed !== undefined) {
+        throw failed.reason;
+    }
+    return { exitCode: ran.value, durationMs: Date.now() - started, timedOut };
 }
 
 /** A command that runs until it's stopped, such as the local API server. */

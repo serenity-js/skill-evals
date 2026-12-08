@@ -127,6 +127,35 @@ describe('spawnWithTimeout', () => {
         expect(finished.sort()).toEqual([ join(directory, 'stderr'), join(directory, 'stdout') ]);
     });
 
+    it("stops the agent, and rejects, when its output can't be saved, rather than wait for its timeout with its output going nowhere", async () => {
+        const failing = () => new Writable({
+            write(_chunk, _encoding, done) {
+                done(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+            },
+        });
+        const started = Date.now();
+
+        await expect(spawnWithTimeout(process.execPath, [ '-e', "process.stdout.write('x'.repeat(4 * 1024 * 1024)); setInterval(() => {}, 1000)" ], {
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000, openOutput: failing,
+        })).rejects.toThrow('no space left on device');
+        expect(Date.now() - started).toBeLessThan(10_000);
+    }, 30_000);
+
+    it("rejects, rather than throws, when the command can't start for a reason spawn throws, such as a working directory that's a file", async () => {
+        writeFileSync(join(directory, 'a-file'), '');
+        let thrown: unknown;
+        let promise: Promise<unknown> | undefined;
+        try {
+            promise = spawnWithTimeout('sh', [ '-c', 'true' ], { cwd: join(directory, 'a-file'), env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000 });
+        }
+        catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeUndefined();
+        await expect(promise).rejects.toThrow(/ENOTDIR/);
+    });
+
     it("leaves nothing running when a command can't start, which would keep the harness alive until the command's timeout", () => {
         // in a process of its own, whose exit says whether anything was left running
         const script = `import { spawnWithTimeout } from ${ JSON.stringify(join(import.meta.dirname, '..', 'src', 'child-processes.ts')) };
@@ -139,18 +168,21 @@ describe('spawnWithTimeout', () => {
 
     it('stops every process the agent left in its group when it exits in time, so none of them goes on changing its working copy', async () => {
         // as in the spec below: the FIFO's reader ends when the child that holds it exits, which an agent's exit alone
-        // doesn't make it do
+        // doesn't make it do. The agent waits, on a FIFO of its own, until its child holds the first, so that it can't
+        // be stopped before it has opened it
         const fifo = join(directory, 'left');
+        const ready = join(directory, 'ready');
         execFileSync('mkfifo', [ fifo ]);
+        execFileSync('mkfifo', [ ready ]);
         const childExited = new Promise<void>((resolve, reject) => {
             createReadStream(fifo).on('error', reject).on('end', resolve).resume();
         });
 
-        const result = await run(`sleep 60 3> '${ fifo }' 1>/dev/null 2>&1 & exit 0`, 10_000);
+        const result = await run(`( exec 3> '${ fifo }'; echo > '${ ready }'; exec sleep 60 ) 1>/dev/null 2>&1 & read _ < '${ ready }'; exit 0`, 10_000);
         await childExited;
 
         expect(result).toMatchObject({ exitCode: 0, timedOut: false });
-    }, 20_000);
+    });
 
     it('stops the agent, and every process it started, when it runs out of time, and says it timed out', async () => {
         // the agent's child holds the write end of a FIFO, and nothing else does, so the reader's end of it comes exactly
