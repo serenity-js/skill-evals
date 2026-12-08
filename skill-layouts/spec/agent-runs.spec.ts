@@ -174,6 +174,16 @@ describe("an agent's run", () => {
         expect(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').diff, 'utf8')).toContain('+++ b/src/farewell.ts');
     });
 
+    it("says why the agent's run failed as well as why its diff was refused, when both fail", async () => {
+        const failing: StartAgent = async (command, args, options) => {
+            await agent()(command, args, options);
+            mkdirSync(join(options.cwd, 'app', '.git'), { recursive: true });
+            throw new Error('no space left on device');
+        };
+
+        await expect(perform(failing)).rejects.toThrow(/^the agent left a repository in app\/\.git, .*; and the agent's run failed: no space left on device$/);
+    });
+
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {
         await perform(agent());
         await perform(agent());

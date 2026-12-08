@@ -209,21 +209,26 @@ describe('spawnWithTimeout', () => {
     }, 30_000);
 
     it('leaves no timer running once it has settled, whenever an output fails', () => {
-        // in a process of its own, whose exit says whether anything was left running: an output that fails after the
-        // command has closed, and one that fails as its timeout comes
+        // in a process of its own, whose exit says whether anything was left running. An output that fails after the
+        // command has closed; and one that fails a moment before its timeout, measured from the start, before the
+        // agent's exit is seen, when the error and the timeout each arm a timer of their own
         const module = JSON.stringify(join(import.meta.dirname, '..', 'src', 'child-processes.ts'));
-        const failing = (after: number) => `() => new Writable({ write(_c, _e, done) { setTimeout(() => done(new Error('ENOSPC')), ${ after }); }, final(done) { setTimeout(() => done(new Error('ENOSPC')), ${ after }); } })`;
-        for (const [ after, timeoutMs ] of [ [ 100, 60_000 ], [ 395, 400 ] ]) {
+        for (const [ name, failAt, timeoutMs, runs ] of [ [ 'after it closed', 'start + 100', 60_000, '0' ], [ 'just before its timeout', 'start + 399', 400, '5000' ] ] as const) {
             const script = `import { Writable } from 'node:stream';
                 import { spawnWithTimeout } from ${ module };
-                await spawnWithTimeout(process.execPath, [ '-e', "process.stdout.write('o'); setTimeout(() => {}, ${ timeoutMs === 400 ? 5_000 : 0 })" ], {
+                const start = Date.now();
+                const failing = () => new Writable({
+                    write(_c, _e, done) { setTimeout(() => done(new Error('ENOSPC')), Math.max(0, ${ failAt } - Date.now())); },
+                    final(done) { setTimeout(() => done(new Error('ENOSPC')), Math.max(0, ${ failAt } - Date.now())); },
+                });
+                await spawnWithTimeout(process.execPath, [ '-e', "process.stdout.write('o'); setTimeout(() => {}, ${ runs })" ], {
                     cwd: ${ JSON.stringify(directory) }, env: process.env, stdout: ${ JSON.stringify(join(directory, 'stdout')) }, stderr: ${ JSON.stringify(join(directory, 'stderr')) },
-                    timeoutMs: ${ timeoutMs }, graceMs: 20_000, openOutput: path => path.endsWith('stdout') ? (${ failing(after) })() : new Writable({ write(_c, _e, done) { done(); } }),
+                    timeoutMs: ${ timeoutMs }, graceMs: 20_000, openOutput: path => path.endsWith('stdout') ? failing() : new Writable({ write(_c, _e, done) { done(); } }),
                 }).catch(() => undefined);`;
             const started = Date.now();
             execFileSync(process.execPath, [ '--input-type=module', '-e', script ], { stdio: 'ignore', timeout: 60_000 });
 
-            expect(Date.now() - started, `an output failing after ${ after } ms, with a timeout of ${ timeoutMs } ms`).toBeLessThan(10_000);
+            expect(Date.now() - started, `an output failing ${ name }`).toBeLessThan(10_000);
         }
     }, 120_000);
 

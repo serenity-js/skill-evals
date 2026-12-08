@@ -73,14 +73,22 @@ export class AgentRuns {
 
         const files = results.run(planned.id);
         filesystem.makeDirectory(files.directory);
+        // what the agent changed is saved however its run ended, such as with its output lost; when the diff is refused
+        // too, the error says why, and why the agent's run failed
+        const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
+            .catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
         try {
-            const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 });
-            return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
-        }
-        finally {
-            // what the agent changed is saved however its run ended, such as with its output lost, unless the diff
-            // itself is refused, which then says why
             filesystem.writeFile(files.diff, repository.diffSince(directory, start));
         }
+        catch (error) {
+            if (finished instanceof Error) {
+                throw new Error(`${ (error as Error).message }; and the agent's run failed: ${ finished.message }`, { cause: finished });
+            }
+            throw error;
+        }
+        if (finished instanceof Error) {
+            throw finished;
+        }
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
     }
 }
