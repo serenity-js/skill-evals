@@ -116,7 +116,7 @@ describe("a run's repository", () => {
         expect(diff).toContain('+export const greeting = "Hi";');
     });
 
-    it("diffs every change, whatever the agent's exclude file, index or attributes say", () => {
+    it("diffs every change, whatever the agent's exclude file, .gitignore or attributes say", () => {
         write('src/hidden.ts', 'export const hidden = 1;\n');
         const start = repository().start(directory, []);
         agentGit('init', '--quiet');

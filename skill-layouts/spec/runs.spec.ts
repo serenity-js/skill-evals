@@ -106,6 +106,17 @@ describe('spawnWithTimeout', () => {
         }
     });
 
+    it("rejects a command that can't start, and leaves no timer running that would keep the harness alive until its timeout", async () => {
+        const timers = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;
+        const before = timers();
+
+        await expect(spawnWithTimeout(join(directory, 'no-such-agent'), [], {
+            cwd: directory, env: process.env, stdout: join(directory, 'stdout'), stderr: join(directory, 'stderr'), timeoutMs: 60_000,
+        })).rejects.toThrow(/ENOENT/);
+
+        expect(timers()).toBe(before);
+    });
+
     it('stops every process the agent left in its group when it exits in time, so none of them goes on changing its working copy', async () => {
         // as in the spec below: the FIFO's reader ends when the child that holds it exits, which an agent's exit alone
         // doesn't make it do

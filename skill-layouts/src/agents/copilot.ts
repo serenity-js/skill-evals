@@ -11,7 +11,7 @@ import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
  * What Copilot's sandbox lets shell commands reach. Once its allowlist has an entry, every other host is blocked, so
  * it lists the npm registry too, which Kiro's COMMON_DEPENDENCIES mode reaches, along with other package services.
  */
-export const COPILOT_ALLOWED_HOSTS = [ ...ALLOWED_HOSTS, 'registry.npmjs.org' ];
+const COPILOT_ALLOWED_HOSTS = [ ...ALLOWED_HOSTS, 'registry.npmjs.org' ];
 
 export const copilot: AgentAdapter<'copilot'> = {
     id: 'copilot',

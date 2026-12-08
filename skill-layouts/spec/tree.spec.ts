@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { filesUnder, fingerprintOf, hashOf } from '../src/tree.ts';
+import { filesUnder, fingerprintOf, gitEntriesUnder, hashOf } from '../src/tree.ts';
 
 describe('hashOf', () => {
 
@@ -93,6 +93,25 @@ describe('filesUnder', () => {
         make(join(directory, 'spec', 'screenplay'));
 
         expect(() => filesUnder(directory)).toThrow(/spec[/\\]screenplay[/\\]\.git is a \.git/i);
+    });
+});
+
+describe('gitEntriesUnder', () => {
+
+    let root: string;
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-git-entries-'));
+        // NODE_MODULES alone: a file system that ignores case, as macOS's does, would take node_modules for the same directory
+        for (const path of [ 'app/.git', 'NODE_MODULES/y/.GIT', 'src/.Git', 'lib/x/.git' ]) {
+            mkdirSync(join(root, path), { recursive: true });
+        }
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('lists the .git entries in any case, and leaves out those under the paths it is told to, as their case has them', () => {
+        expect(gitEntriesUnder(root)).toEqual([ 'NODE_MODULES/y/.GIT', 'app/.git', 'lib/x/.git', 'src/.Git' ]);
+        expect(gitEntriesUnder(root, [ 'node_modules', 'src', 'lib' ])).toEqual([ 'NODE_MODULES/y/.GIT', 'app/.git' ]);
     });
 });
 

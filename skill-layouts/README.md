@@ -152,11 +152,11 @@ working copies in `<work>/references/<case>/`.
 pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --agents kiro --repeats 3
 ```
 
-`run` runs each case by each agent, `--repeats` times, once by default, in a random order, so that whatever changes
-over the evaluation, such as the models' load, falls on every agent and case alike. `--agents` takes `kiro`,
-`copilot` or both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't pass
-`validate`, a case they don't have, an agent that can't start, and an `--out` that has runs already, before it
-prepares anything.
+`run` runs each case by each agent, `--repeats` times, once by default, in a random order, so that whatever changes over
+the evaluation, such as the models' load, falls on every agent and case alike. `--agents` takes `kiro`, `copilot` or
+both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't pass `validate`, or
+whose projects start from more than one template, a case they don't have, an agent that can't start, a port of the local
+API server that's in use, and an `--out` that has runs already, before it prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
 `npx skills`, as a user would. Each run then gets a copy of that project, with its case's project laid over it, as
@@ -180,7 +180,7 @@ log and each run's `stream.jsonl`, `agent.log` and `diff.patch`; scoring them co
 ## The local API server
 
 The template's scenarios call the math.js API, and cases may call the Frankfurter API. A public API can be slow
-enough for the template's scenarios to hit Mocha's 5 second timeout, so the checks, and the runs to come, call a local
+enough for the template's scenarios to hit Mocha's 5 second timeout, so the checks and the runs call a local
 stand-in instead, `server/server.ts`, a plain Node.js HTTP server on `127.0.0.1`:
 
 - **The math.js API v4**: `GET /v4/?expr=&precision=` answers with the result, or status 400 and the error, as
@@ -271,10 +271,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   not that a model answered
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
   and the homes stay in `<work>` after the runs
-- **Preparing the project the references are checked in gives npm your whole environment.** `project.ts` runs
-  `npm install`, `npm pack` and `npx skills` with every variable you've exported, credentials included, and
-  `npm install` runs the install scripts of the project's dependencies with them. They should get the basics the
-  checks get, and no credentials
+- **Preparing the project the references are checked in, or the runs start from, gives npm your whole environment.**
+  `project.ts` runs `npm install`, `npm pack` and `npx skills` with every variable you've exported, credentials
+  included, such as the credentials of the agents `run` runs, which it needs set, and `npm install` runs the install
+  scripts of the project's dependencies with them. They should get the basics the checks get, and no credentials
 - **The checks are only sandboxed on macOS.** On Linux, `tsc` and `npm test` only run given `--unsandboxed`, with your
   access to your files and the network. Linux needs a backend of its own, such as bubblewrap, as another
   `ChecksSandbox` in `sandbox.ts`, whose specs CI's Linux job would run

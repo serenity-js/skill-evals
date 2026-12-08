@@ -155,7 +155,11 @@ export function spawnWithTimeout(
         signalGroup('SIGKILL');
     });
     const closed = new Promise<number>((resolve, reject) => {
-        child.on('error', reject);
+        child.on('error', error => {
+            // a command that can't start never exits, so nothing else stops its timer
+            clearTimeout(timeout);
+            reject(error);
+        });
         child.on('close', code => {
             clearTimeout(abandon);
             resolve(code ?? exitCode ?? 1);

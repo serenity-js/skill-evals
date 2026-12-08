@@ -45,8 +45,6 @@ export function modelProblem(pinned: string, reported: string[]): { stop: string
     return { stop: `the run used ${ others.join(', ') }, but config.json pins ${ pinned }`, unreported: false };
 }
 
-export type RunCommand = (command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number) => CommandResult;
-
 export interface CheckOptions {
     env?: NodeJS.ProcessEnv;
     /** Run without sandbox-exec: only given --unsandboxed, where sandbox-exec isn't available */

@@ -99,7 +99,7 @@ describe('the run command', () => {
         }
     });
 
-    it("prepares the project once, from the template at the projects' commit, with its lockfile in the results, before any run", async () => {
+    it("prepares the project once, from the template at the projects' commit, with its lockfile in the results", async () => {
         await runCases(args, dependencies());
 
         expect(prepared).toEqual([ {
