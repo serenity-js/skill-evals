@@ -85,7 +85,7 @@ if (import.meta.main) {
                     userHome: homedir(),
                     prepare: preparedWithSkills(args, log),
                     withServer: (serverLog, use) => withApiServer(serverLog, config.apiServer.port, use),
-                    tools: new ToolFinder(nodeToolLookup()).find({ ...process.env, HOME: process.env.HOME ?? homedir() }),
+                    tools: new ToolFinder(nodeToolLookup()).find(process.env),
                     locate: command => new ToolFinder(nodeToolLookup()).locate(command, process.env),
                     checkPort: () => ensurePortFree(config.apiServer.port),
                     startAgent: spawnWithTimeout,

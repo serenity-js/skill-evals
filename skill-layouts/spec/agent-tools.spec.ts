@@ -84,6 +84,33 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(root, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(root, 'bin') ]);
     });
 
+    it('never take in the home directory where HOME reaches it through a link, or as the account has it, where HOME is another', () => {
+        // n, with N_PREFIX=$HOME, in a home directory HOME names through a link, as /tmp is one to /private/tmp on macOS
+        const real = join(root, 'real', 'home');
+        executable(join(real, 'bin', 'node'));
+        symlinkSync(real, join(root, 'linked'));
+        const lookup = { ...nodeToolLookup(), userHome: () => join(root, 'account') };
+
+        const linked = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'linked', 'bin'), '/usr/bin'), HOME: join(root, 'linked') }, [ 'node' ]);
+        expect(linked.directories).toEqual([ join(root, 'linked', 'bin') ]);
+        expect(linked.pathFrom(pathOf(join(real, '.cargo', 'bin'), join(root, 'linked', 'bin'), '/usr/bin'))).toBe(pathOf(join(root, 'linked', 'bin'), '/usr/bin'));
+
+        executable(join(root, 'account', 'bin', 'node'));
+        const elsewhere = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'account', 'bin'), '/usr/bin'), HOME: join(root, 'other') }, [ 'node' ]);
+        expect(elsewhere.directories).toEqual([ join(root, 'account', 'bin') ]);
+        expect(elsewhere.pathFrom(pathOf(join(root, 'account', '.cargo', 'bin'), '/usr/bin'))).toBe('/usr/bin');
+    });
+
+    it("take in only the directory of a tool that isn't in an installation of its own, such as a version manager's shim", () => {
+        // mise links node to its own executable, in ~/.local/bin, which is no installation of node's
+        executable(join(home, '.local', 'bin', 'mise'));
+        const shims = join(home, '.local', 'share', 'mise', 'shims');
+        mkdirSync(shims, { recursive: true });
+        symlinkSync(join(home, '.local', 'bin', 'mise'), join(shims, 'node'));
+
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shims, '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ shims, join(home, '.local', 'bin') ]);
+    });
+
     it("compare PATH's directories with the home directory as they resolve, so that a doubled or trailing slash doesn't keep one in", () => {
         const tools = ToolDirectories.of([ nvm() ], `${ home }/`);
 
@@ -92,6 +119,7 @@ describe("the tools the agents' shell commands run", () => {
 
     it("keep the whole of an agent's PATH, but its relative directories, when the home directory is /", () => {
         expect(ToolDirectories.of([], '/').pathFrom(pathOf('/opt/node/bin', 'bin', '/usr/bin', '/bin'))).toBe(pathOf('/opt/node/bin', '/usr/bin', '/bin'));
+        expect(ToolDirectories.of([], [ '/', '/home/user' ]).pathFrom(pathOf('/home/user/bin', '/usr/bin'))).toBe('/usr/bin');
     });
 
     it('keep a directory beside the home directory whose name starts with it', () => {

@@ -100,7 +100,7 @@ describe('the run command', () => {
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
     });
 
-    it("reports, once every run has been tried, the runs whose agent never reached the local API server, or whose shell commands couldn't start a process, as problems with their environment, naming them", async () => {
+    it("reports, once every run has been tried, the runs that made no request of the local API server, or whose shell commands couldn't start a process, as ones that may have had problems with their environment, naming them", async () => {
         const kiroStream = (text: string) => [
             { type: 'runStarted', data: { payloadSchema: 'acp' } },
             { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
@@ -122,12 +122,29 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: troubled, log: message => logged.push(message) }))).rejects.toThrow(
             '2 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: '
-            + "aaaa0001 (copilot on greet-a-visitor: it made no request of the local API server, so the project's tests didn't run, or couldn't reach it), "
+            + "aaaa0001 (copilot on greet-a-visitor: it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it), "
             + "aaaa0003 (kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn EPERM)",
         );
-        expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it made no request of the local API server, so the project's tests didn't run, or couldn't reach it");
+        expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it");
         expect(started).toHaveLength(4);
         expect(existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0003').diff)).toBe(true);
+    });
+
+    it("names only the first three processes a run's shell commands couldn't start, and how many more there were", async () => {
+        const failing: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            const output = [ 1, 2, 3, 4, 5 ].map(n => `Error: spawn tool-${ n } EPERM`).join('\n');
+            writeFileSync(options.stdout, `${ [
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: output } } },
+            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: failing }))).rejects.toThrow(
+            "(kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn tool-1 EPERM | Error: spawn tool-2 EPERM | Error: spawn tool-3 EPERM, and 2 more)",
+        );
     });
 
     it('expects no request of the local API server of a run whose case names no API', async () => {
@@ -159,7 +176,7 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: troubled }))).rejects.toThrow(
             "1 of 4 runs couldn't be run: aaaa0002 (spawn copilot ENOENT); "
-            + "1 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: aaaa0004 (kiro on greet-a-visitor: it made no request of the local API server, so the project's tests didn't run, or couldn't reach it)",
+            + "1 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: aaaa0004 (kiro on greet-a-visitor: it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it)",
         );
     });
 

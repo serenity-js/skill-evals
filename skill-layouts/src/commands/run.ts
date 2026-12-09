@@ -167,6 +167,9 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     }
 }
 
+/** How many of the processes a run's shell commands couldn't start the harness names */
+const SAID_SPAWN_FAILURES = 3;
+
 /**
  * What may have kept a run's agent from doing what it tried, which its results wouldn't show: it made none of the
  * `requests` of the local API server a case that names an API expects of the project's tests, whether the agent didn't
@@ -175,8 +178,9 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
  */
 function environmentProblemsOf(performed: PerformedRun, requests: number | undefined): string[] {
     return [
-        ...requests === 0 ? [ "it made no request of the local API server, so the project's tests didn't run, or couldn't reach it" ] : [],
-        ...performed.spawnFailures.length === 0 ? [] : [ `its shell commands couldn't start a process: ${ performed.spawnFailures.join(' | ') }` ],
+        ...requests === 0 ? [ "it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it" ] : [],
+        ...performed.spawnFailures.length === 0 ? [] : [ `its shell commands couldn't start a process: ${ performed.spawnFailures.slice(0, SAID_SPAWN_FAILURES).join(' | ') }${
+            performed.spawnFailures.length > SAID_SPAWN_FAILURES ? `, and ${ performed.spawnFailures.length - SAID_SPAWN_FAILURES } more` : '' }` ],
     ];
 }
 

@@ -475,6 +475,18 @@ describe("the processes an agent's shell commands couldn't start", () => {
             expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', `Error: spawn ${ 'x'.repeat(186) }…` ]);
         });
 
+        it("are said without a terminal's titles or the characters that change the direction of text", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: '\u001b]0;title\u0007Error: \u202espawn EPERM\u2069\nError: spawn \u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\ EACCES' }));
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn link EACCES' ]);
+        });
+
+        it('cut a long line short between characters, not inside one', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `Error: spawn ${ '😀'.repeat(300) } EPERM` }));
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ `Error: spawn ${ '😀'.repeat(186) }…` ]);
+        });
+
         it('are found in a stream whose last line was cut off', () => {
             const stream = `${ lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: mocha })) }{"type":"sessionUpd`;
 

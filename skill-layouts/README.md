@@ -161,8 +161,8 @@ API server that's in use, and an `--out` that has runs already, before it prepar
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
 `npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
 proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
-credentials, the agents' included, nor its `npm_config_*` settings, in any case: npm reads yours from `~/.npmrc`. It takes a
-fingerprint of the project then.
+credentials, the agents' included, nor its `npm_config_*` settings, in any case: npm reads yours from `~/.npmrc`. It
+takes a fingerprint of the project then.
 
 Each run is refused unless the project still has that fingerprint, since an earlier run's agent may have changed it.
 Once one has, every later run is refused, and the error names each. Otherwise the run gets a copy of the project, with
@@ -181,18 +181,21 @@ process group is stopped. A run that can't be run, such as an agent that won't s
 names the runs that couldn't be run once it has tried them all.
 
 The agents' shell commands need the tools the project's scripts run, such as `node` for `npm test` and `tsc`, which are
-often in your home directory, as nvm installs them. `run` finds the installations of `node`, `npm` and `npx` on your
-`PATH`, and the directories on `PATH` they're linked from, but never your home directory itself, a directory it's in,
-or `/`. Kiro's sandbox runs with `fsMode` set to `"block"`, which closes your home directory to shell commands, so the
-run's Kiro settings allow reads of those directories, and nothing more. Each agent gets your `PATH` without its other directories in your home, or its relative ones: Node.js gives up
-looking a command up at the first directory it can't read, with `spawn EPERM`. The agents themselves are started from
-where your `PATH` has them.
+often in your home directory, as nvm installs them. `run` finds `node`, `npm` and `npx` on your `PATH`, and takes the
+directories on `PATH` they're in, and their installations, such as `~/.nvm/versions/node/v24.11.0` for its `bin/node`.
+A command that resolves to anything else, such as a version manager's shim, adds only the directory its executable is
+in. Kiro's sandbox runs with `fsMode` set to `"block"`, which closes your home directory to shell commands, so the run's
+Kiro settings allow reads of those directories, and nothing more. Never of `/`, nor of your home directory itself, or
+a directory it's in, as `HOME` names it, as your account has it, and as each resolves through links. Each agent gets
+your `PATH` without its other directories in your home, or its relative ones: Node.js gives up looking a command up at
+the first directory it can't read, with `spawn EPERM`. The agents themselves are started from where your `PATH` has
+them.
 
 A run whose environment may have kept its agent from doing what it tried is still saved, but `run` names it once it
-has tried them all, and fails, as it does for a run that couldn't be run: one of a case that names an API that made no
-request of the local API server, which the project's tests call, whether the agent didn't run them or they couldn't
-reach it, and one whose shell commands' output says, as Node.js does, that a process couldn't be started for want of
-permission, such as `Error: spawn EPERM`.
+has tried them all, and fails, as it does for a run that couldn't be run. That's a run whose case names an API, but
+which made no request of the local API server, which the project's tests call, perhaps because the agent didn't run
+them, or they couldn't reach it. And it's a run whose shell commands' output says, as Node.js does, that a process
+couldn't be started for want of permission, such as `Error: spawn EPERM`.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
@@ -283,8 +286,8 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   harness would follow. And an agent that can write in `<work>` could replace `<work>/runs` with a link, so that a
   later run's copy is removed and made somewhere else. Every run shares npm's cache, in `<work>/npm-cache`, and the
   project's manifest points at the packages' tarballs, in `<work>/tarballs`. The fingerprint covers neither, so an
-  agent that can write there can change what a later run's agent installs, should it run `npm install`. The harness's repositories, the runs' copies, the
-  tarballs and the cache should be where no run's agent can write
+  agent that can write there can change what a later run's agent installs, should it run `npm install`. The
+  harness's repositories, the runs' copies, the tarballs and the cache should be where no run's agent can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes
@@ -300,6 +303,9 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   in `--work`, so a `--work` outside `TMPDIR`, which is where it is by default, may leave them closed, and npm adds the
   `node_modules/.bin` of every directory above the project to `PATH`, which may be in your home directory. `run`
   should refuse such a `--work`, or allow it in the run's Kiro settings
+- **Paths are compared as they're spelled, letter for letter,** though macOS's filesystem doesn't tell `/Users` from
+  `/users`. A `PATH` directory in your home directory spelled in another case is kept, and a tool directory spelled
+  that way could name your home directory itself
 - **Only the directories in your home are left out of the agents' `PATH`.** The others are taken to be open to the
   agents' sandboxes, as the system's are. One that Kiro's sandbox closes, before the one `node` is in, would make
   `npm test` fail with `spawn EPERM` again, which `run` would then report

@@ -267,13 +267,21 @@ const SAID_LINE_LENGTH = 200;
 
 /**
  * The lines of `outputs` that say a process couldn't be started, once each, in order, as the harness can say them:
- * without the terminal's escape sequences and control characters, trimmed, and cut short past SAID_LINE_LENGTH
+ * without the terminal's escape sequences, control characters or direction marks, trimmed, and cut short, between
+ * characters, past SAID_LINE_LENGTH
  */
 function spawnFailuresIn(outputs: string[]): string[] {
     const lines = outputs.flatMap(output => output.split('\n'))
-        .map(line => line.replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').replaceAll(/[\u0000-\u001f\u007f-\u009f]/g, '').trim())
+        .map(line => line
+            // a terminal's commands, such as a title or a link, then its colours and cursor moves, then any other escape
+            .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '')
+            .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+            .replaceAll(/\u001b[@-_]?/g, '')
+            // control characters, and the characters that change the direction of text, or hide in it
+            .replaceAll(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+            .trim())
         .filter(line => SPAWN_FAILURE.test(line))
-        .map(line => line.length > SAID_LINE_LENGTH ? `${ line.slice(0, SAID_LINE_LENGTH - 1) }…` : line);
+        .map(line => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line);
     return [ ...new Set(lines) ];
 }
 
