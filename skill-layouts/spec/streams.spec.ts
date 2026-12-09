@@ -469,6 +469,12 @@ describe("the processes an agent's shell commands couldn't start", () => {
             expect(adapterOf('kiro').spawnFailures(stream)).toEqual([]);
         });
 
+        it("are said without the terminal's control characters, and cut short when they're long, since they're the agent's output", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `\u001b[31mError: spawn EPERM\u001b[0m\r\nError: spawn ${ 'x'.repeat(500) } EACCES` }));
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', `Error: spawn ${ 'x'.repeat(186) }…` ]);
+        });
+
         it('are found in a stream whose last line was cut off', () => {
             const stream = `${ lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: mocha })) }{"type":"sessionUpd`;
 

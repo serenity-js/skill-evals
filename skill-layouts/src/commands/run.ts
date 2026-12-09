@@ -132,8 +132,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
-    // a run whose environment kept its agent from doing what it tried, such as from running the tests, is still saved,
-    // but named once they've all been tried, so that its results don't pass for what the agent can do
+    // a run whose environment may have kept its agent from doing what it tried, such as from running the tests, is still
+    // saved, but named once they've all been tried, so that its results don't pass for what the agent can do
     const troubled: Array<{ id: string, what: string, problems: string[] }> = [];
     const agentRequests = (server: { requests(): ServerRequest[] }) => server.requests().filter(request => ! request.probe).length;
     await withServer(results.serverLog, async server => {
@@ -144,7 +144,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             try {
                 const before = agentRequests(server);
                 const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-                const problems = environmentProblemsOf(performed, agentRequests(server) - before);
+                const problems = environmentProblemsOf(performed, found.definition.apis.length > 0 ? agentRequests(server) - before : undefined);
                 if (problems.length > 0) {
                     troubled.push({ id: planned.id, what, problems });
                 }
@@ -159,7 +159,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     });
     const reports = [
         ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-        ...troubled.length === 0 ? [] : [ `${ troubled.length } of ${ counted(plan.length, 'run') } had problems with their environment, so they don't show what the agents can do: ${
+        ...troubled.length === 0 ? [] : [ `${ troubled.length } of ${ counted(plan.length, 'run') } may have had problems with their environment, so their results may not show what the agents can do: ${
             troubled.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
     ];
     if (reports.length > 0) {
@@ -168,13 +168,14 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
 }
 
 /**
- * What kept a run's agent from doing what it tried, which its results wouldn't show: it never reached the local API
- * server, which the project's tests call, so it didn't run them, or they couldn't reach it, and its shell commands
- * couldn't start a process, such as node, which its sandbox wouldn't let them read
+ * What may have kept a run's agent from doing what it tried, which its results wouldn't show: it made none of the
+ * `requests` of the local API server a case that names an API expects of the project's tests, whether the agent didn't
+ * run them or they couldn't reach it, and its shell commands couldn't start a process, such as node, which its sandbox
+ * wouldn't let them read. `requests` is undefined for a case that names no API.
  */
-function environmentProblemsOf(performed: PerformedRun, requests: number): string[] {
+function environmentProblemsOf(performed: PerformedRun, requests: number | undefined): string[] {
     return [
-        ...requests === 0 ? [ 'its agent never reached the local API server' ] : [],
+        ...requests === 0 ? [ "it made no request of the local API server, so the project's tests didn't run, or couldn't reach it" ] : [],
         ...performed.spawnFailures.length === 0 ? [] : [ `its shell commands couldn't start a process: ${ performed.spawnFailures.join(' | ') }` ],
     ];
 }

@@ -262,9 +262,18 @@ function stringsIn(value: unknown): string[] {
     return typeof value === 'object' && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 }
 
-/** The lines of `outputs` that say a process couldn't be started, trimmed, once each, in order */
+/** How long a line of an agent's output can be, in what the harness says of it */
+const SAID_LINE_LENGTH = 200;
+
+/**
+ * The lines of `outputs` that say a process couldn't be started, once each, in order, as the harness can say them:
+ * without the terminal's escape sequences and control characters, trimmed, and cut short past SAID_LINE_LENGTH
+ */
 function spawnFailuresIn(outputs: string[]): string[] {
-    const lines = outputs.flatMap(output => output.split('\n')).map(line => line.trim()).filter(line => SPAWN_FAILURE.test(line));
+    const lines = outputs.flatMap(output => output.split('\n'))
+        .map(line => line.replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').replaceAll(/[\u0000-\u001f\u007f-\u009f]/g, '').trim())
+        .filter(line => SPAWN_FAILURE.test(line))
+        .map(line => line.length > SAID_LINE_LENGTH ? `${ line.slice(0, SAID_LINE_LENGTH - 1) }…` : line);
     return [ ...new Set(lines) ];
 }
 

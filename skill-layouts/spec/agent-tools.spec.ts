@@ -74,6 +74,26 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), 'bin', '/bin') }).pathFrom(pathOf(join(home, 'bin'), 'bin', '/bin'))).toBe(pathOf(join(home, 'bin'), '/bin'));
     });
 
+    it("never take in the user's home directory, a directory it's in, or /, but keep the directory on PATH the tool is in, when it's safe to read", () => {
+        // n, with N_PREFIX=$HOME, installs node in ~/bin, and the system's node is in /bin, which would make its installation the root
+        executable(join(home, 'bin', 'node'));
+        executable(join(root, 'bin', 'node'));
+
+        expect(ToolDirectories.of([ join(home, 'bin'), home, root, '/' ], home).directories).toEqual([ join(home, 'bin') ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(home, 'bin') ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(root, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(root, 'bin') ]);
+    });
+
+    it("compare PATH's directories with the home directory as they resolve, so that a doubled or trailing slash doesn't keep one in", () => {
+        const tools = ToolDirectories.of([ nvm() ], `${ home }/`);
+
+        expect(tools.pathFrom(pathOf(`${ root }//home/.sdkman/candidates/java/current/bin`, `${ home }/.local/bin/`, `${ nvm() }/bin/`, '/usr/bin'))).toBe(pathOf(`${ nvm() }/bin/`, '/usr/bin'));
+    });
+
+    it("keep the whole of an agent's PATH, but its relative directories, when the home directory is /", () => {
+        expect(ToolDirectories.of([], '/').pathFrom(pathOf('/opt/node/bin', 'bin', '/usr/bin', '/bin'))).toBe(pathOf('/opt/node/bin', '/usr/bin', '/bin'));
+    });
+
     it('keep a directory beside the home directory whose name starts with it', () => {
         expect(ToolDirectories.of([], home).pathFrom(pathOf(`${ home }-tools/bin`, join(home, 'bin')))).toBe(`${ home }-tools/bin`);
     });

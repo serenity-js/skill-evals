@@ -121,13 +121,27 @@ describe('the run command', () => {
         const logged: string[] = [];
 
         await expect(runCases(args, dependencies({ startAgent: troubled, log: message => logged.push(message) }))).rejects.toThrow(
-            "2 of 4 runs had problems with their environment, so they don't show what the agents can do: "
-            + 'aaaa0001 (copilot on greet-a-visitor: its agent never reached the local API server), '
+            '2 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: '
+            + "aaaa0001 (copilot on greet-a-visitor: it made no request of the local API server, so the project's tests didn't run, or couldn't reach it), "
             + "aaaa0003 (kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn EPERM)",
         );
-        expect(logged).toContain('1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but its agent never reached the local API server');
+        expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it made no request of the local API server, so the project's tests didn't run, or couldn't reach it");
         expect(started).toHaveLength(4);
         expect(existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0003').diff)).toBe(true);
+    });
+
+    it('expects no request of the local API server of a run whose case names no API', async () => {
+        const definition = join(specs, 'cases', 'greet-a-visitor', 'case.json');
+        writeFileSync(definition, readFileSync(definition, 'utf8').replace('"apis": [ "mathjs" ]', '"apis": []'));
+        const silent: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            requests.pop();
+            return finished;
+        };
+
+        await runCases(args, dependencies({ startAgent: silent }));
+
+        expect(started).toHaveLength(4);
     });
 
     it("names the runs that couldn't be run, and those that had problems with their environment, together", async () => {
@@ -145,7 +159,7 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: troubled }))).rejects.toThrow(
             "1 of 4 runs couldn't be run: aaaa0002 (spawn copilot ENOENT); "
-            + "1 of 4 runs had problems with their environment, so they don't show what the agents can do: aaaa0004 (kiro on greet-a-visitor: its agent never reached the local API server)",
+            + "1 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: aaaa0004 (kiro on greet-a-visitor: it made no request of the local API server, so the project's tests didn't run, or couldn't reach it)",
         );
     });
 

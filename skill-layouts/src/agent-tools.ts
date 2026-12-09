@@ -3,20 +3,29 @@
 // the run's Kiro settings allow reads of these. Node.js gives up looking a command up on PATH at the first directory
 // it can't read, with EPERM, so the agents' PATH leaves out the other directories in the user's home.
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
-import { delimiter, dirname, isAbsolute, join, sep } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /** The commands the projects' scripts and checks run, whose installations the agents' shell commands need */
 export const TOOL_COMMANDS = [ 'node', 'npm', 'npx' ] as const;
 
-/** Whether `path` is `directory` or inside it */
-const isWithin = (path: string, directory: string) => path === directory || path.startsWith(directory.endsWith(sep) ? directory : `${ directory }${ sep }`);
+/** Whether `path` is `directory` or inside it, both absolute, as they resolve, so that `//` or a trailing `/` doesn't count */
+const isWithin = (path: string, directory: string) => {
+    const [ inner, outer ] = [ resolve(path), resolve(directory) ];
+    return inner === outer || inner.startsWith(outer.endsWith(sep) ? outer : `${ outer }${ sep }`);
+};
 
 /** The directories of the tools the agents' shell commands run, and the user's home directory, which they're found in or not */
 export class ToolDirectories {
 
-    /** `directories`, in order, without repeats or those inside another, with `home`, the user's */
+    /**
+     * `directories`, in order, without repeats or those inside another, with `home`, the user's. It leaves out `/`,
+     * and the home directory and any directory it's in, since a rule that let shell commands read one would open the
+     * whole home directory, such as when n installs node in ~/bin, whose installation would be the home directory.
+     */
     static of(directories: readonly string[], home: string): ToolDirectories {
-        const distinct = directories.filter((directory, index) => directories.indexOf(directory) === index);
+        const safe = directories.map(directory => resolve(directory))
+            .filter(directory => directory !== sep && ! (home !== '' && isWithin(home, directory)));
+        const distinct = safe.filter((directory, index) => safe.indexOf(directory) === index);
         return new ToolDirectories(distinct.filter(directory => ! distinct.some(other => other !== directory && isWithin(directory, other))), home);
     }
 
@@ -31,12 +40,14 @@ export class ToolDirectories {
 
     /**
      * `path`, a PATH, without its directories in the user's home directory but the tools', and without its relative
-     * ones, so that node, looking a command up on it, reaches no directory the agent's sandbox closes
+     * ones, so that node, looking a command up on it, reaches no directory the agent's sandbox closes. With no home
+     * directory, or `/` as it, which every directory would be in, it leaves out only the relative ones.
      */
     pathFrom(path: string): string {
+        const filtered = this.home !== '' && resolve(this.home) !== sep;
         return path.split(delimiter)
             .filter(entry => isAbsolute(entry))
-            .filter(entry => this.home === '' || ! isWithin(entry, this.home) || this.directories.some(directory => isWithin(entry, directory)))
+            .filter(entry => ! filtered || ! isWithin(entry, this.home) || this.directories.some(directory => isWithin(entry, directory)))
             .join(delimiter);
     }
 
