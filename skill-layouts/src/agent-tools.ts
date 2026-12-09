@@ -1,7 +1,8 @@
 // The tools the agents' shell commands run from outside the run's directory, such as node for npm test and tsc. Kiro's
 // sandbox closes the filesystem, but for the run's directory, the system's tool folders and what its rules allow, so
-// the run's Kiro settings allow reads of these. Node.js gives up looking a command up on PATH at the first directory
-// it can't read, with EPERM, so the agents' PATH leaves out the other directories in the user's home.
+// the run's Kiro settings allow reads of these. Node.js gives up looking a command up on PATH with EPERM at an entry
+// the sandbox refuses, such as sdkman's ~/.sdkman/candidates/java/current/bin, whose current is a link, so the agents'
+// PATH leaves out the other directories in the user's home, and has the tools' directories as they resolve.
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -27,25 +28,33 @@ export class ToolDirectories {
      * the home directory and any directory it's in, since a rule that let shell commands read one would open the whole
      * home directory, such as when n installs node in ~/bin, whose installation would be the home directory.
      */
-    static of(directories: readonly string[], homes: string | readonly string[]): ToolDirectories {
+    static of(directories: readonly string[], homes: string | readonly string[], resolved: Readonly<Record<string, string>> = {}): ToolDirectories {
         const spellings = (typeof homes === 'string' ? [ homes ] : homes).filter(home => home !== '');
         const unique = (paths: string[]) => paths.filter((path, index) => paths.indexOf(path) === index);
         const safe = unique(directories.map(directory => resolve(directory))
             .filter(directory => directory !== sep && ! spellings.some(home => isWithin(home, directory))));
-        return new ToolDirectories(safe.filter(directory => ! safe.some(other => other !== directory && isWithin(directory, other))), unique(spellings));
+        return new ToolDirectories(safe.filter(directory => ! safe.some(other => other !== directory && isWithin(directory, other))), unique(spellings), resolved);
     }
 
     readonly directories: readonly string[];
     /** The spellings of the user's home directory, which the agents' sandboxes close, but for the tools' directories in it */
     readonly homes: readonly string[];
+    /**
+     * Where each of the tools' directories on PATH that reaches them through a link resolves, such as fnm's
+     * ~/.local/state/fnm_multishells/<shell>/bin, whose <shell> is a link: a sandbox that closes the home directory
+     * closes the link too, so the agents' PATH has the directory it resolves to instead
+     */
+    readonly resolved: Readonly<Record<string, string>>;
 
-    private constructor(directories: readonly string[], homes: readonly string[]) {
+    private constructor(directories: readonly string[], homes: readonly string[], resolved: Readonly<Record<string, string>>) {
         this.directories = directories;
         this.homes = homes;
+        this.resolved = resolved;
     }
 
     /**
-     * `path`, a PATH, without its directories in the user's home directory, however it's spelled, but the tools', and
+     * `path`, a PATH, with the tools' directories as they resolve, where they're reached through a link, and without
+     * its other directories in the user's home directory, however it's spelled, and
      * without its relative ones, so that node, looking a command up on it, reaches no directory the agent's sandbox
      * closes. A home directory of `/`, which every directory would be in, doesn't count.
      */
@@ -53,6 +62,7 @@ export class ToolDirectories {
         const homes = this.homes.filter(home => resolve(home) !== sep);
         return path.split(delimiter)
             .filter(entry => isAbsolute(entry))
+            .map(entry => this.resolved[resolve(entry)] ?? entry)
             .filter(entry => ! homes.some(home => isWithin(entry, home))
                 || this.directories.some(directory => isWithin(entry, directory)))
             .join(delimiter);
@@ -62,8 +72,8 @@ export class ToolDirectories {
         return this.directories.join(', ');
     }
 
-    toJSON(): { directories: readonly string[], homes: readonly string[] } {
-        return { directories: this.directories, homes: this.homes };
+    toJSON(): { directories: readonly string[], homes: readonly string[], resolved: Readonly<Record<string, string>> } {
+        return { directories: this.directories, homes: this.homes, resolved: this.resolved };
     }
 }
 
@@ -115,7 +125,9 @@ export class ToolFinder {
         // a directory that links to the home directory, or to one it's in, would open it as much as its own spelling
         const opensHome = (directory: string) => this.resolved(directory)
             .some(real => real === sep || homes.some(home => isWithin(home, real)));
-        return ToolDirectories.of(directories.filter(directory => ! opensHome(directory)), homes);
+        const safe = directories.filter(directory => ! opensHome(directory));
+        const linked = safe.flatMap(directory => this.resolved(directory).filter(real => real !== resolve(directory)).map(real => [ resolve(directory), real ]));
+        return ToolDirectories.of(safe, homes, Object.fromEntries(linked));
     }
 
     /** The account's home directory, or '' where the account has no entry, as in a container run as another user */

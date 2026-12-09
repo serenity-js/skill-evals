@@ -188,8 +188,10 @@ manager's shim, adds only the directory its executable is in. Kiro's sandbox run
 closes your home directory to shell commands, so the run's Kiro settings allow reads of those directories, and nothing
 more. Never of `/`, nor of your home directory itself, or a directory it's in, as `HOME` names it or as your account
 has it, nor of a directory that resolves to one of them through links. Each agent gets
-your `PATH` without its other directories in your home, or its relative ones: Node.js gives up looking a command up at
-the first directory it can't read, with `spawn EPERM`. The agents themselves are started from where your `PATH` has
+your `PATH` without its other directories in your home, or its relative ones, and with the tools' directories as they
+resolve, where your `PATH` reaches them through a link, as fnm's does: Node.js gives up looking a command up, with
+`spawn EPERM`, at an entry the sandbox refuses, such as sdkman's `~/.sdkman/candidates/java/current/bin`, whose
+`current` is a link. The agents themselves are started from where your `PATH` has
 them.
 
 A run whose environment may have kept its agent from doing what it tried is still saved, but `run` names it once it
@@ -302,8 +304,13 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   sandbox that keeps them out of your home directory
 - **Kiro's shell commands can only write in the run's directory and `TMPDIR`.** Each run's `HOME` and npm's cache are
   in `--work`, so a `--work` outside `TMPDIR`, which is where it is by default, may leave them closed, and npm adds the
-  `node_modules/.bin` of every directory above the project to `PATH`, which may be in your home directory. `run`
-  should refuse such a `--work`, or allow it in the run's Kiro settings
+  `node_modules/.bin` of every directory above the project to `PATH`, which may be in your home directory, where one
+  reached through a link could stop node's lookup again. `run` should refuse such a `--work`, or allow it in the run's
+  Kiro settings
+- **Node.js from a version manager's shims, such as asdf's, mise's or Volta's, likely won't start in Kiro's runs.** A
+  shim finds its installations through `HOME`, which is the run's own, in data directories in your home, which Kiro's
+  sandbox closes. `run` lets shell commands read only the shim's own directory, and reports the runs that can't start
+  a process. nvm, fnm, Homebrew and the official installers put `node` itself on `PATH`
 - **Paths are compared as they're spelled, letter for letter,** though macOS's filesystem doesn't tell `/Users` from
   `/users`. A `PATH` directory in your home directory spelled in another case is kept, and a tool directory spelled
   that way could name your home directory itself

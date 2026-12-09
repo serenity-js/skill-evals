@@ -42,14 +42,27 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: path, HOME: home }).directories).toEqual([ join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
     });
 
-    it('take in the directory on PATH a tool is linked from, where its installation is elsewhere, such as with fnm', () => {
-        const shell = join(home, '.local', 'state', 'fnm_multishells', '1234_5678', 'bin');
-        mkdirSync(shell, { recursive: true });
+    it('take in the directory on PATH a tool is linked from, where its installation is elsewhere', () => {
+        const shims = join(home, '.local', 'shims');
+        mkdirSync(shims, { recursive: true });
         for (const command of [ 'node', 'npm', 'npx' ]) {
-            symlinkSync(join(nvm(), 'bin', command), join(shell, command));
+            symlinkSync(join(nvm(), 'bin', command), join(shims, command));
         }
 
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home }).directories).toEqual([ shell, join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shims, join(root, 'usr', 'bin')), HOME: home }).directories).toEqual([ shims, join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
+    });
+
+    it("give the agents' PATH a tool's directory as it resolves, where PATH reaches it through a link, as fnm's does", () => {
+        // fnm puts ~/.local/state/fnm_multishells/<shell>/bin on PATH, where <shell> is a link to the installation
+        const multishells = join(home, '.local', 'state', 'fnm_multishells');
+        mkdirSync(multishells, { recursive: true });
+        symlinkSync(nvm(), join(multishells, '1234_5678'));
+        const shell = join(multishells, '1234_5678', 'bin');
+
+        const tools = new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home });
+
+        expect(tools.directories).toEqual([ shell, join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
+        expect(tools.pathFrom(pathOf(shell, join(home, '.cargo', 'bin'), join(root, 'usr', 'bin')))).toBe(pathOf(join(nvm(), 'bin'), join(root, 'usr', 'bin')));
     });
 
     it("locate a command where the first of PATH's directories that has it has it, without resolving its links", () => {
@@ -93,7 +106,7 @@ describe("the tools the agents' shell commands run", () => {
 
         const linked = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'linked', 'bin'), '/usr/bin'), HOME: join(root, 'linked') }, [ 'node' ]);
         expect(linked.directories).toEqual([ join(root, 'linked', 'bin'), join(real, 'bin'), join(real, 'lib', 'node_modules') ]);
-        expect(linked.pathFrom(pathOf(join(real, '.cargo', 'bin'), join(root, 'linked', 'bin'), '/usr/bin'))).toBe(pathOf(join(root, 'linked', 'bin'), '/usr/bin'));
+        expect(linked.pathFrom(pathOf(join(real, '.cargo', 'bin'), join(root, 'linked', 'bin'), '/usr/bin'))).toBe(pathOf(join(real, 'bin'), '/usr/bin'));
 
         executable(join(root, 'account', 'bin', 'node'));
         const elsewhere = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'account', 'bin'), '/usr/bin'), HOME: join(root, 'other') }, [ 'node' ]);
