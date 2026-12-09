@@ -245,8 +245,11 @@ const isSpawnFailure = (line: string) => {
     return spawn !== null && /\b(?:EPERM|EACCES)\b/.test(line.slice(spawn.index + spawn[0].length));
 };
 
-/** The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon */
-const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+/**
+ * The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon,
+ * leaving out URLs, such as the local API server's, whose slashes aren't a path's
+ */
+const pathsIn = (line: string) => [ ...line.replaceAll(/[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
 
 /**
  * Whether a line says the sandbox refused a path outside the run's working copy, `workingCopy`, as each of its
@@ -264,8 +267,9 @@ const withoutWorkingCopy = (line: string, workingCopy: readonly string[]) => [ .
     .sort((one, other) => other.length - one.length)
     .reduce((rest, directory) => rest.replaceAll(new RegExp(`${ escaped(directory.replace(/\/+$/, '')) }(?=$|[/\\s'"\`:,)])`, 'g'), 'WORKING-COPY'), line);
 
-/** Whether a line says the sandbox refused a path in the working copy, and none outside it */
-const isDenialInside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line) && ! isDenialOutside(line, workingCopy);
+/** Whether a line says the sandbox refused paths that are all in the working copy, naming at least one */
+const isDenialInside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line)
+    && pathsIn(line).length > 0 && ! isDenialOutside(line, workingCopy);
 
 /** Whether a line is one of the sandbox's refusals that keep an agent from working, whatever its agent */
 const isDenial = (line: string, workingCopy: readonly string[]) => isSpawnFailure(line) || isDenialOutside(line, workingCopy);
@@ -341,7 +345,7 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
  * What Copilot's sandbox refused its shell commands, in the order of the commands: what their results and errors say,
  * as for Kiro, and for each command whose telemetry's shell_error_category is "sandbox_denied", but whose output says
  * nothing of the kind, what it said last, leaving out the notes Copilot adds in angle brackets, or else the command
- * itself. A command whose output says only that a path in the working copy wasn't permitted isn't one
+ * itself. A command whose every refusal names only paths in the working copy isn't one
  */
 export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
     const events = parsedLines(stream);
@@ -363,9 +367,11 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
             if (found.length > 0 || properties?.shell_error_category !== 'sandbox_denied') {
                 return found;
             }
-            // a refusal in the working copy is the run's own business; otherwise, what the command said last, but Copilot's notes
+            // refusals that are all in the working copy are the run's own business; otherwise, what the command said
+            // last, but Copilot's notes
             const said = cleanedLines(outputOf(event)).filter(line => ! /^<.*>$/.test(line));
-            if (said.some(line => isDenialInside(line, workingCopy))) {
+            const refusals = said.filter(line => /operation not permitted/i.test(line));
+            if (refusals.length > 0 && refusals.every(line => isDenialInside(line, workingCopy))) {
                 return [];
             }
             return [ cut(said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ commands.get(text(data(event).toolCallId)) }`)) ];

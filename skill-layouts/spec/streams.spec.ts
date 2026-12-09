@@ -479,6 +479,12 @@ describe("what an agent's sandbox refused its shell commands", () => {
             ]);
         });
 
+        it("are none of a refusal whose only slashes are a URL's", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'curl http://127.0.0.1:4170/v4/' }, { rawOutput: 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' }));
+
+            expect(denials(stream)).toEqual([]);
+        });
+
         it('are none of the refusals in a working copy whose path has a space in it', () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: [
                 "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e/notes.md'",
@@ -590,6 +596,18 @@ describe("what an agent's sandbox refused its shell commands", () => {
             );
 
             expect(denials(stream)).toEqual([ "Copilot's sandbox denied make", 'Error: spawn EPERM' ]);
+        });
+
+        it('are named by what the command said last when its refusals name no path in the working copy, or some only', () => {
+            const stream = lines(
+                { type: 'session.start', data: {} },
+                ...call('1', 'bash', { command: 'cat ../../secret' }, { content: `cat: ../../secret: Operation not permitted\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('2', 'bash', { command: 'cp ~/.ssh/id .' }, { content: `cp: ~/.ssh/id: Operation not permitted\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('3', 'bash', { command: 'ls' }, { content: `ls: /work/runs/89f7d87e/a: Operation not permitted\nls: b: Operation not permitted\n${ annotation }`, category: 'sandbox_denied' }),
+                { type: 'result' },
+            );
+
+            expect(denials(stream)).toEqual([ 'cat: ../../secret: Operation not permitted', 'cp: ~/.ssh/id: Operation not permitted', 'ls: b: Operation not permitted' ]);
         });
 
         it('are found in a result that is only text', () => {
