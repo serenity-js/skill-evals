@@ -3,6 +3,7 @@
 // project names, in the run's directory, the same for both, so the code the agent tried is the code that's scored.
 import { join } from 'node:path';
 
+import type { ToolDirectories } from './agent-tools.ts';
 import { adapterOf, type Agent, type AgentHomes, AGENTS, homeVariables } from './agents/index.ts';
 import { SANDBOX_VARIABLES, type SandboxPaths, sandboxPathsOf } from './sandbox.ts';
 
@@ -83,9 +84,11 @@ export class RunEnvironment {
      * What the agent gets: the host's basics, with the run's HOME instead of the user's, the run's other homes and npm's
      * shared cache, the project's directories, and only that agent's credential: KIRO_API_KEY for Kiro,
      * COPILOT_GITHUB_TOKEN for Copilot. So neither agent sees the other's, or GH_TOKEN, or anything else the user's
-     * environment holds, such as cloud credentials.
+     * environment holds, such as cloud credentials. Its PATH is the host's without the directories in the user's home
+     * but `tools`', which the agent's sandbox may close, and which node would give up looking a command up at.
      */
-    forAgent(agent: Agent, homes: AgentHomes, host: NodeJS.ProcessEnv): Record<string, string> {
-        return { ...basicsOf(host), ...homes, ...NO_PROXY, ...this.directories, ...adapterOf(agent).credentialOf(host) };
+    forAgent(agent: Agent, homes: AgentHomes, host: NodeJS.ProcessEnv, tools: ToolDirectories): Record<string, string> {
+        const path: Record<string, string> = host.PATH === undefined ? {} : { PATH: tools.pathFrom(host.PATH) };
+        return { ...basicsOf(host), ...path, ...homes, ...NO_PROXY, ...this.directories, ...adapterOf(agent).credentialOf(host) };
     }
 }

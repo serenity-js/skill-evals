@@ -1,5 +1,6 @@
 // What the harness needs to know about an agent to run it, and to read what it did: one adapter per agent, in a module
 // of its own, registered in index.ts.
+import type { ToolDirectories } from '../agent-tools.ts';
 import type { SkillDirectories } from '../skill-directories.ts';
 import type { Trace } from '../streams.ts';
 
@@ -22,8 +23,8 @@ export interface AgentAdapter<Id extends string = string> {
     readonly homeVariable: string;
     /** Constant variables every run gets for this agent, such as COPILOT_AUTO_UPDATE=false */
     readonly environment: Readonly<Record<string, string>>;
-    /** Writes the agent's settings, with its sandbox on, into its empty home */
-    prepareHome(home: string): void;
+    /** Writes the agent's settings, with its sandbox on, and letting its shell commands run `tools`, into its empty home */
+    prepareHome(home: string, tools: ToolDirectories): void;
     /** The variables the agent authenticates with, without the user's login */
     readonly credentials: readonly string[];
     /** The agent's credential in the user's environment, the only one its runs get */
@@ -34,6 +35,12 @@ export interface AgentAdapter<Id extends string = string> {
     otherProblems(userHome: string): string[];
     /** What the agent did, from its event stream, with its reads of the files in `skills` as its skill reads */
     parseStream(stream: string, run: { timedOut: boolean, skills: SkillDirectories }): Trace;
+    /**
+     * The lines of its shell commands' output, in its event stream, that say a process couldn't be started for want of
+     * permission, as the agent's sandbox can make it, once each, in order. Lines that don't parse are skipped, so a
+     * stream cut off at its last line still says what's in the rest.
+     */
+    spawnFailures(stream: string): string[];
     /**
      * Where the agent finds skills, and how a user links their dependencies' skills for it with `npx skills`:
      * - reads: the project directories the agent reads skills from

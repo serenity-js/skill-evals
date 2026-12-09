@@ -233,6 +233,68 @@ export function parseKiroStream(stream: string, skills: SkillDirectories): Trace
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Processes the shell commands couldn't start
+
+/** A line that says a process couldn't be started for want of permission, as node's spawn and spawnSync say it */
+const SPAWN_FAILURE = /\bspawn(?:Sync)?\b.*\b(?:EPERM|EACCES)\b/;
+
+/** The events of a stream, skipping lines that don't parse, such as one cut off at the end */
+function parsedLines(stream: string): Record<string, unknown>[] {
+    return stream.split('\n').filter(line => line.trim().startsWith('{')).flatMap(line => {
+        try {
+            const event: unknown = JSON.parse(line);
+            return typeof event === 'object' && event !== null ? [ event as Record<string, unknown> ] : [];
+        }
+        catch {
+            return [];
+        }
+    });
+}
+
+/** Every string in `value`, at any depth */
+function stringsIn(value: unknown): string[] {
+    if (typeof value === 'string') {
+        return [ value ];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(stringsIn);
+    }
+    return typeof value === 'object' && value !== null ? Object.values(value).flatMap(stringsIn) : [];
+}
+
+/** The lines of `outputs` that say a process couldn't be started, trimmed, once each, in order */
+function spawnFailuresIn(outputs: string[]): string[] {
+    const lines = outputs.flatMap(output => output.split('\n')).map(line => line.trim()).filter(line => SPAWN_FAILURE.test(line));
+    return [ ...new Set(lines) ];
+}
+
+/** The spawn failures in the output of Kiro's shell commands, its calls of kind "execute", in their content and raw output */
+export function kiroSpawnFailures(stream: string): string[] {
+    const calls = new Map<string, Update[]>();
+    for (const event of parsedLines(stream).filter(event => event.type === 'sessionUpdate')) {
+        const update = (((event.data ?? {}) as Update).update ?? {}) as Update;
+        if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+            calls.set(text(update.toolCallId), [ ...calls.get(text(update.toolCallId)) ?? [], update ]);
+        }
+    }
+    return spawnFailuresIn([ ...calls.values() ]
+        .filter(updates => updates.some(update => update.kind === 'execute'))
+        .flatMap(updates => updates.flatMap(update => stringsIn([ update.content, update.rawOutput ]))));
+}
+
+/** The spawn failures in the output of Copilot's shell commands, in their results or errors */
+export function copilotSpawnFailures(stream: string): string[] {
+    const events = parsedLines(stream);
+    const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
+    const shell = new Set(events
+        .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
+        .map(event => text(data(event).toolCallId)));
+    return spawnFailuresIn(events
+        .filter(event => event.type === 'tool.execution_complete' && shell.has(text(data(event).toolCallId)))
+        .flatMap(event => stringsIn([ data(event).result, data(event).error ])));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // GitHub Copilot CLI
 
 const COPILOT_TOOLS = {

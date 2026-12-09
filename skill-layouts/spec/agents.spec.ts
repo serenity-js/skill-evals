@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { ToolDirectories } from '../src/agent-tools.ts';
 import { adapterOf, ADAPTERS, AGENTS, credentialProblems, homeVariables, otherProblems, prepareAgentHomes, versionOf } from '../src/agents/index.ts';
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { parseCopilotStream, parseKiroStream } from '../src/streams.ts';
@@ -43,7 +44,7 @@ describe('the agents', () => {
         afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
         it("have every agent's home, keyed by its home variable, with its constant variables, whichever agent the run is of", () => {
-            const homes = prepareAgentHomes(join(directory, '3f9c2a1e'), join(directory, 'npm-cache'));
+            const homes = prepareAgentHomes(join(directory, '3f9c2a1e'), join(directory, 'npm-cache'), ToolDirectories.of([], '/home/user'));
 
             expect(homes).toEqual({
                 HOME: join(directory, '3f9c2a1e', 'home'),

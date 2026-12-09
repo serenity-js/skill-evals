@@ -6,9 +6,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import type { CommandModule } from 'yargs';
 
-import { AgentRuns, type StartAgent } from '../agent-runs.ts';
+import { AgentRuns, type PerformedRun, type StartAgent } from '../agent-runs.ts';
+import type { ToolDirectories } from '../agent-tools.ts';
 import { adapterOf, type Agent, AGENTS, NOT_INSTALLED, prepareAgentHomes } from '../agents/index.ts';
-import type { ApiServerUrls } from '../api-server.ts';
+import type { ApiServerUrls, ServerRequest } from '../api-server.ts';
 import { CaseProjects } from '../case-references.ts';
 import { run } from '../child-processes.ts';
 import { type Config, evalRoot } from '../config.ts';
@@ -50,8 +51,12 @@ export interface RunCasesDependencies {
     userHome: string;
     /** The project the runs start from: the template at `template.commit`, with the packages and their skills installed */
     prepare: (template: { directory: string, commit: string }, savedLockfile: string) => string;
-    /** Starts the local API server, logging to `log`, for as long as `use` takes */
-    withServer: <T>(log: string, use: (server: { urls: ApiServerUrls }) => Promise<T>) => Promise<T>;
+    /** Starts the local API server, logging to `log`, for as long as `use` takes, which can read the requests it logged */
+    withServer: <T>(log: string, use: (server: { urls: ApiServerUrls, requests(): ServerRequest[] }) => Promise<T>) => Promise<T>;
+    /** The tools the agents' shell commands run, as the host's PATH has them, such as node */
+    tools: ToolDirectories;
+    /** Where the host's PATH has a command, such as an agent's CLI, or `undefined` */
+    locate: (command: string) => string | undefined;
     startAgent: StartAgent;
     /** What an agent's CLI says its version is, or `not installed` when it can't start, as versionOf in agents/ says */
     versionOf: (agent: Agent) => string;
@@ -79,7 +84,7 @@ const templateNameOf = (repository: string) => basename(repository.replace(/\/+$
  * use.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
-    const { config, host, userHome, prepare, withServer, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
+    const { config, host, userHome, prepare, withServer, tools, locate, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
 
     const specs = validSpecs(args.specs);
     const names = [ ...specs.cases.keys() ];
@@ -112,6 +117,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         copyProject: copyTree,
         repository: new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories }),
         prepareHomes: prepareAgentHomes,
+        tools,
+        locate,
         startAgent,
         work: new Work(args.work),
         results,
@@ -125,13 +132,23 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
+    // a run whose environment kept its agent from doing what it tried, such as from running the tests, is still saved,
+    // but named once they've all been tried, so that its results don't pass for what the agent can do
+    const troubled: Array<{ id: string, what: string, problems: string[] }> = [];
+    const agentRequests = (server: { requests(): ServerRequest[] }) => server.requests().filter(request => ! request.probe).length;
     await withServer(results.serverLog, async server => {
         for (const planned of plan) {
             const found = specs.cases.get(planned.case)!;
-            const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ planned.agent } on ${ planned.case }`;
+            const what = `${ planned.agent } on ${ planned.case }`;
+            const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ what }`;
             try {
+                const before = agentRequests(server);
                 const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s`);
+                const problems = environmentProblemsOf(performed, agentRequests(server) - before);
+                if (problems.length > 0) {
+                    troubled.push({ id: planned.id, what, problems });
+                }
+                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${ problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }`);
             }
             catch (error) {
                 const why = whyOf(error as Error & { stderr?: unknown });
@@ -140,9 +157,26 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             }
         }
     });
-    if (failed.length > 0) {
-        throw new Error(`${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }`);
+    const reports = [
+        ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+        ...troubled.length === 0 ? [] : [ `${ troubled.length } of ${ counted(plan.length, 'run') } had problems with their environment, so they don't show what the agents can do: ${
+            troubled.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
+    ];
+    if (reports.length > 0) {
+        throw new Error(reports.join('; '));
     }
+}
+
+/**
+ * What kept a run's agent from doing what it tried, which its results wouldn't show: it never reached the local API
+ * server, which the project's tests call, so it didn't run them, or they couldn't reach it, and its shell commands
+ * couldn't start a process, such as node, which its sandbox wouldn't let them read
+ */
+function environmentProblemsOf(performed: PerformedRun, requests: number): string[] {
+    return [
+        ...requests === 0 ? [ 'its agent never reached the local API server' ] : [],
+        ...performed.spawnFailures.length === 0 ? [] : [ `its shell commands couldn't start a process: ${ performed.spawnFailures.join(' | ') }` ],
+    ];
 }
 
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */

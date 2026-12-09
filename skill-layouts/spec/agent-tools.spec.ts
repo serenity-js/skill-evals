@@ -1,0 +1,80 @@
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { nodeToolLookup, ToolDirectories, ToolFinder } from '../src/agent-tools.ts';
+
+describe("the tools the agents' shell commands run", () => {
+
+    let root: string;
+    let home: string;
+
+    const executable = (path: string) => {
+        mkdirSync(join(path, '..'), { recursive: true });
+        writeFileSync(path, '#!/bin/sh\n');
+        chmodSync(path, 0o755);
+    };
+
+    beforeEach(() => {
+        root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-layouts-tools-')));
+        home = join(root, 'home');
+        // Node.js installed with nvm, in the user's home directory, with npm and npx linked into its bin
+        const node = join(home, '.nvm', 'versions', 'node', 'v24.11.0');
+        executable(join(node, 'bin', 'node'));
+        executable(join(node, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+        executable(join(node, 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js'));
+        symlinkSync('../lib/node_modules/npm/bin/npm-cli.js', join(node, 'bin', 'npm'));
+        symlinkSync('../lib/node_modules/npm/bin/npx-cli.js', join(node, 'bin', 'npx'));
+        // another tool in the home directory, which the agents' sandboxes close, and the system's tools, outside it
+        executable(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin', 'java'));
+        executable(join(root, 'usr', 'bin', 'git'));
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    const pathOf = (...entries: string[]) => entries.join(':');
+    const nvm = () => join(home, '.nvm', 'versions', 'node', 'v24.11.0');
+
+    it('are the installations of node, npm and npx, as they are on PATH', () => {
+        const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), join(nvm(), 'bin'), join(root, 'usr', 'bin'));
+
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: path, HOME: home }).directories).toEqual([ nvm() ]);
+    });
+
+    it('take in the directory on PATH a tool is linked from, where its installation is elsewhere, such as with fnm', () => {
+        const shell = join(home, '.local', 'state', 'fnm_multishells', '1234_5678', 'bin');
+        mkdirSync(shell, { recursive: true });
+        for (const command of [ 'node', 'npm', 'npx' ]) {
+            symlinkSync(join(nvm(), 'bin', command), join(shell, command));
+        }
+
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home }).directories).toEqual([ shell, nvm() ]);
+    });
+
+    it("locate a command where the first of PATH's directories that has it has it, without resolving its links", () => {
+        const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), 'bin', join(nvm(), 'bin'), join(root, 'usr', 'bin'));
+
+        expect(new ToolFinder(nodeToolLookup()).locate('npm', { PATH: path })).toBe(join(nvm(), 'bin', 'npm'));
+        expect(new ToolFinder(nodeToolLookup()).locate('kiro-cli', { PATH: path })).toBeUndefined();
+    });
+
+    it('are none of a command that is not on PATH', () => {
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: join(root, 'usr', 'bin'), HOME: home }).directories).toEqual([]);
+    });
+
+    it("leave out of an agent's PATH the directories in the user's home that aren't the tools', and those that aren't absolute", () => {
+        const tools = ToolDirectories.of([ nvm() ], home);
+        const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), join(nvm(), 'bin'), 'node_modules/.bin', join(root, 'usr', 'bin'), home, '/bin');
+
+        expect(tools.pathFrom(path)).toBe(pathOf(join(nvm(), 'bin'), join(root, 'usr', 'bin'), '/bin'));
+    });
+
+    it("keep the whole of an agent's PATH, but its relative directories, when the host names no home directory", () => {
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), 'bin', '/bin') }).pathFrom(pathOf(join(home, 'bin'), 'bin', '/bin'))).toBe(pathOf(join(home, 'bin'), '/bin'));
+    });
+
+    it('keep a directory beside the home directory whose name starts with it', () => {
+        expect(ToolDirectories.of([], home).pathFrom(pathOf(`${ home }-tools/bin`, join(home, 'bin')))).toBe(`${ home }-tools/bin`);
+    });
+});

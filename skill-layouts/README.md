@@ -180,6 +180,19 @@ git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the
 process group is stopped. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run`
 names the runs that couldn't be run once it has tried them all.
 
+The agents' shell commands need the tools the project's scripts run, such as `node` for `npm test` and `tsc`, which are
+often in your home directory, as nvm installs them. `run` finds the installations of `node`, `npm` and `npx` on your
+`PATH`, and the directories on `PATH` they're linked from. Kiro's sandbox runs with `fsMode` set to `"block"`, which
+closes your home directory to shell commands, so the run's Kiro settings allow reads of those directories, and nothing
+more. Each agent gets your `PATH` without its other directories in your home, or its relative ones: Node.js gives up
+looking a command up at the first directory it can't read, with `spawn EPERM`. The agents themselves are started from
+where your `PATH` has them.
+
+A run whose environment kept its agent from doing what it tried is still saved, but `run` names it once it has tried
+them all, and fails, as it does for a run that couldn't be run: one whose agent never reached the local API server,
+which the project's tests call, so that it didn't run them, or they couldn't reach it, and one whose shell commands'
+output says a process couldn't be started for want of permission, such as `Error: spawn EPERM`.
+
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
 log and each run's `stream.jsonl`, `agent.log` and `diff.patch`; scoring them comes next.

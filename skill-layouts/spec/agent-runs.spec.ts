@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AgentRuns, type PreparedProject, type StartAgent } from '../src/agent-runs.ts';
+import { ToolDirectories } from '../src/agent-tools.ts';
 import { type AgentHomes, prepareAgentHomes } from '../src/agents/index.ts';
 import { CaseProjects } from '../src/case-references.ts';
 import { run } from '../src/child-processes.ts';
@@ -85,7 +86,9 @@ describe("an agent's run", () => {
             filesystem,
             copyProject: copyTree,
             repository: new RunRepository({ run, filesystem, host, repositories: new Work(work).repositories }),
-            prepareHomes: (directory, npmCache): AgentHomes => prepareAgentHomes(directory, npmCache),
+            prepareHomes: (directory, npmCache, tools): AgentHomes => prepareAgentHomes(directory, npmCache, tools),
+            tools: ToolDirectories.of([], '/home/user'),
+            locate: () => undefined,
             startAgent,
             work: new Work(work),
             results: new ResultsDirectory(out, filesystem),

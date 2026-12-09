@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { parseCopilotStream } from '../streams.ts';
+import { copilotSpawnFailures, parseCopilotStream } from '../streams.ts';
 import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 /**
@@ -52,6 +52,7 @@ export const copilot: AgentAdapter<'copilot'> = {
             : [];
     },
     parseStream: (stream, { timedOut, skills }) => parseCopilotStream(stream, { timedOut, skills }),
+    spawnFailures: stream => copilotSpawnFailures(stream),
     // Copilot reads project skills from .github/skills, .agents/skills and .claude/skills; npx skills links .agents/skills.
     // .agents and .claude hold agents' configuration, not the project's, while .github holds the project's own workflows
     skills: { reads: [ '.github/skills', '.agents/skills', '.claude/skills' ], cliAgent: 'github-copilot', directory: '.agents/skills', agentDirectories: [ '.agents', '.claude' ] },

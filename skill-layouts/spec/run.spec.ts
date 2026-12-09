@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { StartAgent } from '../src/agent-runs.ts';
+import { ToolDirectories } from '../src/agent-tools.ts';
 import { NOT_INSTALLED } from '../src/agents/index.ts';
+import type { ServerRequest } from '../src/api-server.ts';
 import { type RunArguments, runCases, type RunCasesDependencies } from '../src/commands/run.ts';
 import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
@@ -32,10 +34,15 @@ describe('the run command', () => {
     let serverLogs: string[];
     let checks: string[];
 
+    let requests: ServerRequest[];
+    /** What the local API server logs of a request, as the agent's npm test makes one, or the harness's probe */
+    const request = (probe = false): ServerRequest => ({ at: new Date().toISOString(), method: 'GET', path: '/v4/?expr=2%2B2', probe });
+
     const agent: StartAgent = async (command, _args, { cwd, env, stdout, stderr }) => {
         started.push({ command, cwd, env });
         writeFileSync(stdout, '{"type":"runStarted"}\n');
         writeFileSync(stderr, '');
+        requests.push(request());
         return { exitCode: 0, durationMs: 1, timedOut: false };
     };
 
@@ -51,9 +58,11 @@ describe('the run command', () => {
             writeFileSync(join(project, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
             return project;
         },
-        withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' } })),
+        withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' }, requests: () => [ ...requests ] })),
+        tools: ToolDirectories.of([ '/home/user/.nvm/versions/node/v24.11.0' ], '/home/user'),
         startAgent: agent,
         versionOf: agent => `${ agent } 1.0.0`,
+        locate: () => undefined,
         checkPort: async () => {
             checks.push('port');
         },
@@ -72,6 +81,7 @@ describe('the run command', () => {
         prepared = [];
         started = [];
         serverLogs = [];
+        requests = [];
         checks = [];
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -90,6 +100,55 @@ describe('the run command', () => {
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
     });
 
+    it("reports, once every run has been tried, the runs whose agent never reached the local API server, or whose shell commands couldn't start a process, as problems with their environment, naming them", async () => {
+        const kiroStream = (text: string) => [
+            { type: 'runStarted', data: { payloadSchema: 'acp' } },
+            { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
+            { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: text } } },
+        ].map(event => JSON.stringify(event)).join('\n');
+        const troubled: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            const id = options.cwd.split('/').at(-1);
+            if (id === 'aaaa0001') {
+                // a run that made no request of its own, while the harness probed the server
+                requests.splice(-1, 1, request(true));
+            }
+            if (id === 'aaaa0003') {
+                writeFileSync(options.stdout, `${ kiroStream('> mocha\n\nError: spawn EPERM\n    at ChildProcess.spawn (node:internal/child_process:420:11)') }\n`);
+            }
+            return finished;
+        };
+        const logged: string[] = [];
+
+        await expect(runCases(args, dependencies({ startAgent: troubled, log: message => logged.push(message) }))).rejects.toThrow(
+            "2 of 4 runs had problems with their environment, so they don't show what the agents can do: "
+            + 'aaaa0001 (copilot on greet-a-visitor: its agent never reached the local API server), '
+            + "aaaa0003 (kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn EPERM)",
+        );
+        expect(logged).toContain('1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but its agent never reached the local API server');
+        expect(started).toHaveLength(4);
+        expect(existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0003').diff)).toBe(true);
+    });
+
+    it("names the runs that couldn't be run, and those that had problems with their environment, together", async () => {
+        const troubled: StartAgent = async (command, agentArgs, options) => {
+            const id = options.cwd.split('/').at(-1);
+            if (id === 'aaaa0002') {
+                throw new Error('spawn copilot ENOENT');
+            }
+            const finished = await agent(command, agentArgs, options);
+            if (id === 'aaaa0004') {
+                requests.pop();
+            }
+            return finished;
+        };
+
+        await expect(runCases(args, dependencies({ startAgent: troubled }))).rejects.toThrow(
+            "1 of 4 runs couldn't be run: aaaa0002 (spawn copilot ENOENT); "
+            + "1 of 4 runs had problems with their environment, so they don't show what the agents can do: aaaa0004 (kiro on greet-a-visitor: its agent never reached the local API server)",
+        );
+    });
+
     it("gives every agent the directories its project's project.json names, each in the run's working copy", async () => {
         await runCases(args, dependencies());
 
@@ -97,6 +156,25 @@ describe('the run command', () => {
         for (const { cwd, env } of started) {
             expect(env.VISITORS_DIR).toBe(join(cwd, 'visitors'));
         }
+    });
+
+    it("starts each agent where the host's PATH has it, since the agent's own PATH may leave out the directory it's in", async () => {
+        const host = { PATH: '/home/user/.local/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
+
+        await runCases(args, dependencies({ host, locate: command => `/home/user/.local/bin/${ command }` }));
+
+        expect(started.map(({ command }) => command)).toEqual([ 'copilot', 'copilot', 'kiro-cli', 'kiro-cli' ].map(command => `/home/user/.local/bin/${ command }`));
+        expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/usr/bin:/bin'));
+    });
+
+    it("lets Kiro's sandboxed commands read the tools it finds, and gives every agent a PATH without the user's other directories in their home", async () => {
+        const host = { PATH: '/home/user/.sdkman/candidates/java/current/bin:/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
+
+        await runCases(args, dependencies({ host }));
+
+        expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin'));
+        const kiroHome = started.find(({ command }) => command === 'kiro-cli')!.env.KIRO_HOME!;
+        expect(readFileSync(join(kiroHome, 'settings', 'permissions.yaml'), 'utf8')).toContain('match: ["/home/user/.nvm/versions/node/v24.11.0/**"]');
     });
 
     it("prepares the project once, from the template at the projects' commit, with its lockfile in the results", async () => {

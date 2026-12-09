@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { adapterOf } from '../src/agents/index.ts';
 import { harnessSkillDirectories } from '../src/harness-skills.ts';
 import { parseCopilotStream, parseKiroStream } from '../src/streams.ts';
 
@@ -427,6 +428,72 @@ describe('streams', () => {
             ].map(event => JSON.stringify(event)).join('\n');
 
             expect(parseCopilotStream(stream, { skills }).reply).toBe('');
+        });
+    });
+});
+
+describe("the processes an agent's shell commands couldn't start", () => {
+
+    // what mocha prints when node can't look a command up on PATH, as a sandbox that closes one of PATH's directories makes it
+    const mocha = 'Error: spawn EPERM\n    at ChildProcess.spawn (node:internal/child_process:420:11)\n    at spawn (node:child_process:753:9)';
+    const lines = (...events: object[]) => `${ events.map(event => JSON.stringify(event)).join('\n') }\n`;
+
+    describe('in a Kiro stream', () => {
+
+        const update = (update: object) => ({ type: 'sessionUpdate', data: { update } });
+        const call = (id: string, kind: string, title: string, rawInput: object, output: object) => [
+            update({ sessionUpdate: 'tool_call', toolCallId: id, kind, title, rawInput, status: 'pending' }),
+            update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', ...output }),
+        ];
+
+        it("are those the output of its shell commands says couldn't be spawned, once each, in order, whether in their content or in their raw output", () => {
+            const stream = lines(
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                ...call('1', 'execute', 'Run Command', { command: 'npm test' }, { content: [ { type: 'content', content: { type: 'text', text: `> mocha\n\n${ mocha }` } } ] }),
+                ...call('2', 'execute', 'Run Command', { command: 'npx tsc' }, { rawOutput: { stdout: '', stderr: 'Error: spawn /bin/sh EACCES', exit_status: 1 } }),
+                ...call('3', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `${ mocha }\n` }),
+                { type: 'runFinished' },
+            );
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn /bin/sh EACCES' ]);
+        });
+
+        it('are none of what a file the agent read, or the agent itself, says', () => {
+            const stream = lines(
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                ...call('1', 'read', 'Read File', { path: 'notes.md' }, { content: [ { type: 'content', content: { type: 'text', text: mocha } } ] }),
+                update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: mocha } }),
+                ...call('2', 'execute', 'Run Command', { command: 'npm test' }, { content: [ { type: 'content', content: { type: 'text', text: '1 passing' } } ] }),
+            );
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([]);
+        });
+
+        it('are found in a stream whose last line was cut off', () => {
+            const stream = `${ lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: mocha })) }{"type":"sessionUpd`;
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM' ]);
+        });
+    });
+
+    describe('in a Copilot stream', () => {
+
+        const call = (id: string, toolName: string, args: object, result: object) => [
+            { type: 'tool.execution_start', data: { toolCallId: id, toolName, arguments: args } },
+            { type: 'tool.execution_complete', data: { toolCallId: id, success: true, ...result } },
+        ];
+
+        it("are those the output of its shell commands says couldn't be spawned, whether they succeeded or failed", () => {
+            const stream = lines(
+                { type: 'session.start', data: {} },
+                ...call('1', 'bash', { command: 'npm test' }, { result: { content: mocha, detailedContent: mocha } }),
+                ...call('2', 'bash', { command: 'npx tsc' }, { success: false, error: { message: 'Error: spawnSync /bin/sh EPERM' } }),
+                ...call('3', 'view', { path: 'notes.md' }, { result: { content: 'Error: spawn ls EACCES' } }),
+                { type: 'assistant.message', data: { content: mocha } },
+                { type: 'result' },
+            );
+
+            expect(adapterOf('copilot').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawnSync /bin/sh EPERM' ]);
         });
     });
 });

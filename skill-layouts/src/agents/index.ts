@@ -3,6 +3,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { ToolDirectories } from '../agent-tools.ts';
 import { run, type RunOptions } from '../child-processes.ts';
 import type { AgentAdapter } from './agent.ts';
 import { copilot } from './copilot.ts';
@@ -42,9 +43,9 @@ export type AgentHomes = { HOME: string, npm_config_cache: string } & Record<str
  * Empty homes for a run, in `directory`, and npm's cache in `npmCache`, which is kept, since every run shares it. Every
  * run gets every agent's home, in `<directory>/<agent>`, whichever agent it runs, with that agent's settings in it.
  * Each run's Kiro unpacks its runtime into its HOME's Library/Application Support/kiro-cli, and Copilot its package
- * into Library/Caches/copilot.
+ * into Library/Caches/copilot. Kiro's settings let its shell commands read `tools`, which its sandbox would close.
  */
-export function prepareAgentHomes(directory: string, npmCache: string): AgentHomes {
+export function prepareAgentHomes(directory: string, npmCache: string, tools: ToolDirectories): AgentHomes {
     rmSync(directory, { recursive: true, force: true });
     const homes = agentHomesIn(directory, npmCache);
     mkdirSync(homes.HOME, { recursive: true });
@@ -52,7 +53,7 @@ export function prepareAgentHomes(directory: string, npmCache: string): AgentHom
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         mkdirSync(homes[adapter.homeVariable], { recursive: true });
-        adapter.prepareHome(homes[adapter.homeVariable]);
+        adapter.prepareHome(homes[adapter.homeVariable], tools);
     }
     return homes;
 }

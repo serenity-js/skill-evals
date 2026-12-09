@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { ToolDirectories } from '../src/agent-tools.ts';
 import { RunEnvironment } from '../src/run-environment.ts';
 import { sandboxPathsOf } from '../src/sandbox.ts';
 import { Specs } from '../src/specs.ts';
@@ -25,6 +26,8 @@ describe('a run\'s environment', () => {
         TERM: 'xterm-256color', TMPDIR: '/var/folders/x/T/', SHELL: '/bin/zsh',
     };
 
+    // the tools the agents' shell commands run, none of them in the user's home directory
+    const tools = ToolDirectories.of([], '/home/user');
     const local = { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' };
     const directory = '/work/runs/3f9c2a1e';
     // the directories a project's code reads and writes, as its project.json names them, such as the calculation jobs'
@@ -32,17 +35,17 @@ describe('a run\'s environment', () => {
     const results = { JOBS_DIR: '/work/runs/3f9c2a1e/jobs', RESULTS_DIR: '/work/runs/3f9c2a1e/job-results' };
 
     it("gives a Kiro run the basics, its homes, Kiro's credential, and no proxy for the local API server, and nothing of Copilot's or anyone else's", () => {
-        expect(RunEnvironment.of(directory, directories).forAgent('kiro', homes, env)).toEqual({ ...basics, ...homes, ...local, ...results, KIRO_API_KEY: 'kiro-key' });
+        expect(RunEnvironment.of(directory, directories).forAgent('kiro', homes, env, tools)).toEqual({ ...basics, ...homes, ...local, ...results, KIRO_API_KEY: 'kiro-key' });
     });
 
     it("gives a Copilot run the basics, its homes and COPILOT_GITHUB_TOKEN, and nothing of Kiro's or anyone else's", () => {
-        expect(RunEnvironment.of(directory, directories).forAgent('copilot', homes, env)).toEqual({ ...basics, ...homes, ...local, ...results, COPILOT_GITHUB_TOKEN: 'github_pat_1' });
+        expect(RunEnvironment.of(directory, directories).forAgent('copilot', homes, env, tools)).toEqual({ ...basics, ...homes, ...local, ...results, COPILOT_GITHUB_TOKEN: 'github_pat_1' });
     });
 
     it("gives neither agent a HOME outside <work>, or GH_TOKEN, even when COPILOT_GITHUB_TOKEN isn't set", () => {
         for (const agent of [ 'kiro', 'copilot' ] as const) {
             for (const user of [ env, { ...env, COPILOT_GITHUB_TOKEN: undefined } ]) {
-                const run = RunEnvironment.of(directory, directories).forAgent(agent, homes, user);
+                const run = RunEnvironment.of(directory, directories).forAgent(agent, homes, user, tools);
 
                 expect(run.HOME).toBe('/work/homes/x/home');
                 expect(run.npm_config_cache).toBe('/work/npm-cache');
@@ -50,7 +53,7 @@ describe('a run\'s environment', () => {
                 expect(Object.values(run).filter(value => value.startsWith('/home/user'))).toEqual([]);
             }
         }
-        expect(Object.keys(RunEnvironment.of(directory, directories).forAgent('copilot', homes, { ...env, COPILOT_GITHUB_TOKEN: undefined }))).not.toContain('COPILOT_GITHUB_TOKEN');
+        expect(Object.keys(RunEnvironment.of(directory, directories).forAgent('copilot', homes, { ...env, COPILOT_GITHUB_TOKEN: undefined }, tools))).not.toContain('COPILOT_GITHUB_TOKEN');
     });
 
     it("gives the harness's tsc and npm test the basics and the project's directories, each in the run's directory, without any credentials", () => {
@@ -59,7 +62,7 @@ describe('a run\'s environment', () => {
 
     it("gives the agent the directories the fixture project's project.json names, and none it doesn't", () => {
         const greeter = Specs.read(FIXTURE_SPECS, () => '').projects.get('greeter')!;
-        const run = RunEnvironment.of(directory, greeter.definition.directories ?? {}).forAgent('kiro', homes, env);
+        const run = RunEnvironment.of(directory, greeter.definition.directories ?? {}).forAgent('kiro', homes, env, tools);
 
         expect(run.VISITORS_DIR).toBe(join(directory, 'visitors'));
         expect(Object.keys(run)).not.toContain('JOBS_DIR');
@@ -70,14 +73,14 @@ describe('a run\'s environment', () => {
         const visitors = { VISITORS_DIR: 'visitors', GUESTS_DIR: 'data/guests' };
         const entriesOf = (environment: Record<string, string>) => Object.entries(environment).filter(([ name ]) => name in visitors).sort();
 
-        expect(entriesOf(RunEnvironment.of(directory, visitors).forAgent('copilot', homes, env)))
+        expect(entriesOf(RunEnvironment.of(directory, visitors).forAgent('copilot', homes, env, tools)))
             .toEqual(entriesOf(RunEnvironment.of(directory, visitors).forChecks(env)));
         expect(entriesOf(RunEnvironment.of(directory, visitors).forChecks(env))).toEqual([ [ 'GUESTS_DIR', join(directory, 'data/guests') ], [ 'VISITORS_DIR', join(directory, 'visitors') ] ]);
     });
 
     it("refuses to give the agent a directory named as a variable the agent's homes or credentials are", () => {
         for (const variable of [ 'HOME', 'KIRO_HOME', 'COPILOT_HOME', 'COPILOT_AUTO_UPDATE', 'KIRO_API_KEY', 'COPILOT_GITHUB_TOKEN', 'npm_config_cache' ]) {
-            expect(() => RunEnvironment.of(directory, { [variable]: 'elsewhere' }).forAgent('kiro', homes, env), variable)
+            expect(() => RunEnvironment.of(directory, { [variable]: 'elsewhere' }).forAgent('kiro', homes, env, tools), variable)
                 .toThrow(`a project's directories can't be named ${ variable }`);
         }
     });
@@ -106,7 +109,17 @@ describe('a run\'s environment', () => {
         expect(paths.readable[0]).toBe('/Users/someone/.npm');
     });
 
+    it("gives every agent the user's PATH without the directories in the user's home its sandbox closes, but the tools'", () => {
+        const nvm = '/home/user/.nvm/versions/node/v24.11.0';
+        const user = { ...env, PATH: `/home/user/.sdkman/candidates/java/current/bin:${ nvm }/bin:/home/user/bin:/opt/homebrew/bin:/usr/bin:/bin` };
+
+        for (const agent of [ 'kiro', 'copilot' ] as const) {
+            expect(RunEnvironment.of(directory, directories).forAgent(agent, homes, user, ToolDirectories.of([ nvm ], '/home/user')).PATH, agent)
+                .toBe(`${ nvm }/bin:/opt/homebrew/bin:/usr/bin:/bin`);
+        }
+    });
+
     it("leaves out what the user's environment doesn't have", () => {
-        expect(RunEnvironment.of(directory, directories).forAgent('kiro', homes, { PATH: '/bin', KIRO_API_KEY: 'k' })).toEqual({ PATH: '/bin', ...homes, ...local, ...results, KIRO_API_KEY: 'k' });
+        expect(RunEnvironment.of(directory, directories).forAgent('kiro', homes, { PATH: '/bin', KIRO_API_KEY: 'k' }, tools)).toEqual({ PATH: '/bin', ...homes, ...local, ...results, KIRO_API_KEY: 'k' });
     });
 });

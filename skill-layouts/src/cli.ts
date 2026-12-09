@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 
 import yargs, { type Argv } from 'yargs';
 
+import { nodeToolLookup, ToolFinder } from './agent-tools.ts';
 import { adapterOf, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
 import { spawnWithTimeout } from './child-processes.ts';
@@ -84,6 +85,8 @@ if (import.meta.main) {
                     userHome: homedir(),
                     prepare: preparedWithSkills(args, log),
                     withServer: (serverLog, use) => withApiServer(serverLog, config.apiServer.port, use),
+                    tools: new ToolFinder(nodeToolLookup()).find(process.env),
+                    locate: command => new ToolFinder(nodeToolLookup()).locate(command, process.env),
                     checkPort: () => ensurePortFree(config.apiServer.port),
                     startAgent: spawnWithTimeout,
                     versionOf: agent => versionOf(adapterOf(agent)),

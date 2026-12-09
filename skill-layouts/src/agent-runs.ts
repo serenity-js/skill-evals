@@ -1,6 +1,7 @@
 // An agent's run on a case: a working copy of the prepared project, with the case's project laid over it and
 // committed, the agent started in it with homes of its own and the run's environment, and what it left: its stream,
 // its log, and the diff of what it changed since the run started.
+import type { ToolDirectories } from './agent-tools.ts';
 import { adapterOf, type Agent, type AgentHomes } from './agents/index.ts';
 import { type ApiServerUrls, fillInUrls } from './api-server.ts';
 import type { CaseProjects } from './case-references.ts';
@@ -50,16 +51,22 @@ export interface PerformedRun extends Finished {
     readonly id: string;
     /** The names of the variables the agent's environment held, sorted, without their values, for the run's record */
     readonly environment: readonly string[];
+    /** The lines of its shell commands' output that say a process couldn't be started for want of permission */
+    readonly spawnFailures: readonly string[];
 }
 
 export interface AgentRunsDependencies {
     projects: CaseProjects;
-    filesystem: Pick<Filesystem, 'remove' | 'makeDirectory' | 'writeFile'>;
+    filesystem: Pick<Filesystem, 'remove' | 'makeDirectory' | 'writeFile' | 'readFile'>;
     /** Copies the prepared project, with its node_modules, keeping its links and modes as they are */
     copyProject: (from: string, to: string) => void;
     repository: RunRepository;
-    /** Empty homes for a run, in `directory`, with npm's cache, which every run shares, in `npmCache` */
-    prepareHomes: (directory: string, npmCache: string) => AgentHomes;
+    /** Empty homes for a run, in `directory`, with npm's cache, which every run shares, in `npmCache`, and settings that let the agent's shell commands run `tools` */
+    prepareHomes: (directory: string, npmCache: string, tools: ToolDirectories) => AgentHomes;
+    /** The tools the agents' shell commands run, such as node, which their sandboxes are to let them read */
+    tools: ToolDirectories;
+    /** Where the host's PATH has a command, such as an agent's CLI, which the agent's own PATH may not have, or `undefined` */
+    locate: (command: string) => string | undefined;
     startAgent: StartAgent;
     work: Work;
     results: ResultsDirectory;
@@ -93,7 +100,7 @@ export class AgentRuns {
      * that isn't as the project is.
      */
     async perform(planned: PlannedRun, found: Case, project: Project, prepared: PreparedProject, urls: ApiServerUrls): Promise<PerformedRun> {
-        const { projects, filesystem, copyProject, repository, prepareHomes, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
+        const { projects, filesystem, copyProject, repository, prepareHomes, tools, locate, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
 
         // the project is checked before it's copied, since copying one an agent changed, such as to a link, or with a
         // directory no one can read, could change files elsewhere, or stop the harness, and its copy is checked after
@@ -118,15 +125,16 @@ export class AgentRuns {
         projects.layOver(projects.at(directory), project, urls);
         const start = repository.start(directory, exclusionsOf(project.definition));
 
-        const homes = prepareHomes(work.homes(planned.id), work.npmCache);
-        const env = RunEnvironment.of(directory, project.definition.directories ?? {}).forAgent(planned.agent, homes, host);
+        const homes = prepareHomes(work.homes(planned.id), work.npmCache, tools);
+        const env = RunEnvironment.of(directory, project.definition.directories ?? {}).forAgent(planned.agent, homes, host, tools);
         const { command, args } = adapterOf(planned.agent).command(models[planned.agent], fillInUrls(found.prompt, urls));
 
         const files = results.run(planned.id);
         filesystem.makeDirectory(files.directory);
         // what the agent changed is saved however its run ended, such as with its output lost; when the diff is refused
         // too, the error says why, and why the agent's run failed
-        const finished = await startAgent(command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
+        // started from where the host's PATH has it, since the PATH it's given may not have it
+        const finished = await startAgent(locate(command) ?? command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
             .catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
         try {
             filesystem.writeFile(files.diff, repository.diffSince(directory, start));
@@ -140,6 +148,7 @@ export class AgentRuns {
         if (finished instanceof Error) {
             throw finished;
         }
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort() };
+        const spawnFailures = adapterOf(planned.agent).spawnFailures(filesystem.readFile(files.stream) ?? '');
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), spawnFailures };
     }
 }
