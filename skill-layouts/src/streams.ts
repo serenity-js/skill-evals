@@ -285,8 +285,9 @@ function spawnFailuresIn(outputs: string[]): string[] {
             .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
             .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
             .replaceAll(/\u001b[@-_]?/g, '')
-            // control characters, the line and paragraph separators, the soft hyphen, the marks and embeddings that change
-            // the direction of text, the zero-width spaces, joiners and invisible operators, and the tag characters
+            // control characters, the line and paragraph separators, the soft hyphen, the marks, embeddings, overrides and
+            // isolates that change the direction of text, the zero-width spaces and joiners, the invisible operators, the
+            // byte order mark and the tag characters
             .replaceAll(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, '')
             .trim())
         .filter(line => isSpawnFailure(line))

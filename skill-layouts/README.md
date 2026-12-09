@@ -183,16 +183,16 @@ names the runs that couldn't be run once it has tried them all.
 The agents' shell commands need the tools the project's scripts run, such as `node` for `npm test` and `tsc`, which are
 often in your home directory, as nvm installs them. `run` finds `node`, `npm` and `npx` on your `PATH`, and takes the
 directories on `PATH` they're in, and the `bin` and `lib/node_modules` of the installation they resolve to, such as
-`~/.nvm/versions/node/v24.11.0/bin` for its `bin/node`. A command that resolves to anything else, such as a version
-manager's shim, adds only the directory its executable is in. Kiro's sandbox runs with `fsMode` set to `"block"`, which
-closes your home directory to shell commands, so the run's Kiro settings allow reads of those directories, and nothing
-more. Never of `/`, nor of your home directory itself, or a directory it's in, as `HOME` names it or as your account
-has it, nor of a directory that resolves to one of them through links. Each agent gets
-your `PATH` without its other directories in your home, or its relative ones, and with the tools' directories as they
-resolve, where your `PATH` reaches them through a link, as fnm's does: Node.js gives up looking a command up, with
-`spawn EPERM`, at an entry the sandbox refuses, such as sdkman's `~/.sdkman/candidates/java/current/bin`, whose
-`current` is a link. The agents themselves are started from where your `PATH` has
-them.
+`~/.nvm/versions/node/v24.11.0/bin` for its `bin/node`, and npm's own directory for `npm` and `npx`. A command that
+resolves to anything else, such as a version manager's shim, adds only the directory its executable is in. Kiro's
+sandbox runs with `fsMode` set to `"block"`, which closes your home directory to shell commands, so the run's Kiro
+settings allow reads of those directories, and nothing more. Never of `/`, nor of your home directory itself, or a
+directory it's in, as `HOME` names it or as your account has it, nor of a directory that resolves to one of them through
+links. Each agent gets your `PATH` without its other directories in your home, or its relative ones, and with the tools'
+directories as they resolve, where your `PATH` reaches them through a link, as fnm's does: Node.js gives up looking a
+command up, with `spawn EPERM`, at an entry the sandbox refuses, such as sdkman's
+`~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from where your
+`PATH` has them.
 
 A run whose environment may have kept its agent from doing what it tried is still saved, but `run` names it once it
 has tried them all, and fails, as it does for a run that couldn't be run. That's a run whose case names an API, but
