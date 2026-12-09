@@ -479,6 +479,17 @@ describe("what an agent's sandbox refused its shell commands", () => {
             ]);
         });
 
+        it('are none of the refusals in a working copy whose path has a space in it', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: [
+                "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e/notes.md'",
+                "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e-other/notes.md'",
+            ].join('\n') }));
+
+            expect(adapterOf('kiro').sandboxDenials(stream, [ '/Users/user/My Runs/89f7d87e' ])).toEqual([
+                "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e-other/notes.md'",
+            ]);
+        });
+
         it('are none of what a file the agent read, or the agent itself, says', () => {
             const stream = lines(
                 { type: 'runStarted', data: { payloadSchema: 'acp' } },
@@ -567,6 +578,32 @@ describe("what an agent's sandbox refused its shell commands", () => {
             );
 
             expect(denials(stream)).toEqual([ npm, 'fatal: not a git repository', "Copilot's sandbox denied make" ]);
+        });
+
+        it("are none of the refusals in the working copy its sandbox denied, and in the order of the stream's commands", () => {
+            const stream = lines(
+                { type: 'session.start', data: {} },
+                ...call('1', 'bash', { command: 'rm notes.md' }, { content: `rm: /work/runs/89f7d87e/notes.md: Operation not permitted\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('2', 'bash', { command: 'make' }, { content: `<shellId: 2 completed with exit code 2>\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('3', 'bash', { command: 'npm test' }, { content: mocha }),
+                { type: 'result' },
+            );
+
+            expect(denials(stream)).toEqual([ "Copilot's sandbox denied make", 'Error: spawn EPERM' ]);
+        });
+
+        it('are found in a result that is only text', () => {
+            const stream = lines(
+                { type: 'tool.execution_start', data: { toolCallId: '1', toolName: 'bash', arguments: { command: 'npm test' } } },
+                { type: 'tool.execution_complete', data: { toolCallId: '1', success: false, result: mocha } },
+            );
+
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM' ]);
+        });
+
+        it('are what a recorded stream says its sandbox denied', () => {
+            expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.smoke-e3c01675.jsonl'), [ '/home/user/skill-layouts-work/runs/e3c01675' ]))
+                .toEqual([ "fatal: unable to access '/home/user/.gitconfig': Operation not permitted" ]);
         });
     });
 });

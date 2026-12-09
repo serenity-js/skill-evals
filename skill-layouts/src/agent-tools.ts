@@ -127,7 +127,7 @@ export class ToolFinder {
             .some(real => real === sep || homes.some(home => isWithin(home, real)));
         const safe = directories.filter(directory => ! opensHome(directory));
         const linked = safe.flatMap(directory => this.resolved(directory).filter(real => real !== resolve(directory)).map(real => [ resolve(directory), real ]));
-        // where a link resolves to is a tool directory too, so that the agents' PATH keeps it, and Kiro reads it
+        // where a link resolves to is a tool directory too, so that the agents' PATH keeps it, and Kiro and Copilot read it
         return ToolDirectories.of([ ...safe, ...linked.map(([ , real ]) => real) ], homes, Object.fromEntries(linked));
     }
 

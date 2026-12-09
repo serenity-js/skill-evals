@@ -14,7 +14,7 @@
 // assistant.usage events, with their tokens. 1.0.114 names the model in model.call_start and
 // session.auto_mode_resolved instead, and reports no tokens.
 import { ShellCommand } from './shell-command.ts';
-import type { SkillDirectories } from './skill-directories.ts';
+import { escaped, type SkillDirectories } from './skill-directories.ts';
 
 export type ReadVia = 'read' | 'skill-tool' | 'shell';
 
@@ -248,16 +248,24 @@ const isSpawnFailure = (line: string) => {
 /** The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon */
 const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
 
-/** Whether `path` is `directory` or inside it */
-const isWithin = (path: string, directory: string) => path === directory || path.startsWith(directory.endsWith('/') ? directory : `${ directory }/`);
-
 /**
  * Whether a line says the sandbox refused a path outside the run's working copy, `workingCopy`, as each of its
  * spellings has it: "operation not permitted", in any case, and an absolute path outside it, as npm, git and node say
  * it. A refusal inside the working copy, such as of a file the agent was to leave alone, is the run's own business
  */
 const isDenialOutside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line)
-    && pathsIn(line).some(path => ! workingCopy.some(directory => isWithin(path, directory)));
+    && pathsIn(withoutWorkingCopy(line, workingCopy)).length > 0;
+
+/**
+ * `line` with the paths in the working copy, as each of its spellings has it, put out of reach of pathsIn, so that a
+ * space in the working copy's path doesn't make the rest of a path in it look like another
+ */
+const withoutWorkingCopy = (line: string, workingCopy: readonly string[]) => [ ...workingCopy ]
+    .sort((one, other) => other.length - one.length)
+    .reduce((rest, directory) => rest.replaceAll(new RegExp(`${ escaped(directory.replace(/\/+$/, '')) }(?=$|[/\\s'"\`:,)])`, 'g'), 'WORKING-COPY'), line);
+
+/** Whether a line says the sandbox refused a path in the working copy, and none outside it */
+const isDenialInside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line) && ! isDenialOutside(line, workingCopy);
 
 /** Whether a line is one of the sandbox's refusals that keep an agent from working, whatever its agent */
 const isDenial = (line: string, workingCopy: readonly string[]) => isSpawnFailure(line) || isDenialOutside(line, workingCopy);
@@ -330,9 +338,10 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
 }
 
 /**
- * What Copilot's sandbox refused its shell commands: what their results and errors say, as for Kiro, and each command
- * whose telemetry's shell_error_category is "sandbox_denied", by the lines of its result that say so, or else by its
- * result's last line, leaving out the notes Copilot adds in angle brackets, or else by the command itself
+ * What Copilot's sandbox refused its shell commands, in the order of the commands: what their results and errors say,
+ * as for Kiro, and for each command whose telemetry's shell_error_category is "sandbox_denied", but whose output says
+ * nothing of the kind, what it said last, leaving out the notes Copilot adds in angle brackets, or else the command
+ * itself. A command whose output says only that a path in the working copy wasn't permitted isn't one
  */
 export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
     const events = parsedLines(stream);
@@ -340,22 +349,28 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
     const commands = new Map(events
         .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
         .map(event => [ text(data(event).toolCallId), text(((data(event).arguments ?? {}) as Record<string, unknown>).command) ]));
-    const completed = events.filter(event => event.type === 'tool.execution_complete' && commands.has(text(data(event).toolCallId)));
-    // what a command printed, not the result's structuredContent, such as its shellId
+    // what a command printed, a result's text or its content, and its error, not the result's structuredContent, such as its shellId
     const outputOf = (event: Record<string, unknown>) => {
-        const result = (data(event).result ?? {}) as Record<string, unknown>;
-        return stringsIn([ result.content, result.detailedContent, data(event).error ]);
+        const result = data(event).result;
+        const printed = typeof result === 'string' ? [ result ] : [ ((result ?? {}) as Record<string, unknown>).content, ((result ?? {}) as Record<string, unknown>).detailedContent ];
+        return stringsIn([ ...printed, data(event).error ]);
     };
-    const denied = completed.flatMap(event => {
-        const properties = ((data(event).toolTelemetry ?? {}) as Record<string, unknown>).properties as Record<string, unknown> | undefined;
-        if (properties?.shell_error_category !== 'sandbox_denied') {
-            return [];
-        }
-        const said = cleanedLines(outputOf(event)).filter(line => ! /^<.*>$/.test(line));
-        const denials = said.filter(line => isDenial(line, workingCopy));
-        return (denials.length > 0 ? denials : [ said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ commands.get(text(data(event).toolCallId)) }`) ]).map(cut);
-    });
-    return [ ...new Set([ ...denialsIn(completed.flatMap(outputOf), workingCopy), ...denied ]) ];
+    const denials = events
+        .filter(event => event.type === 'tool.execution_complete' && commands.has(text(data(event).toolCallId)))
+        .flatMap(event => {
+            const found = denialsIn(outputOf(event), workingCopy);
+            const properties = ((data(event).toolTelemetry ?? {}) as Record<string, unknown>).properties as Record<string, unknown> | undefined;
+            if (found.length > 0 || properties?.shell_error_category !== 'sandbox_denied') {
+                return found;
+            }
+            // a refusal in the working copy is the run's own business; otherwise, what the command said last, but Copilot's notes
+            const said = cleanedLines(outputOf(event)).filter(line => ! /^<.*>$/.test(line));
+            if (said.some(line => isDenialInside(line, workingCopy))) {
+                return [];
+            }
+            return [ cut(said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ commands.get(text(data(event).toolCallId)) }`)) ];
+        });
+    return [ ...new Set(denials) ];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -187,14 +187,14 @@ directories on `PATH` they're in, and the `bin` and `lib/node_modules` of the in
 resolves to anything else, such as a version manager's shim, adds only the directory its executable is in. Kiro's
 sandbox runs with `fsMode` set to `"block"`, which closes your home directory to shell commands, so the run's Kiro
 settings allow reads of those directories, and nothing more. Copilot's sandbox lets them read the directories on your
-`PATH`, but not where a link in one leads, such as npm's `bin/npm` to `lib/node_modules/npm`, so the run's Copilot
-settings name the same directories, as `sandbox.userPolicy.filesystem.readonlyPaths`. Never `/`, nor of your home
-directory itself, or a directory it's in, as `HOME` names it or as your account has it, nor of a directory that resolves
-to one of them through links. Each agent gets your `PATH` without its other directories in your home, or its relative
-ones, and with the tools' directories as they resolve, where your `PATH` reaches them through a link, as fnm's does:
-Node.js gives up looking a command up, with `spawn EPERM`, at an entry the sandbox refuses, such as sdkman's
-`~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from where your
-`PATH` has them.
+`PATH`, by default, but not where a link in one leads, such as npm's `bin/npm` to `lib/node_modules/npm`, so the run's
+Copilot settings name the same directories, as `sandbox.userPolicy.filesystem.readonlyPaths`. Neither agent's settings
+ever name `/`, nor your home directory itself, or a directory it's in, as `HOME` names it or as your account has it, nor
+a directory that resolves to one of them through links. Each agent gets your `PATH` without its other directories in
+your home, or its relative ones, and with the tools' directories as they resolve, where your `PATH` reaches them through
+a link, as fnm's does: Node.js gives up looking a command up, with `spawn EPERM`, at an entry the sandbox refuses, such
+as sdkman's `~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from
+where your `PATH` has them.
 
 A run whose environment may have kept its agent from doing what it tried is still saved, but `run` names it once it has
 tried them all, and fails, as it does for a run that couldn't be run. That's a run whose case names an API, but which
@@ -203,7 +203,8 @@ they couldn't reach it. And it's a run whose agent's sandbox refused its shell c
 say, or the agent's stream marks them: a process that couldn't be started for want of permission, as Node.js says it,
 such as `Error: spawn EPERM`, a path outside the working copy that a command wasn't permitted, such as `npm error Cannot
 read package config …: operation not permitted`, and a command Copilot's telemetry says its sandbox denied, as its
-`shell_error_category` of `sandbox_denied`.
+`shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed, whatever it says,
+unless that only refuses a path in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
