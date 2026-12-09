@@ -247,9 +247,10 @@ const isSpawnFailure = (line: string) => {
 
 /**
  * The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon,
- * leaving out URLs, such as the local API server's, whose slashes aren't a path's
+ * leaving out URLs, such as the local API server's, whose slashes aren't a path's, but a file's. A URL's scheme is
+ * looked for only at the start of a word, so that a long line of words joined by dots takes no longer than reading it
  */
-const pathsIn = (line: string) => [ ...line.replaceAll(/[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+const pathsIn = (line: string) => [ ...line.replaceAll(/(?<![\w+.-])(?!file:)[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
 
 /**
  * Whether a line says the sandbox refused a path outside the run's working copy, `workingCopy`, as each of its
@@ -345,7 +346,8 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
  * What Copilot's sandbox refused its shell commands, in the order of the commands: what their results and errors say,
  * as for Kiro, and for each command whose telemetry's shell_error_category is "sandbox_denied", but whose output says
  * nothing of the kind, what it said last, leaving out the notes Copilot adds in angle brackets, or else the command
- * itself. A command whose every refusal names only paths in the working copy isn't one
+ * itself. A command whose every line that says an operation wasn't permitted names only paths in the working copy
+ * isn't one
  */
 export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
     const events = parsedLines(stream);

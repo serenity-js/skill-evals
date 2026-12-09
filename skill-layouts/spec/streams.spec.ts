@@ -479,6 +479,20 @@ describe("what an agent's sandbox refused its shell commands", () => {
             ]);
         });
 
+        it('read a long line of words joined by dots, as minified code is, in time proportional to its length', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat bundle.js' }, { rawOutput: `${ 'a.'.repeat(150_000) } operation not permitted` }));
+            const started = performance.now();
+
+            denials(stream);
+            expect(performance.now() - started).toBeLessThan(2_000);
+        });
+
+        it("count a refusal of a file's URL outside the working copy, as any other path", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: "Error: open 'file:///Users/user/.npmrc': operation not permitted" }));
+
+            expect(denials(stream)).toEqual([ "Error: open 'file:///Users/user/.npmrc': operation not permitted" ]);
+        });
+
         it("are none of a refusal whose only slashes are a URL's", () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'curl http://127.0.0.1:4170/v4/' }, { rawOutput: 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' }));
 

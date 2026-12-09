@@ -204,7 +204,8 @@ say, or the agent's stream marks them: a process that couldn't be started for wa
 such as `Error: spawn EPERM`, a path outside the working copy that a command wasn't permitted, such as `npm error Cannot
 read package config …: operation not permitted`, and a command Copilot's telemetry says its sandbox denied, as its
 `shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed, whatever it says, or
-else by the command, unless every refusal it printed names only paths in the working copy.
+else by the command, unless every line it printed that says an operation wasn't permitted names only paths in the
+working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
