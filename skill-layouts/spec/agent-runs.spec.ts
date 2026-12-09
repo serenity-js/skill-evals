@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -245,6 +245,30 @@ describe("an agent's run", () => {
         await perform(agent());
 
         expect(started).toHaveLength(1);
+    });
+
+    it("says what the agent's sandbox refused its shell commands outside the working copy, however the path to the working copy is spelled", async () => {
+        const denying: StartAgent = async (command, args, options) => {
+            const finished = await agent()(command, args, options);
+            const output = [
+                `Error: EPERM: operation not permitted, open '${ realpathSync(options.cwd) }/notes.md'`,
+                `ls: ${ options.cwd }/reports: Operation not permitted`,
+                'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
+            ].join('\n');
+            writeFileSync(options.stdout, `${ [
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: output } } },
+            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            return finished;
+        };
+
+        const performed = await perform(denying);
+
+        expect(realpathSync(work)).not.toBe(work);
+        expect(performed.sandboxDenials).toEqual([
+            'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
+        ]);
     });
 
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {

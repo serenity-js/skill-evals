@@ -77,7 +77,7 @@ describe('prepareAgentHomes', () => {
         expect(readFileSync(join(KIRO_HOME, 'settings', 'permissions.yaml'), 'utf8')).not.toContain('fs_read');
     });
 
-    it("turns on Copilot's sandbox, without bypass or the user's credentials, and lets it reach only the local API server and the npm registry", () => {
+    it("turns on Copilot's sandbox, without bypass or the user's credentials, lets it reach only the local API server and the npm registry, and read the tools its shell commands run", () => {
         const { COPILOT_HOME } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), tools);
 
         expect(JSON.parse(readFileSync(join(COPILOT_HOME, 'settings.json'), 'utf8'))).toEqual({
@@ -91,9 +91,19 @@ describe('prepareAgentHomes', () => {
                         allowLocalNetwork: true,
                         allowedHosts: [ '127.0.0.1', 'localhost', 'registry.npmjs.org' ],
                     },
+                    // the tools the shell commands run, which Copilot's sandbox grants only as far as PATH names them
+                    filesystem: {
+                        readonlyPaths: [ '/home/user/.nvm/versions/node/v24.11.0', '/home/user/.local/state/fnm_multishells/1/bin' ],
+                    },
                 },
             },
         });
+    });
+
+    it("gives Copilot's sandboxed commands no paths to read when no tool was found", () => {
+        const { COPILOT_HOME } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), ToolDirectories.of([], '/home/user'));
+
+        expect(JSON.parse(readFileSync(join(COPILOT_HOME, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem).toBeUndefined();
     });
 
     it('starts each run from empty homes, whatever an earlier attempt left there', () => {

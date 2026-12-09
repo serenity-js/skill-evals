@@ -167,20 +167,20 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     }
 }
 
-/** How many of the processes a run's shell commands couldn't start the harness names */
-const SAID_SPAWN_FAILURES = 3;
+/** How many of what a run's sandbox refused its shell commands the harness names */
+const SAID_DENIALS = 3;
 
 /**
  * What may have kept a run's agent from doing what it tried, which its results wouldn't show: it made none of the
  * `requests` of the local API server a case that names an API expects of the project's tests, whether the agent didn't
- * run them or they couldn't reach it, and its shell commands couldn't start a process, such as node, which its sandbox
- * wouldn't let them read. `requests` is undefined for a case that names no API.
+ * run them or they couldn't reach it, and its sandbox refused its shell commands, such as a read of node's
+ * installation. `requests` is undefined for a case that names no API.
  */
 function environmentProblemsOf(performed: PerformedRun, requests: number | undefined): string[] {
     return [
         ...requests === 0 ? [ "it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it" ] : [],
-        ...performed.spawnFailures.length === 0 ? [] : [ `its shell commands couldn't start a process: ${ performed.spawnFailures.slice(0, SAID_SPAWN_FAILURES).join(' | ') }${
-            performed.spawnFailures.length > SAID_SPAWN_FAILURES ? `, and ${ performed.spawnFailures.length - SAID_SPAWN_FAILURES } more` : '' }` ],
+        ...performed.sandboxDenials.length === 0 ? [] : [ `its sandbox refused its shell commands: ${ performed.sandboxDenials.slice(0, SAID_DENIALS).join(' | ') }${
+            performed.sandboxDenials.length > SAID_DENIALS ? `, and ${ performed.sandboxDenials.length - SAID_DENIALS } more` : '' }` ],
     ];
 }
 

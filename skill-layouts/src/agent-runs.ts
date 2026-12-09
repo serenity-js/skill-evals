@@ -51,13 +51,13 @@ export interface PerformedRun extends Finished {
     readonly id: string;
     /** The names of the variables the agent's environment held, sorted, without their values, for the run's record */
     readonly environment: readonly string[];
-    /** The lines of its shell commands' output that say a process couldn't be started for want of permission */
-    readonly spawnFailures: readonly string[];
+    /** What the agent's sandbox refused its shell commands, by the lines of their output that say so */
+    readonly sandboxDenials: readonly string[];
 }
 
 export interface AgentRunsDependencies {
     projects: CaseProjects;
-    filesystem: Pick<Filesystem, 'remove' | 'makeDirectory' | 'writeFile' | 'readFile'>;
+    filesystem: Pick<Filesystem, 'remove' | 'makeDirectory' | 'writeFile' | 'readFile' | 'resolve'>;
     /** Copies the prepared project, with its node_modules, keeping its links and modes as they are */
     copyProject: (from: string, to: string) => void;
     repository: RunRepository;
@@ -148,7 +148,8 @@ export class AgentRuns {
         if (finished instanceof Error) {
             throw finished;
         }
-        const spawnFailures = adapterOf(planned.agent).spawnFailures(filesystem.readFile(files.stream) ?? '');
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), spawnFailures };
+        const workingCopy = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
+        const sandboxDenials = adapterOf(planned.agent).sandboxDenials(filesystem.readFile(files.stream) ?? '', workingCopy);
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials };
     }
 }

@@ -36,11 +36,13 @@ export interface AgentAdapter<Id extends string = string> {
     /** What the agent did, from its event stream, with its reads of the files in `skills` as its skill reads */
     parseStream(stream: string, run: { timedOut: boolean, skills: SkillDirectories }): Trace;
     /**
-     * The lines of its shell commands' output, in its event stream, that say a process couldn't be started for want of
-     * permission, as the agent's sandbox can make it, once each, in order. Lines that don't parse are skipped, so a
-     * stream cut off at its last line still says what's in the rest.
+     * What its sandbox refused its shell commands, by the lines of their output, in its event stream, once each, in
+     * order: a process that couldn't be started for want of permission, a path outside the run's working copy,
+     * `workingCopy`, as each of its spellings has it, that the command wasn't permitted, and what the agent's own
+     * stream marks as refused. Lines that don't parse are skipped, so a stream cut off at its last line still says
+     * what's in the rest.
      */
-    spawnFailures(stream: string): string[];
+    sandboxDenials(stream: string, workingCopy: readonly string[]): string[];
     /**
      * Where the agent finds skills, and how a user links their dependencies' skills for it with `npx skills`:
      * - reads: the project directories the agent reads skills from

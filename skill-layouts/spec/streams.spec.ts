@@ -432,10 +432,13 @@ describe('streams', () => {
     });
 });
 
-describe("the processes an agent's shell commands couldn't start", () => {
+describe("what an agent's sandbox refused its shell commands", () => {
 
     // what mocha prints when node can't look a command up on PATH, as a sandbox that closes one of PATH's directories makes it
     const mocha = 'Error: spawn EPERM\n    at ChildProcess.spawn (node:internal/child_process:420:11)\n    at spawn (node:child_process:753:9)';
+    // what npm prints when the sandbox won't let it read its own installation
+    const npm = 'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted';
+    const workingCopy = [ '/work/runs/89f7d87e', '/private/work/runs/89f7d87e' ];
     const lines = (...events: object[]) => `${ events.map(event => JSON.stringify(event)).join('\n') }\n`;
 
     describe('in a Kiro stream', () => {
@@ -445,8 +448,9 @@ describe("the processes an agent's shell commands couldn't start", () => {
             update({ sessionUpdate: 'tool_call', toolCallId: id, kind, title, rawInput, status: 'pending' }),
             update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', ...output }),
         ];
+        const denials = (stream: string) => adapterOf('kiro').sandboxDenials(stream, workingCopy);
 
-        it("are those the output of its shell commands says couldn't be spawned, once each, in order, whether in their content or in their raw output", () => {
+        it("are the processes its shell commands' output says couldn't be spawned, once each, in order, whether in their content or in their raw output", () => {
             const stream = lines(
                 { type: 'runStarted', data: { payloadSchema: 'acp' } },
                 ...call('1', 'execute', 'Run Command', { command: 'npm test' }, { content: [ { type: 'content', content: { type: 'text', text: `> mocha\n\n${ mocha }` } } ] }),
@@ -455,77 +459,114 @@ describe("the processes an agent's shell commands couldn't start", () => {
                 { type: 'runFinished' },
             );
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn /bin/sh EACCES' ]);
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn /bin/sh EACCES' ]);
+        });
+
+        it('are the paths outside the working copy its shell commands were not permitted, however the command says so', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: [
+                npm,
+                "fatal: unable to access '/Users/user/.gitconfig': Operation not permitted",
+                "Error: EPERM: operation not permitted, open '/Users/user/Library/Caches/tool/index'",
+                'ls: /work/runs/89f7d87e/reports: Operation not permitted',
+                "Error: EPERM: operation not permitted, open '/private/work/runs/89f7d87e/notes.md'",
+                'rm: notes.md: Operation not permitted',
+            ].join('\n') }));
+
+            expect(denials(stream)).toEqual([
+                npm,
+                "fatal: unable to access '/Users/user/.gitconfig': Operation not permitted",
+                "Error: EPERM: operation not permitted, open '/Users/user/Library/Caches/tool/index'",
+            ]);
         });
 
         it('are none of what a file the agent read, or the agent itself, says', () => {
             const stream = lines(
                 { type: 'runStarted', data: { payloadSchema: 'acp' } },
-                ...call('1', 'read', 'Read File', { path: 'notes.md' }, { content: [ { type: 'content', content: { type: 'text', text: mocha } } ] }),
+                ...call('1', 'read', 'Read File', { path: 'notes.md' }, { content: [ { type: 'content', content: { type: 'text', text: `${ mocha }\n${ npm }` } } ] }),
                 update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: mocha } }),
                 ...call('2', 'execute', 'Run Command', { command: 'npm test' }, { content: [ { type: 'content', content: { type: 'text', text: '1 passing' } } ] }),
             );
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([]);
+            expect(denials(stream)).toEqual([]);
         });
 
         it("are said without the terminal's control characters, and cut short when they're long, since they're the agent's output", () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `\u001b[31mError: spawn EPERM\u001b[0m\r\nError: spawn ${ 'x'.repeat(500) } EACCES` }));
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', `Error: spawn ${ 'x'.repeat(186) }…` ]);
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM', `Error: spawn ${ 'x'.repeat(186) }…` ]);
         });
 
         it("are said without a terminal's titles or the characters that change the direction of text", () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: '\u001b]0;title\u0007Error: \u202espawn EPERM\u2069\nError: spawn \u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\ EACCES' }));
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn link EACCES' ]);
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn link EACCES' ]);
         });
 
         it("keep what follows a terminal's command that isn't ended", () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: '\u001b]0;title Error: spawn EPERM' }));
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ '0;title Error: spawn EPERM' ]);
+            expect(denials(stream)).toEqual([ '0;title Error: spawn EPERM' ]);
         });
 
-        it('read a long line that mentions spawn many times in time proportional to its length', () => {
-            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat log.json' }, { rawOutput: 'spawn '.repeat(100_000) }));
+        it('read a long line that mentions spawn, or operation not permitted, many times in time proportional to its length', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat log.json' }, { rawOutput: `${ 'spawn '.repeat(100_000) }\n${ 'operation not permitted /x '.repeat(30_000) }` }));
             const started = performance.now();
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([]);
+            denials(stream);
             expect(performance.now() - started).toBeLessThan(2_000);
         });
 
         it('cut a long line short between characters, not inside one', () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `Error: spawn ${ '😀'.repeat(300) } EPERM` }));
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ `Error: spawn ${ '😀'.repeat(186) }…` ]);
+            expect(denials(stream)).toEqual([ `Error: spawn ${ '😀'.repeat(186) }…` ]);
         });
 
         it('are found in a stream whose last line was cut off', () => {
             const stream = `${ lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: mocha })) }{"type":"sessionUpd`;
 
-            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM' ]);
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM' ]);
         });
     });
 
     describe('in a Copilot stream', () => {
 
-        const call = (id: string, toolName: string, args: object, result: object) => [
+        // as Copilot 1.0 records a shell command's end, with its sandbox's verdict in its telemetry
+        const call = (id: string, toolName: string, args: object, { content = '', category, success = true, error }: { content?: string, category?: string, success?: boolean, error?: object }) => [
             { type: 'tool.execution_start', data: { toolCallId: id, toolName, arguments: args } },
-            { type: 'tool.execution_complete', data: { toolCallId: id, success: true, ...result } },
+            { type: 'tool.execution_complete', data: {
+                toolCallId: id, success, sandboxed: true, ...error ? { error } : {},
+                result: { content, detailedContent: content, structuredContent: { shellId: id } },
+                toolTelemetry: { properties: { sandboxApplied: 'true', ...category ? { shell_error_category: category } : {} } },
+            } },
         ];
+        const annotation = '<this failure may be caused by the active sandbox policy. Do not attempt workarounds. If you suspect the sandbox blocked this, ask the user to review their sandbox policy.>';
+        const denials = (stream: string) => adapterOf('copilot').sandboxDenials(stream, workingCopy);
 
-        it("are those the output of its shell commands says couldn't be spawned, whether they succeeded or failed", () => {
+        it("are what its shell commands' output says the sandbox refused, whether they succeeded or failed", () => {
             const stream = lines(
                 { type: 'session.start', data: {} },
-                ...call('1', 'bash', { command: 'npm test' }, { result: { content: mocha, detailedContent: mocha } }),
+                ...call('1', 'bash', { command: 'npm test' }, { content: mocha }),
                 ...call('2', 'bash', { command: 'npx tsc' }, { success: false, error: { message: 'Error: spawnSync /bin/sh EPERM' } }),
-                ...call('3', 'view', { path: 'notes.md' }, { result: { content: 'Error: spawn ls EACCES' } }),
+                ...call('3', 'view', { path: 'notes.md' }, { content: `Error: spawn ls EACCES\n${ npm }` }),
                 { type: 'assistant.message', data: { content: mocha } },
                 { type: 'result' },
             );
 
-            expect(adapterOf('copilot').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawnSync /bin/sh EPERM' ]);
+            expect(denials(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawnSync /bin/sh EPERM' ]);
+        });
+
+        it("are the shell commands its sandbox denied, as Copilot's telemetry says, by what they said, or else by the command", () => {
+            const stream = lines(
+                { type: 'session.start', data: {} },
+                ...call('1', 'bash', { command: 'npm test' }, { content: `\n> greeter@1.0.0 test\n${ npm }\n<shellId: 1 completed with exit code 1>\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('2', 'bash', { command: 'git status --short' }, { content: `fatal: not a git repository\n<shellId: 2 completed with exit code 128>\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('3', 'bash', { command: 'make' }, { content: `<shellId: 3 completed with exit code 2>\n${ annotation }`, category: 'sandbox_denied' }),
+                ...call('4', 'bash', { command: 'npm run lint' }, { content: 'error  Strings must use singlequote', category: 'command_failed' }),
+                { type: 'result' },
+            );
+
+            expect(denials(stream)).toEqual([ npm, 'fatal: not a git repository', "Copilot's sandbox denied make" ]);
         });
     });
 });

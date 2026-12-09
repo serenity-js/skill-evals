@@ -233,7 +233,7 @@ export function parseKiroStream(stream: string, skills: SkillDirectories): Trace
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Processes the shell commands couldn't start
+// What the agents' sandboxes refused their shell commands
 
 /**
  * Whether a line says a process couldn't be started for want of permission, as node's spawn and spawnSync say it: a
@@ -244,6 +244,23 @@ const isSpawnFailure = (line: string) => {
     const spawn = /\bspawn(?:Sync)?\b/.exec(line);
     return spawn !== null && /\b(?:EPERM|EACCES)\b/.test(line.slice(spawn.index + spawn[0].length));
 };
+
+/** The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon */
+const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+
+/** Whether `path` is `directory` or inside it */
+const isWithin = (path: string, directory: string) => path === directory || path.startsWith(directory.endsWith('/') ? directory : `${ directory }/`);
+
+/**
+ * Whether a line says the sandbox refused a path outside the run's working copy, `workingCopy`, as each of its
+ * spellings has it: "operation not permitted", in any case, and an absolute path outside it, as npm, git and node say
+ * it. A refusal inside the working copy, such as of a file the agent was to leave alone, is the run's own business
+ */
+const isDenialOutside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line)
+    && pathsIn(line).some(path => ! workingCopy.some(directory => isWithin(path, directory)));
+
+/** Whether a line is one of the sandbox's refusals that keep an agent from working, whatever its agent */
+const isDenial = (line: string, workingCopy: readonly string[]) => isSpawnFailure(line) || isDenialOutside(line, workingCopy);
 
 /** The events of a stream, skipping lines that don't parse, such as one cut off at the end */
 function parsedLines(stream: string): Record<string, unknown>[] {
@@ -272,31 +289,34 @@ function stringsIn(value: unknown): string[] {
 /** How long a line of an agent's output can be, in what the harness says of it */
 const SAID_LINE_LENGTH = 200;
 
-/**
- * The lines of `outputs` that say a process couldn't be started, once each, in order, as the harness can say them:
- * without the terminal's escape sequences, control characters or direction marks, trimmed, and cut short, between
- * characters, past SAID_LINE_LENGTH
- */
-function spawnFailuresIn(outputs: string[]): string[] {
-    const lines = outputs.flatMap(output => output.split('\n'))
-        .map(line => line
-            // a terminal's commands that are ended, such as a title or a link, then its colours and cursor moves, then
-            // any other escape, the start of a command that isn't ended included
-            .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
-            .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
-            .replaceAll(/\u001b[@-_]?/g, '')
-            // control characters, the line and paragraph separators, the soft hyphen, the marks, embeddings, overrides and
-            // isolates that change the direction of text, the zero-width spaces and joiners, the invisible operators, the
-            // byte order mark and the tag characters
-            .replaceAll(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, '')
-            .trim())
-        .filter(line => isSpawnFailure(line))
-        .map(line => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line);
-    return [ ...new Set(lines) ];
+/** `line` without the terminal's escape sequences, control characters or direction marks, and trimmed */
+function cleaned(line: string): string {
+    return line
+        // a terminal's commands that are ended, such as a title or a link, then its colours and cursor moves, then
+        // any other escape, the start of a command that isn't ended included
+        .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+        .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+        .replaceAll(/\u001b[@-_]?/g, '')
+        // control characters, the line and paragraph separators, the soft hyphen, the marks, embeddings, overrides and
+        // isolates that change the direction of text, the zero-width spaces and joiners, the invisible operators, the
+        // byte order mark and the tag characters
+        .replaceAll(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, '')
+        .trim();
 }
 
-/** The spawn failures in the output of Kiro's shell commands, its calls of kind "execute", in their content and raw output */
-export function kiroSpawnFailures(stream: string): string[] {
+/** A cleaned line as the harness can say it: cut short, between characters, past SAID_LINE_LENGTH */
+const cut = (line: string) => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line;
+
+/** The lines of `outputs`, cleaned, but empty ones */
+const cleanedLines = (outputs: string[]) => outputs.flatMap(output => output.split('\n')).map(cleaned).filter(line => line !== '');
+
+/** The lines of `outputs` that are refusals of the sandbox, once each, in order, as the harness can say them */
+function denialsIn(outputs: string[], workingCopy: readonly string[]): string[] {
+    return [ ...new Set(cleanedLines(outputs).filter(line => isDenial(line, workingCopy)).map(cut)) ];
+}
+
+/** What Kiro's sandbox refused its shell commands, its calls of kind "execute", by what their content and raw output say */
+export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
     const calls = new Map<string, Update[]>();
     for (const event of parsedLines(stream).filter(event => event.type === 'sessionUpdate')) {
         const update = (((event.data ?? {}) as Update).update ?? {}) as Update;
@@ -304,21 +324,38 @@ export function kiroSpawnFailures(stream: string): string[] {
             calls.set(text(update.toolCallId), [ ...calls.get(text(update.toolCallId)) ?? [], update ]);
         }
     }
-    return spawnFailuresIn([ ...calls.values() ]
+    return denialsIn([ ...calls.values() ]
         .filter(updates => updates.some(update => update.kind === 'execute'))
-        .flatMap(updates => updates.flatMap(update => stringsIn([ update.content, update.rawOutput ]))));
+        .flatMap(updates => updates.flatMap(update => stringsIn([ update.content, update.rawOutput ]))), workingCopy);
 }
 
-/** The spawn failures in the output of Copilot's shell commands, in their results or errors */
-export function copilotSpawnFailures(stream: string): string[] {
+/**
+ * What Copilot's sandbox refused its shell commands: what their results and errors say, as for Kiro, and each command
+ * whose telemetry's shell_error_category is "sandbox_denied", by the lines of its result that say so, or else by its
+ * result's last line, leaving out the notes Copilot adds in angle brackets, or else by the command itself
+ */
+export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
     const events = parsedLines(stream);
     const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
-    const shell = new Set(events
+    const commands = new Map(events
         .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
-        .map(event => text(data(event).toolCallId)));
-    return spawnFailuresIn(events
-        .filter(event => event.type === 'tool.execution_complete' && shell.has(text(data(event).toolCallId)))
-        .flatMap(event => stringsIn([ data(event).result, data(event).error ])));
+        .map(event => [ text(data(event).toolCallId), text(((data(event).arguments ?? {}) as Record<string, unknown>).command) ]));
+    const completed = events.filter(event => event.type === 'tool.execution_complete' && commands.has(text(data(event).toolCallId)));
+    // what a command printed, not the result's structuredContent, such as its shellId
+    const outputOf = (event: Record<string, unknown>) => {
+        const result = (data(event).result ?? {}) as Record<string, unknown>;
+        return stringsIn([ result.content, result.detailedContent, data(event).error ]);
+    };
+    const denied = completed.flatMap(event => {
+        const properties = ((data(event).toolTelemetry ?? {}) as Record<string, unknown>).properties as Record<string, unknown> | undefined;
+        if (properties?.shell_error_category !== 'sandbox_denied') {
+            return [];
+        }
+        const said = cleanedLines(outputOf(event)).filter(line => ! /^<.*>$/.test(line));
+        const denials = said.filter(line => isDenial(line, workingCopy));
+        return (denials.length > 0 ? denials : [ said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ commands.get(text(data(event).toolCallId)) }`) ]).map(cut);
+    });
+    return [ ...new Set([ ...denialsIn(completed.flatMap(outputOf), workingCopy), ...denied ]) ];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

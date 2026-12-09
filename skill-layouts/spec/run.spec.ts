@@ -100,7 +100,7 @@ describe('the run command', () => {
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
     });
 
-    it("reports, once every run has been tried, the runs that made no request of the local API server, or whose shell commands couldn't start a process, as ones that may have had problems with their environment, naming them", async () => {
+    it('reports, once every run has been tried, the runs that made no request of the local API server, or whose sandbox refused their shell commands, as ones that may have had problems with their environment, naming them', async () => {
         const kiroStream = (text: string) => [
             { type: 'runStarted', data: { payloadSchema: 'acp' } },
             { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
@@ -123,7 +123,7 @@ describe('the run command', () => {
         await expect(runCases(args, dependencies({ startAgent: troubled, log: message => logged.push(message) }))).rejects.toThrow(
             '2 of 4 runs may have had problems with their environment, so their results may not show what the agents can do: '
             + "aaaa0001 (copilot on greet-a-visitor: it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it), "
-            + "aaaa0003 (kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn EPERM)",
+            + 'aaaa0003 (kiro on greet-a-visitor: its sandbox refused its shell commands: Error: spawn EPERM)',
         );
         expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it");
         expect(started).toHaveLength(4);
@@ -143,7 +143,29 @@ describe('the run command', () => {
         };
 
         await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: failing }))).rejects.toThrow(
-            "(kiro on greet-a-visitor: its shell commands couldn't start a process: Error: spawn tool-1 EPERM | Error: spawn tool-2 EPERM | Error: spawn tool-3 EPERM, and 2 more)",
+            '(kiro on greet-a-visitor: its sandbox refused its shell commands: Error: spawn tool-1 EPERM | Error: spawn tool-2 EPERM | Error: spawn tool-3 EPERM, and 2 more)',
+        );
+    });
+
+    it("reports a Copilot run whose shell commands Copilot's sandbox denied, by what they said", async () => {
+        const npm = `npm error Cannot read package config ${ join(root, 'node', 'lib', 'node_modules', 'npm', 'package.json') }: operation not permitted`;
+        const denying: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, `${ [
+                { type: 'session.start', data: {} },
+                { type: 'tool.execution_start', data: { toolCallId: 'call_1', toolName: 'bash', arguments: { command: 'npm test' } } },
+                { type: 'tool.execution_complete', data: {
+                    toolCallId: 'call_1', success: true, sandboxed: true,
+                    result: { content: `${ npm }\n<shellId: 1 completed with exit code 1>`, detailedContent: `${ npm }\n<shellId: 1 completed with exit code 1>` },
+                    toolTelemetry: { properties: { sandboxApplied: 'true', shell_error_category: 'sandbox_denied' } },
+                } },
+                { type: 'result' },
+            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'copilot' ], repeats: 1 }, dependencies({ startAgent: denying }))).rejects.toThrow(
+            `aaaa0001 (copilot on greet-a-visitor: its sandbox refused its shell commands: ${ npm })`,
         );
     });
 
@@ -198,7 +220,7 @@ describe('the run command', () => {
         expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/usr/bin:/bin'));
     });
 
-    it("lets Kiro's sandboxed commands read the tools it finds, and gives every agent a PATH without the user's other directories in their home", async () => {
+    it("lets Kiro's and Copilot's sandboxed commands read the tools it finds, and gives every agent a PATH without the user's other directories in their home", async () => {
         const host = { PATH: '/home/user/.sdkman/candidates/java/current/bin:/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
 
         await runCases(args, dependencies({ host }));
@@ -206,6 +228,8 @@ describe('the run command', () => {
         expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin'));
         const kiroHome = started.find(({ command }) => command === 'kiro-cli')!.env.KIRO_HOME!;
         expect(readFileSync(join(kiroHome, 'settings', 'permissions.yaml'), 'utf8')).toContain('match: ["/home/user/.nvm/versions/node/v24.11.0/**"]');
+        const copilotHome = started.find(({ command }) => command === 'copilot')!.env.COPILOT_HOME!;
+        expect(JSON.parse(readFileSync(join(copilotHome, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem).toEqual({ readonlyPaths: [ '/home/user/.nvm/versions/node/v24.11.0' ] });
     });
 
     it("prepares the project once, from the template at the projects' commit, with its lockfile in the results", async () => {

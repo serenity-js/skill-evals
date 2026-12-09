@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { kiroSpawnFailures, parseKiroStream } from '../streams.ts';
+import { kiroSandboxDenials, parseKiroStream } from '../streams.ts';
 import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 export const kiro: AgentAdapter<'kiro'> = {
@@ -40,7 +40,7 @@ export const kiro: AgentAdapter<'kiro'> = {
     credentialProblem: env => env.KIRO_API_KEY ? undefined : 'Kiro needs KIRO_API_KEY: each run has its own KIRO_HOME, without your login',
     otherProblems: () => [],
     parseStream: (stream, { skills }) => parseKiroStream(stream, skills),
-    spawnFailures: stream => kiroSpawnFailures(stream),
+    sandboxDenials: (stream, workingCopy) => kiroSandboxDenials(stream, workingCopy),
     // Kiro reads project skills from .kiro/skills; npx skills only links into it when the project has a .kiro directory,
     // as a Kiro user's project would
     skills: { reads: [ '.kiro/skills' ], cliAgent: 'kiro-cli', directory: '.kiro/skills', needs: '.kiro', agentDirectories: [ '.kiro' ] },

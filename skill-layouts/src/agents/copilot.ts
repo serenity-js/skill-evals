@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { copilotSpawnFailures, parseCopilotStream } from '../streams.ts';
+import { copilotSandboxDenials, parseCopilotStream } from '../streams.ts';
 import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 /**
@@ -27,15 +27,20 @@ export const copilot: AgentAdapter<'copilot'> = {
     homeVariable: 'COPILOT_HOME',
     // keeps Copilot from updating itself, or running a newer cached version, in the middle of an evaluation
     environment: { COPILOT_AUTO_UPDATE: 'false' },
-    prepareHome: home => {
+    prepareHome: (home, tools) => {
         mkdirSync(home, { recursive: true });
         writeFileSync(join(home, 'settings.json'), `${ JSON.stringify({
             sandbox: {
                 enabled: true,
                 allowBypass: false,
                 auth: { git: false, gh: false },
-                // the local network for the local API server, which listens on 127.0.0.1
-                userPolicy: { network: { allowOutbound: true, allowLocalNetwork: true, allowedHosts: COPILOT_ALLOWED_HOSTS } },
+                userPolicy: {
+                    // the local network for the local API server, which listens on 127.0.0.1
+                    network: { allowOutbound: true, allowLocalNetwork: true, allowedHosts: COPILOT_ALLOWED_HOSTS },
+                    // the tools the shell commands run. Copilot's sandbox lets them read the directories on PATH, but
+                    // not where a link in one leads, such as npm's bin/npm to lib/node_modules/npm
+                    ...tools.directories.length === 0 ? {} : { filesystem: { readonlyPaths: tools.directories } },
+                },
             },
         }, null, 2) }\n`);
     },
@@ -52,7 +57,7 @@ export const copilot: AgentAdapter<'copilot'> = {
             : [];
     },
     parseStream: (stream, { timedOut, skills }) => parseCopilotStream(stream, { timedOut, skills }),
-    spawnFailures: stream => copilotSpawnFailures(stream),
+    sandboxDenials: (stream, workingCopy) => copilotSandboxDenials(stream, workingCopy),
     // Copilot reads project skills from .github/skills, .agents/skills and .claude/skills; npx skills links .agents/skills.
     // .agents and .claude hold agents' configuration, not the project's, while .github holds the project's own workflows
     skills: { reads: [ '.github/skills', '.agents/skills', '.claude/skills' ], cliAgent: 'github-copilot', directory: '.agents/skills', agentDirectories: [ '.agents', '.claude' ] },
