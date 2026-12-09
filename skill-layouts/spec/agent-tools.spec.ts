@@ -36,10 +36,10 @@ describe("the tools the agents' shell commands run", () => {
     const pathOf = (...entries: string[]) => entries.join(':');
     const nvm = () => join(home, '.nvm', 'versions', 'node', 'v24.11.0');
 
-    it('are the installations of node, npm and npx, as they are on PATH', () => {
+    it("are the bin and lib/node_modules of node's installation, which npm and npx are in, as they are on PATH", () => {
         const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), join(nvm(), 'bin'), join(root, 'usr', 'bin'));
 
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: path, HOME: home }).directories).toEqual([ nvm() ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: path, HOME: home }).directories).toEqual([ join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
     });
 
     it('take in the directory on PATH a tool is linked from, where its installation is elsewhere, such as with fnm', () => {
@@ -49,7 +49,7 @@ describe("the tools the agents' shell commands run", () => {
             symlinkSync(join(nvm(), 'bin', command), join(shell, command));
         }
 
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home }).directories).toEqual([ shell, nvm() ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home }).directories).toEqual([ shell, join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
     });
 
     it("locate a command where the first of PATH's directories that has it has it, without resolving its links", () => {
@@ -74,14 +74,14 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), 'bin', '/bin') }).pathFrom(pathOf(join(home, 'bin'), 'bin', '/bin'))).toBe(pathOf(join(home, 'bin'), '/bin'));
     });
 
-    it("never take in the user's home directory, a directory it's in, or /, but keep the directory on PATH the tool is in, when it's safe to read", () => {
-        // n, with N_PREFIX=$HOME, installs node in ~/bin, and the system's node is in /bin, which would make its installation the root
+    it("never take in the user's home directory, a directory it's in, or /, but the parts of an installation in it that the tools need", () => {
+        // n, with N_PREFIX=$HOME, installs node in ~/bin, and a system's node in /bin, so their installations are the home directory and /
         executable(join(home, 'bin', 'node'));
         executable(join(root, 'bin', 'node'));
 
         expect(ToolDirectories.of([ join(home, 'bin'), home, root, '/' ], home).directories).toEqual([ join(home, 'bin') ]);
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(home, 'bin') ]);
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(root, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(root, 'bin') ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(home, 'bin'), join(home, 'lib', 'node_modules') ]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(root, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(root, 'bin'), join(root, 'lib', 'node_modules') ]);
     });
 
     it('never take in the home directory where HOME reaches it through a link, or as the account has it, where HOME is another', () => {
@@ -92,13 +92,39 @@ describe("the tools the agents' shell commands run", () => {
         const lookup = { ...nodeToolLookup(), userHome: () => join(root, 'account') };
 
         const linked = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'linked', 'bin'), '/usr/bin'), HOME: join(root, 'linked') }, [ 'node' ]);
-        expect(linked.directories).toEqual([ join(root, 'linked', 'bin') ]);
+        expect(linked.directories).toEqual([ join(root, 'linked', 'bin'), join(real, 'bin'), join(real, 'lib', 'node_modules') ]);
         expect(linked.pathFrom(pathOf(join(real, '.cargo', 'bin'), join(root, 'linked', 'bin'), '/usr/bin'))).toBe(pathOf(join(root, 'linked', 'bin'), '/usr/bin'));
 
         executable(join(root, 'account', 'bin', 'node'));
         const elsewhere = new ToolFinder(lookup).find({ PATH: pathOf(join(root, 'account', 'bin'), '/usr/bin'), HOME: join(root, 'other') }, [ 'node' ]);
-        expect(elsewhere.directories).toEqual([ join(root, 'account', 'bin') ]);
+        expect(elsewhere.directories).toEqual([ join(root, 'account', 'bin'), join(root, 'account', 'lib', 'node_modules') ]);
         expect(elsewhere.pathFrom(pathOf(join(root, 'account', '.cargo', 'bin'), '/usr/bin'))).toBe('/usr/bin');
+    });
+
+    it("never take in a directory on PATH that links to the home directory, or to a directory it's in", () => {
+        mkdirSync(join(root, 'opt'));
+        symlinkSync(home, join(root, 'opt', 'h'));
+        symlinkSync(root, join(root, 'opt', 'r'));
+        executable(join(home, 'node'));
+        executable(join(root, 'node'));
+
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: join(root, 'opt', 'h'), HOME: home }, [ 'node' ]).directories).toEqual([]);
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: join(root, 'opt', 'r'), HOME: home }, [ 'node' ]).directories).toEqual([]);
+    });
+
+    it("take in only bin and lib/node_modules of an installation that's a directory many tools share, such as ~/.local", () => {
+        executable(join(home, '.local', 'bin', 'node'));
+
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: join(home, '.local', 'bin'), HOME: home }, [ 'node' ]).directories)
+            .toEqual([ join(home, '.local', 'bin'), join(home, '.local', 'lib', 'node_modules') ]);
+    });
+
+    it("find the tools when the account's home directory can't be looked up, as in a container without the account", () => {
+        const lookup = { ...nodeToolLookup(), userHome: () => {
+            throw new Error('uv_os_get_passwd returned ENOENT');
+        } };
+
+        expect(new ToolFinder(lookup).find({ PATH: join(nvm(), 'bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
     });
 
     it("take in only the directory of a tool that isn't in an installation of its own, such as a version manager's shim", () => {

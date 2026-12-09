@@ -106,12 +106,26 @@ export class ToolFinder {
      * version manager, such as fnm, may link the command into a directory of its own, outside its installation.
      */
     find(host: NodeJS.ProcessEnv, commands: readonly string[] = TOOL_COMMANDS): ToolDirectories {
+        const spelled = [ host.HOME ?? '', this.userHome() ].filter(home => home !== '');
+        const homes = [ ...spelled, ...spelled.flatMap(home => this.resolved(home)) ];
         const directories = commands.flatMap(command => {
             const found = this.locate(command, host);
-            return found === undefined ? [] : [ dirname(found), installationOf(command, this.lookup.realpath(found)) ];
+            return found === undefined ? [] : [ dirname(found), ...installationOf(command, this.lookup.realpath(found)) ];
         });
-        const homes = [ host.HOME ?? '', this.lookup.userHome() ].filter(home => home !== '');
-        return ToolDirectories.of(directories, [ ...homes, ...homes.flatMap(home => this.resolved(home)) ]);
+        // a directory that links to the home directory, or to one it's in, would open it as much as its own spelling
+        const opensHome = (directory: string) => this.resolved(directory)
+            .some(real => real === sep || homes.some(home => isWithin(home, real)));
+        return ToolDirectories.of(directories.filter(directory => ! opensHome(directory)), homes);
+    }
+
+    /** The account's home directory, or '' where the account has no entry, as in a container run as another user */
+    private userHome(): string {
+        try {
+            return this.lookup.userHome();
+        }
+        catch {
+            return '';
+        }
     }
 
     /** `path` as it resolves through links, or nothing when it isn't there */
@@ -138,13 +152,19 @@ export class ToolFinder {
 }
 
 /**
- * The installation of `command`, from where it resolves, `real`: the directory above bin/ for an installation's
- * own executable, such as ~/.nvm/versions/node/v24.11.0 for its bin/node, or lib/node_modules/npm for npm's bin/npm-cli.js.
- * For anything else, such as a version manager's shim linked to its own executable, it's only the directory that
- * executable is in, so that the rule that lets shell commands read it opens no more of the home directory than that.
+ * What shell commands need of the installation of `command`, from where it resolves, `real`. For an installation's own
+ * executable, `<x>/bin/<command>`, that's its bin and lib/node_modules, such as ~/.nvm/versions/node/v24.11.0/bin and
+ * lib/node_modules, rather than all of `<x>`, which may be a directory many tools share, such as ~/.local. For npm's
+ * own `<x>/npm/bin/<command>-cli.js`, it's npm's directory. For anything else, such as a version manager's shim linked
+ * to its own executable, it's only the directory that executable is in.
  */
-function installationOf(command: string, real: string): string {
-    const isInstallations = basename(dirname(real)) === 'bin'
-        && (basename(real) === command || (basename(dirname(dirname(real))) === 'npm' && basename(real) === `${ command }-cli.js`));
-    return isInstallations ? dirname(dirname(real)) : dirname(real);
+function installationOf(command: string, real: string): string[] {
+    const bin = dirname(real);
+    if (basename(bin) !== 'bin') {
+        return [ bin ];
+    }
+    if (basename(real) === command) {
+        return [ bin, join(dirname(bin), 'lib', 'node_modules') ];
+    }
+    return basename(dirname(bin)) === 'npm' && basename(real) === `${ command }-cli.js` ? [ dirname(bin) ] : [ bin ];
 }

@@ -235,8 +235,15 @@ export function parseKiroStream(stream: string, skills: SkillDirectories): Trace
 // ---------------------------------------------------------------------------------------------------------------------
 // Processes the shell commands couldn't start
 
-/** A line that says a process couldn't be started for want of permission, as node's spawn and spawnSync say it */
-const SPAWN_FAILURE = /\bspawn(?:Sync)?\b.*\b(?:EPERM|EACCES)\b/;
+/**
+ * Whether a line says a process couldn't be started for want of permission, as node's spawn and spawnSync say it: a
+ * spawn, then EPERM or EACCES after it. Looked for one after the other, so that a long line of many spawns takes no
+ * longer than reading it, as one pattern for both, backtracking from each spawn, would
+ */
+const isSpawnFailure = (line: string) => {
+    const spawn = /\bspawn(?:Sync)?\b/.exec(line);
+    return spawn !== null && /\b(?:EPERM|EACCES)\b/.test(line.slice(spawn.index + spawn[0].length));
+};
 
 /** The events of a stream, skipping lines that don't parse, such as one cut off at the end */
 function parsedLines(stream: string): Record<string, unknown>[] {
@@ -273,14 +280,16 @@ const SAID_LINE_LENGTH = 200;
 function spawnFailuresIn(outputs: string[]): string[] {
     const lines = outputs.flatMap(output => output.split('\n'))
         .map(line => line
-            // a terminal's commands, such as a title or a link, then its colours and cursor moves, then any other escape
-            .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '')
+            // a terminal's commands that are ended, such as a title or a link, then its colours and cursor moves, then
+            // any other escape, the start of a command that isn't ended included
+            .replaceAll(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
             .replaceAll(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
             .replaceAll(/\u001b[@-_]?/g, '')
-            // control characters, and the characters that change the direction of text, or hide in it
-            .replaceAll(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+            // control characters, the line and paragraph separators, the soft hyphen, the marks and embeddings that change
+            // the direction of text, the zero-width spaces, joiners and invisible operators, and the tag characters
+            .replaceAll(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu, '')
             .trim())
-        .filter(line => SPAWN_FAILURE.test(line))
+        .filter(line => isSpawnFailure(line))
         .map(line => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line);
     return [ ...new Set(lines) ];
 }

@@ -481,6 +481,20 @@ describe("the processes an agent's shell commands couldn't start", () => {
             expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn link EACCES' ]);
         });
 
+        it("keep what follows a terminal's command that isn't ended", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: '\u001b]0;title Error: spawn EPERM' }));
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([ '0;title Error: spawn EPERM' ]);
+        });
+
+        it('read a long line that mentions spawn many times in time proportional to its length', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat log.json' }, { rawOutput: 'spawn '.repeat(100_000) }));
+            const started = performance.now();
+
+            expect(adapterOf('kiro').spawnFailures(stream)).toEqual([]);
+            expect(performance.now() - started).toBeLessThan(2_000);
+        });
+
         it('cut a long line short between characters, not inside one', () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `Error: spawn ${ '😀'.repeat(300) } EPERM` }));
 
