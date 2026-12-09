@@ -199,13 +199,25 @@ describe("an agent's run", () => {
             renameSync(prepared, `${ prepared }-elsewhere`);
             symlinkSync(`${ prepared }-elsewhere`, prepared);
         } ],
-        [ 'a directory no one can read', () => chmodSync(join(prepared, 'node_modules'), 0o000) ],
     ])("refuses to start a run from the prepared project when it isn't as it was prepared, with %s, as an earlier run's agent could have left it, before copying it", async (_, change) => {
         writeFileSync(join(prepared, 'node_modules', 'skill.md'), '# a skill\n');
         preparedProject = runsWith(agent()).prepared(prepared);
         change();
         try {
             await expect(perform(agent())).rejects.toThrow(`the prepared project, in ${ prepared }, isn't as it was prepared: an earlier run's agent may have changed it`);
+            expect(started).toEqual([]);
+            expect(existsSync(new Work(work).run('aaaa0001'))).toBe(false);
+        }
+        finally {
+            chmodSync(join(prepared, 'node_modules'), 0o755);
+        }
+    });
+
+    it("refuses to start a run from a prepared project with a directory no one can read, before copying it, and says why it couldn't read it", async () => {
+        preparedProject = runsWith(agent()).prepared(prepared);
+        chmodSync(join(prepared, 'node_modules'), 0o000);
+        try {
+            await expect(perform(agent())).rejects.toThrow(new RegExp(`^the prepared project, in ${ prepared }, isn't as it was prepared: an earlier run's agent may have changed it, as reading it says: EACCES: permission denied, .*node_modules`));
             expect(started).toEqual([]);
             expect(existsSync(new Work(work).run('aaaa0001'))).toBe(false);
         }

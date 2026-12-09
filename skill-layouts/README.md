@@ -161,11 +161,13 @@ API server that's in use, and an `--out` that has runs already, before it prepar
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
 `npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
 proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
-credentials, the agents' included, nor its `npm_config_*` settings: npm reads yours from `~/.npmrc`. It takes a
-fingerprint of the project then. Each run is refused unless the project still has that fingerprint, since an earlier
-run's agent may have changed it, and then gets a copy of it, with its modes, refused unless it has that fingerprint too,
-with its case's project laid over it, as
-`check-references` lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
+credentials, the agents' included, nor its `npm_config_*` settings, in any case: npm reads yours from `~/.npmrc`. It takes a
+fingerprint of the project then.
+
+Each run is refused unless the project still has that fingerprint, since an earlier run's agent may have changed it.
+Once one has, every later run is refused, and the error names each. Otherwise the run gets a copy of the project, with
+its modes, refused unless it has that fingerprint too, with its case's project laid over it, as `check-references`
+lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
 twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
 harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
 anywhere in `<work>`, so the harness refuses the run's diff when its repository changed during the run, as it does when
@@ -265,8 +267,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   or the harness's git reads configuration it planted. It can change a later run's copy of the prepared project, too,
   once the harness has checked its fingerprint, or put a link in it while the harness sets its modes, which the
   harness would follow. And an agent that can write in `<work>` could replace `<work>/runs` with a link, so that a
-  later run's copy is removed and made somewhere else. The harness's repositories and the runs' copies should be where
-  no run's agent can write
+  later run's copy is removed and made somewhere else. Every run shares npm's cache, in `<work>/npm-cache`, and the
+  project's manifest points at the packages' tarballs, in `<work>/tarballs`. The fingerprint covers neither, so an
+  agent that can write there can change what a later run's agent installs, should it run `npm install`. The harness's repositories, the runs' copies, the
+  tarballs and the cache should be where no run's agent can write
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes

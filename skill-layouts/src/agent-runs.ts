@@ -98,15 +98,16 @@ export class AgentRuns {
         // the project is checked before it's copied, since copying one an agent changed, such as to a link, or with a
         // directory no one can read, could change files elsewhere, or stop the harness, and its copy is checked after
         let now: string | undefined;
-        let unreadable: unknown;
+        let unreadable: Error | undefined;
         try {
             now = fingerprint(prepared.directory);
         }
         catch (error) {
-            unreadable = error;
+            unreadable = error as Error;
         }
         if (now !== prepared.fingerprint) {
-            throw new Error(`the prepared project, in ${ prepared.directory }, isn't as it was prepared: an earlier run's agent may have changed it`, unreadable === undefined ? undefined : { cause: unreadable });
+            const said = unreadable === undefined ? '' : `, as reading it says: ${ unreadable.message.split('\n')[0] }`;
+            throw new Error(`the prepared project, in ${ prepared.directory }, isn't as it was prepared: an earlier run's agent may have changed it${ said }`, unreadable === undefined ? undefined : { cause: unreadable });
         }
         const directory = work.run(planned.id);
         filesystem.remove(directory);
