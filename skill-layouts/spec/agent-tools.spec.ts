@@ -97,6 +97,18 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(root, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]).directories).toEqual([ join(root, 'bin'), join(root, 'lib', 'node_modules') ]);
     });
 
+    it("take in, and give the agents' PATH, the directory a tool's PATH directory links to, where its tools link elsewhere again", () => {
+        const target = join(home, '.tools', 'bin');
+        mkdirSync(target, { recursive: true });
+        symlinkSync(join(nvm(), 'bin', 'node'), join(target, 'node'));
+        symlinkSync(target, join(home, 'bin'));
+
+        const tools = new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), '/usr/bin'), HOME: home }, [ 'node' ]);
+
+        expect(tools.directories).toEqual([ join(home, 'bin'), join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules'), target ]);
+        expect(tools.pathFrom(pathOf(join(home, 'bin'), '/usr/bin'))).toBe(pathOf(target, '/usr/bin'));
+    });
+
     it('never take in the home directory where HOME reaches it through a link, or as the account has it, where HOME is another', () => {
         // n, with N_PREFIX=$HOME, in a home directory HOME names through a link, as /tmp is one to /private/tmp on macOS
         const real = join(root, 'real', 'home');
