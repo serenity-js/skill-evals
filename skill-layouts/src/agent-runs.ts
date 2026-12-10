@@ -139,6 +139,8 @@ export class AgentRuns {
         // started from where the host's PATH has it, since the PATH it's given may not have it
         const finished = await startAgent(locate(command) ?? command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
             .catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+        // the run's TMPDIR is outside --work, in the system's, and nothing of it is part of the run's results
+        filesystem.remove(homes.TMPDIR);
         try {
             filesystem.writeFile(files.diff, repository.diffSince(directory, start));
         }

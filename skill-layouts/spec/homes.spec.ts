@@ -25,7 +25,7 @@ describe('prepareAgentHomes', () => {
     // directory, on macOS, is reached through a link, as /var is to /private/var
     const writable = () => {
         const given = [ join(homes, runId, 'home'), join(homes, 'tmp', runId), join(homes, 'npm-cache') ];
-        return [ ...given, ...given.map(directory => realpathSync(directory)) ];
+        return [ ...new Set([ ...given, ...given.map(directory => realpathSync(directory)) ]) ];
     };
 
     it("gives the run a Kiro home, a Copilot home and a HOME of its own, instead of the user's, and keeps Copilot from updating itself", () => {
@@ -42,6 +42,13 @@ describe('prepareAgentHomes', () => {
         expect(readdirSync(env.COPILOT_HOME)).toEqual([ 'settings.json' ]);
         expect(readdirSync(env.HOME)).toEqual([]);
         expect(readdirSync(env.TMPDIR)).toEqual([]);
+    });
+
+    it("empties the run's TMPDIR, whatever an earlier run with its ID left in it", () => {
+        const { TMPDIR } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), tools, join(homes, 'tmp', runId));
+        writeFileSync(join(TMPDIR, 'mock.js'), '');
+
+        expect(readdirSync(prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), tools, join(homes, 'tmp', runId)).TMPDIR)).toEqual([]);
     });
 
     it("keeps npm's cache, which every run shares, so each run doesn't download every package again, while each HOME starts empty", () => {

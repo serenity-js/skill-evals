@@ -144,6 +144,8 @@ describe("an agent's run", () => {
         expect(env.VISITORS_DIR).toBe(join(cwd, 'visitors'));
         expect(env.HOME).toBe(join(new Work(work).homes('aaaa0001'), 'home'));
         expect(env.TMPDIR).toBe(join(root, 'tmp', 'aaaa0001'));
+        // the run's TMPDIR isn't kept once it's done, since it's outside --work
+        expect(existsSync(join(root, 'tmp', 'aaaa0001'))).toBe(false);
         expect(env.KIRO_API_KEY).toBe('kiro-key');
         expect(Object.keys(env)).not.toContain('COPILOT_GITHUB_TOKEN');
         expect(Object.keys(env)).not.toContain('GH_TOKEN');

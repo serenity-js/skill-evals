@@ -169,18 +169,19 @@ Once one has, every later run is refused, and the error names each. Otherwise th
 its modes, refused unless it has that fingerprint too, with its case's project laid over it, as `check-references` lays
 it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`, with a `TMPDIR` of its own,
 `skill-layouts-<id>` in the system's temporary directory, whose path is short enough for a socket's, which macOS limits
-to 104 bytes. The copy is committed twice: in a repository of its own, in it, as a user's project has, which the agent
-may use as it likes, and in the harness's, outside it, in `<work>/repositories/`. An agent's sandbox may let it write
-there, as Copilot's defaults may, and as Kiro's did while each run's `TMPDIR` was the system's, which holds the default
-`<work>`, so the harness refuses the run's diff when its repository changed during the run, as it does when the agent
-left a repository of its own in the working copy, which would hide its files, and refuses to start a run whose working
-copy has a `.git` already. The agent starts there with the case's prompt, the model `config.json` pins, and the
-environment the checks get too: the project's `directories`, each in the working copy. When it's done, or its time is
-up, the run saves the agent's stream and log, and `diff.patch`: what changed since the harness's commit, what the agent
-committed itself included, and none of what the harness installed or the project's code and tests write. The harness's
-git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the agent exits, whatever it left in its
-process group is stopped. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run`
-names the runs that couldn't be run once it has tried them all.
+to 104 bytes, and which is removed once the agent is done. The copy is committed twice: in a repository of its own, in
+it, as a user's project has, which the agent may use as it likes, and in the harness's, outside it, in
+`<work>/repositories/`. An agent's sandbox may let it write there, as Copilot's defaults may, and as Kiro's did while
+each run's `TMPDIR` was the system's, which holds the default `<work>`, so the harness refuses the run's diff when its
+repository changed during the run, as it does when the agent left a repository of its own in the working copy, which
+would hide its files, and refuses to start a run whose working copy has a `.git` already. The agent starts there with
+the case's prompt, the model `config.json` pins, and the environment the checks get too: the project's `directories`,
+each in the working copy. When it's done, or its time is up, the run saves the agent's stream and log, and `diff.patch`:
+what changed since the harness's commit, what the agent committed itself included, and none of what the harness
+installed or the project's code and tests write. The harness's git reads none of the agent's `.git`, `.gitignore` or
+`.gitattributes`. When the agent exits, whatever it left in its process group is stopped. A run that can't be run, such
+as an agent that won't start, doesn't stop the others; `run` names the runs that couldn't be run once it has tried them
+all.
 
 The agents' shell commands need the tools the project's scripts run, such as `node` for `npm test` and `tsc`, which are
 often in your home directory, as nvm installs them. `run` finds `node`, `npm` and `npx` on your `PATH`, and takes the
@@ -206,17 +207,17 @@ server, which the project's tests call, perhaps because the agent didn't run the
 whose agent's sandbox refused the project's tests or type check, in a shell call that runs them: a package manager's
 `test` script, or another whose name says it tests or type checks, such as `test:unit` or `typecheck`, or `tsc` or
 `mocha`, as themselves, or run by `npx`, `cross-env`, `node`, a shell's `-c` or a package manager. A refusal in such a
-call is taken for the tests', unless another command in the call names the path that was refused, such as a mock server
-the agent wrote to `/tmp` before running the tests, and the tests' own command doesn't. A refusal in a call whose
-command the stream doesn't give is taken for the tests' too. Any other refusal, such as of a mock server the agent wrote
-to `/tmp`, is named once they've all been tried, and doesn't fail `run`. Every refusal is saved, with its command, in
-the run's `sandbox-denials.json`, for its scoring. A refusal is a line of a shell command's output that says so, or a
-command the agent's stream marks as refused: a process that couldn't be started for want of permission, as Node.js says
-it, such as `Error: spawn EPERM`, a path outside the working copy that a command wasn't permitted, such as `npm error
-Cannot read package config …: operation not permitted`, and a command Copilot's telemetry says its sandbox denied, as
-its `shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed, whatever it
-says, or else by the command, unless every line it printed that says an operation wasn't permitted names only paths in
-the working copy.
+call is taken for the tests', unless another command in the call names the path that was refused, or a directory it's
+in, such as a mock server the agent wrote to `/tmp` before running the tests, and none of the tests' commands mentions
+it. A `cd` names only where the tests ran. A refusal in a call whose command the stream doesn't give is taken for the
+tests' too. Any other refusal, such as of a mock server the agent wrote to `/tmp`, is named once they've all been tried,
+and doesn't fail `run`. Every refusal is saved, with its command, in the run's `sandbox-denials.json`, for its scoring.
+A refusal is a line of a shell command's output that says so, or a command the agent's stream marks as refused: a
+process that couldn't be started for want of permission, as Node.js says it, such as `Error: spawn EPERM`, a path
+outside the working copy that a command wasn't permitted, such as `npm error Cannot read package config …: operation not
+permitted`, and a command Copilot's telemetry says its sandbox denied, as its `shell_error_category` of
+`sandbox_denied`, which `run` names by the last line the command printed, whatever it says, or else by the command,
+unless every line it printed that says an operation wasn't permitted names only paths in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
@@ -335,7 +336,7 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   agents' sandboxes, as the system's are. One that Kiro's sandbox closes, before the one `node` is in, would make
   `npm test` fail with `spawn EPERM` again, which `run` would then report
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
-  and the homes stay in `<work>` after the runs, as each run's `TMPDIR` stays in the system's temporary directory
+  and the homes stay in `<work>` after the runs
 - **Whether Copilot's sandbox keeps `/tmp` closed hasn't been checked.** Its settings name the run's own `HOME`,
   `TMPDIR` and npm's cache as writable, but its defaults may open other temporary directories
 - **The checks are only sandboxed on macOS.** On Linux, `tsc` and `npm test` only run given `--unsandboxed`, with your

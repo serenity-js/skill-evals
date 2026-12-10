@@ -33,6 +33,12 @@ describe('a refusal of the sandbox', () => {
         'npm run typecheck',
         'pnpm tsc',
         'bun test',
+        'pnpm -w test',
+        'npm -p test',
+        'bash -lc "npm test"',
+        'yarn workspace greeter test',
+        'node --import tsx node_modules/mocha/bin/mocha.js',
+        'pnpm dlx cross-env GREETINGS_API=http://127.0.0.1:4170/v4/ mocha',
     ])('keeps the project\'s tests or type check from running when the command %s is refused', command => {
         expect(SandboxDenial.of(command, npm).keepsChecksFromRunning()).toBe(true);
     });
@@ -60,6 +66,20 @@ describe('a refusal of the sandbox', () => {
         expect(SandboxDenial.of(mockAndTest, npm).keepsChecksFromRunning()).toBe(true);
         expect(SandboxDenial.of(mockAndTest, 'Error: spawn EPERM').keepsChecksFromRunning()).toBe(true);
         expect(SandboxDenial.of('npm test --reporter-option output=/tmp/x.json; cat /tmp/x.json', "Error: EPERM: operation not permitted, open '/tmp/x.json'").keepsChecksFromRunning()).toBe(true);
+    });
+
+    it("is the tests' when another command names only where they ran, a directory above what was refused, or something near it", () => {
+        const refused = (command: string, line: string) => SandboxDenial.of(command, line).keepsChecksFromRunning();
+
+        expect(refused('cd /Users/me/p/tmp/a/b/c && npm test', "Error: EPERM: operation not permitted, open '/Users/me/p/tmp/a/b'")).toBe(true);
+        expect(refused('cd /work/runs/x && npm test', "Error: EPERM: operation not permitted, open '/work/runs/x/reports/index.html'")).toBe(true);
+        expect(refused('export TMPDIR=/tmp/foo && npm test', "Error: EPERM: operation not permitted, mkdir '/tmp/foo'")).toBe(true);
+        expect(refused('npm test 2>&1 | tee /tmp/test.log', "Error: EPERM: operation not permitted, mkdtemp '/tmp/'")).toBe(true);
+        expect(refused('cat coverage/tmp/x.json; npm test', "Error: EPERM: operation not permitted, open '/tmp/x.json'")).toBe(true);
+    });
+
+    it("isn't the tests' when another command in a shell's -c names what was refused, as at the top", () => {
+        expect(SandboxDenial.of("sh -c 'cat > /tmp/mock.js <<EOF\nEOF\nnpm test'", 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });
 
     it("is the tests' when its command isn't known, so that a refusal in them isn't missed", () => {
