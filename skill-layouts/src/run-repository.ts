@@ -122,7 +122,8 @@ export class RunRepository {
             throw new Error(`the agent left a repository in ${ nested }, which would hide the files in it from the diff`);
         }
         this.add(directory, start.exclusions);
-        return this.git(directory, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--text', start.commit);
+        // without renames, as the rules' examples are diffed, so a file the agent moved has every line of it added
+        return this.git(directory, 'diff', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv', '--text', start.commit);
     }
 
     /**
@@ -133,10 +134,13 @@ export class RunRepository {
      */
     changeSince(directory: string, start: RunStart, diff: string): Change {
         const added = addedLinesOf(diff);
-        const changed = added.size === 0 ? [] : this.filesIn(directory, this.git(directory, 'ls-files', '--stage', '-z', '--', ...[ ...added.keys() ].map(path => `:(top,literal)${ path }`)));
+        // the whole index, rather than a pathspec of each path, which could be more than a command line takes
+        const changed = this.filesIn(directory, this.git(directory, 'ls-files', '--stage', '-z')).flatMap(file => {
+            const addedLines = added.get(file.path);
+            return addedLines === undefined ? [] : [ { ...file, addedLines } ];
+        });
         return Change.of(
-            // a path's pathspec lists only that path, but for a directory, whose files the diff names each on its own
-            changed.flatMap(file => added.has(file.path) ? [ { ...file, addedLines: added.get(file.path)! } ] : []),
+            changed,
             this.filesIn(directory, this.git(directory, 'ls-tree', '-r', '-z', start.commit)),
         );
     }

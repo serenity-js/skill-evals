@@ -11,7 +11,6 @@ import { agentFailureOf, outcomeOf, probesFor } from './outcome.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun, RunRecord } from './results/schemas.ts';
 import type { Rule } from './rules.ts';
-import type { RunRepository } from './run-repository.ts';
 import { modelProblem } from './runs.ts';
 import type { SkillDirectories } from './skill-directories.ts';
 import type { Case, Project } from './specs.ts';
@@ -29,8 +28,6 @@ export interface RunScoringDependencies {
     /** Finds the project's directories in a working copy, to empty before the checks */
     projects: Pick<CaseProjects, 'directoriesIn'>;
     filesystem: Pick<Filesystem, 'readFile' | 'writeFile' | 'remove'>;
-    /** What the run changed, as the harness's repository of it has it */
-    repository: Pick<RunRepository, 'changeSince'>;
     /** Runs tsc and npm test, sandboxed, without credentials */
     checks: CheckCommand;
     /** The URLs of `probes` that get no answer */
@@ -68,7 +65,7 @@ export class RunScoring {
      * the harness's probe; and another error when the stream isn't one the agent's adapter reads.
      */
     async score(planned: PlannedRun, found: Case, project: Project, performed: PerformedRun, server: ScoringServer, agentRequests: number): Promise<RunRecord> {
-        const { filesystem, repository, results, models, skills, rules, versionOf } = this.dependencies;
+        const { filesystem, results, models, skills, rules, versionOf } = this.dependencies;
         const files = results.run(planned.id);
 
         // the stream first: one the adapter doesn't read, or another model, stops the scoring before the checks run
@@ -89,7 +86,6 @@ export class RunScoring {
 
         const agentFailure = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls });
         const loading = scoreReads(found.skillFiles(), trace.skillReads);
-        const change = repository.changeSince(performed.directory, performed.start, performed.diff);
 
         const record: RunRecord = {
             id: planned.id, agent: planned.agent, case: planned.case, repeat: planned.repeat,
@@ -115,7 +111,7 @@ export class RunScoring {
                     : loading.right ? 'read every skill file the case needs' : 'read a skill file, though the case needs none',
                 needed: loading.needed, read: loading.read, missing: loading.missing,
             },
-            verdicts: rules.flatMap(rule => rule.patterns ? [ { rule: rule.name, verdict: rule.patterns.verdictOn(change) } ] : [])
+            verdicts: rules.flatMap(rule => rule.patterns ? [ { rule: rule.name, verdict: rule.patterns.verdictOn(performed.change) } ] : [])
                 .map(({ rule, verdict }) => ({ rule, verdict: verdict.verdict.name, evidence: [ ...verdict.evidence ] })),
             environment: {
                 agent: [ ...performed.environment ],
@@ -143,8 +139,12 @@ export class RunScoring {
         }
         const directory = workingCopy.root;
         const options = (logFile: string) => ({ cwd: directory, logFile, timeoutMinutes: testTimeoutMinutes, directories });
+        // each check runs the agent's code, which could replace the working copy with a link, so it's refused before
+        // each, and after the last, rather than have the checks' sandbox open what the link leads to
         const tsc = checks('npx', [ 'tsc', '--noEmit' ], options(files.tscLog));
+        workingCopy.refuseMoved();
         const test = checks('npm', [ 'test' ], options(files.testLog));
+        workingCopy.refuseMoved();
         const down = test.exitCode === 0 ? [] : await probe(probesFor(found.definition.apis, urls));
         if (down.length > 0) {
             throw new StopsTheEvaluation(`run ${ planned.id }: the local API server doesn't answer: ${ down.join(', ') }`);

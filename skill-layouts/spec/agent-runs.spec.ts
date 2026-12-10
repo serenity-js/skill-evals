@@ -166,6 +166,13 @@ describe("an agent's run", () => {
         expect(diff).not.toContain('visitors.ts');
     });
 
+    it('reads what the pattern rules score of the run as soon as its diff is made, before anything else runs in its working copy', async () => {
+        const performed = await perform(agent());
+
+        expect(performed.change.files.map(({ path, addedLines }) => `${ path } ${ [ ...addedLines ].join(',') }`)).toEqual([ 'src/farewell.ts 1', 'src/greeting.ts 1' ]);
+        expect(performed.change.before.map(({ path }) => path)).toEqual([ 'src/visitors.ts' ]);
+    });
+
     it('says how the agent did, and which variables its environment held, without their values', async () => {
         const performed = await perform(agent(3, true));
 

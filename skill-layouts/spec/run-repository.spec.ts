@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -53,6 +53,17 @@ describe("a run's repository", () => {
 
         expect(diff).toContain('-export const greeting = "Hello";\n+export const greeting = "Hi";');
         expect(diff).toContain('+++ b/src/visitor.ts');
+    });
+
+    it("diffs a file the agent moved as one it deleted and one it added, every line of it, as the rules' examples are diffed", () => {
+        write('src/greeting.ts', Array.from({ length: 20 }, (_, line) => `export const greeting${ line } = "Hello";\n`).join(''));
+        const start = repository().start(directory, []);
+        renameSync(join(directory, 'src', 'greeting.ts'), join(directory, 'src', 'greetings.ts'));
+
+        const diff = repository().diffSince(directory, start);
+
+        expect(diff).not.toContain('rename from');
+        expect(repository().changeSince(directory, start, diff).files.map(({ path, addedLines }) => `${ path } ${ addedLines.size }`)).toEqual([ 'src/greetings.ts 20' ]);
     });
 
     it('diffs what the agent committed itself too, since it diffs against the commit the run started from, not HEAD', () => {

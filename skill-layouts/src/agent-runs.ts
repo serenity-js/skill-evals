@@ -9,8 +9,9 @@ import type { Finished } from './child-processes.ts';
 import { type Filesystem, writeJsonTo } from './filesystem.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun } from './results/schemas.ts';
+import type { Change } from './rules.ts';
 import { RunEnvironment } from './run-environment.ts';
-import { exclusionsOf, type RunRepository, type RunStart } from './run-repository.ts';
+import { exclusionsOf, type RunRepository } from './run-repository.ts';
 import { hostsBlockedIn, runsTheTests, type SandboxDenial } from './sandbox-denials.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
@@ -63,10 +64,11 @@ export interface PerformedRun extends Finished {
     readonly directory: string;
     /** The run's working copy, with its real path as it was before the agent ran */
     readonly workingCopy: WorkingCopy;
-    /** Where the run started, in the harness's repository of the working copy */
-    readonly start: RunStart;
-    /** What the agent changed since then, as the run's diff.patch has it */
-    readonly diff: string;
+    /**
+     * What the pattern rules score of the run: the files its diff added lines to, and the project's as it started, read
+     * from the harness's repository as soon as the diff is made, before anything else runs in the working copy
+     */
+    readonly change: Change;
 }
 
 export interface AgentRunsDependencies {
@@ -154,10 +156,11 @@ export class AgentRuns {
         // started from where the host's PATH has it, since the PATH it's given may not have it
         const finished = await startAgent(locate(command) ?? command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
             .catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
-        let diff: string;
+        let change: Change;
         try {
-            diff = repository.diffSince(directory, start);
+            const diff = repository.diffSince(directory, start);
             filesystem.writeFile(files.diff, diff);
+            change = repository.changeSince(directory, start, diff);
         }
         catch (error) {
             if (finished instanceof Error) {
@@ -187,6 +190,6 @@ export class AgentRuns {
         // the hosts the tests were sent to, rather than the local API server, which the sandbox blocked
         const testsSentTo = hostsBlockedIn(testCalls.flatMap(({ output }) => output));
         writeJsonTo(filesystem, files.shell, { testCommands, testsSentTo, sandboxDenials });
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, directory, workingCopy, start, diff };
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, directory, workingCopy, change };
     }
 }

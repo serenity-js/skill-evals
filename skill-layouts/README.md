@@ -180,8 +180,10 @@ agent left a repository of its own in the working copy, which would hide its fil
 working copy has a `.git` already. The agent starts there with the case's prompt, the model `config.json` pins, and the
 environment the checks get too: the project's `directories`, each in the working copy. When it's done, or its time is
 up, the run saves the agent's stream and log, and `diff.patch`: what changed since the harness's commit, what the agent
-committed itself included, and none of what the harness installed or the project's code and tests write. The harness's
-git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the agent exits, whatever it left in its
+committed itself included, and none of what the harness installed or the project's code and tests write, with a file
+the agent moved as one it deleted and one it added, as the rules' examples are diffed. The harness's git reads none of
+the agent's `.git`, `.gitignore` or `.gitattributes`. What the pattern rules score is read from the harness's
+repository then, before any of the checks runs the agent's code. When the agent exits, whatever it left in its
 process group is stopped. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run`
 names the runs that couldn't be run once it has tried them all.
 
@@ -268,8 +270,9 @@ file's path in it, whichever package ships the skill, and, for a case that needs
 rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines,
 as the diff's hunks count them, and the project's TypeScript files as the run started, each as the harness's repository
 of the run has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without
-patterns isn't scored. A run whose agent replaced its working copy with a link, or made one of the project's
-`directories` a link out of it, couldn't be scored: the harness neither empties nor checks what the link leads to.
+patterns isn't scored. A run whose agent, or whose code in one of the checks, replaced its working copy with a link,
+or made one of the project's `directories` a link out of it, couldn't be scored: the harness neither empties nor checks
+what the link leads to.
 `run` refuses to start where the harness can't sandbox its checks, as on Linux.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the

@@ -72,7 +72,6 @@ describe("a run's scoring", () => {
     const dependencies = (overrides: Partial<RunScoringDependencies> = {}): RunScoringDependencies => ({
         projects: new CaseProjects({ filesystem: nodeFilesystem(), paths: new WorkingCopyPaths(nodeFilesystem()) }),
         filesystem: nodeFilesystem(),
-        repository: { changeSince: () => change },
         checks,
         probe: async (probes: string[]) => (probed.push(probes), unreachable),
         results,
@@ -87,7 +86,7 @@ describe("a run's scoring", () => {
     const performed = (overrides: Partial<PerformedRun> = {}): PerformedRun => ({
         id: planned.id, exitCode: 0, durationMs: 60_000, timedOut: false,
         environment: [ 'HOME', 'KIRO_API_KEY', 'PATH' ], sandboxDenials: [], testCommands: [ 'npm test' ], testsSentTo: [],
-        directory, workingCopy, start: { commit: '1'.repeat(40), exclusions: [], repository: '' }, diff: '',
+        directory, workingCopy, change,
         ...overrides,
     });
 
@@ -154,6 +153,22 @@ describe("a run's scoring", () => {
         expect([ ran, existsSync(join(outside, 'visitors', 'left-by-the-agent.json')) ]).toEqual([ [], true ]);
     });
 
+    it("refuses to run npm test in a working copy the type check replaced with a link, as the agent's code could have it do, nor score what it changed after", async () => {
+        const outside = join(root, 'outside');
+        const moving: CheckCommand = (command, args, options) => {
+            const result = checks(command, args, options);
+            if (args.includes('tsc')) {
+                renameSync(directory, outside);
+                symlinkSync(outside, directory);
+            }
+            return result;
+        };
+
+        await expect(score(kiroStream(), { with: { checks: moving } })).rejects.toThrow(`the working copy, ${ directory }, isn't where it was when the run started`);
+        expect(ran.map(({ command }) => command)).toEqual([ 'npx' ]);
+        expect(results.hasResult(planned.id)).toBe(false);
+    });
+
     it("refuses a run whose agent made one of its project's directories a link out of the working copy, rather than empty what it leads to", async () => {
         const outside = join(root, 'outside');
         mkdirSync(outside);
@@ -209,12 +224,15 @@ describe("a run's scoring", () => {
         expect(record.loading).toEqual({ verdict: 'fail', why: "didn't read writing-greetings/SKILL.md", needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ] });
     });
 
-    it('gives every pattern rule of the specs its verdict on what the run changed, as the harness repository has it, and none to a rule without patterns', async () => {
-        const changes: Array<[ string, string ]> = [];
-        const record = await score(kiroStream(), { run: { diff: 'the diff' }, with: { repository: { changeSince: (at, _start, diff) => (changes.push([ at, diff ]), change) } } });
+    it('gives every pattern rule of the specs its verdict on what the run changed, as its agent run read it, and none to a rule without patterns', async () => {
+        const lets = Change.of([ { path: 'src/counter.ts', content: 'let count = 0;\n', addedLines: new Set([ 1 ]) } ]);
 
-        expect(changes).toEqual([ [ directory, 'the diff' ] ]);
-        expect(record.verdicts.map(({ rule }) => rule)).toEqual([ 'const-over-let', 'strict-equality' ]);
+        const record = await score(kiroStream(), { run: { change: lets } });
+
+        expect(record.verdicts).toEqual([
+            { rule: 'const-over-let', verdict: 'fail', evidence: [ 'src/counter.ts:1: let count = 0;' ] },
+            { rule: 'strict-equality', verdict: 'n/a', evidence: [] },
+        ]);
     });
 
     it("counts the local API server's requests while the agent ran, as it's given, and those of the harness's checks, but not its probes", async () => {

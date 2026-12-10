@@ -146,7 +146,6 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const scoring = new RunScoring({
         projects,
         filesystem,
-        repository: runRepository,
         checks,
         probe,
         results,
@@ -257,7 +256,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     catch (error) {
         if (error instanceof StopsTheEvaluation) {
             const reports = concluded();
-            throw new StopsTheEvaluation(`${ error.message }${ reports.length > 0 ? `; and before it stopped, ${ reports.join('; ') }` : '' }`, { cause: error });
+            throw new StopsTheEvaluation(`${ error.message }${ reports.length > 0 ? `; and of the runs it tried, ${ reports.join('; ') }` : '' }`, { cause: error });
         }
         throw error;
     }
