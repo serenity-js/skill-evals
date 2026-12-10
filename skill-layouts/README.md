@@ -212,15 +212,16 @@ the agent wrote to `/tmp` before running the tests, and none of the tests' comma
 in their words or the variables they're given. A command names a path wherever the path starts a word, as in a
 redirection, in code it's given to run, or in an option's value, and a command that makes what it names, such as `mkdir`
 or `cp`, names what's in it too. A command that only says where, or with what, the others work, such as `cd` or
-`export`, names nothing. A refusal in a call whose command the stream doesn't give is taken for the tests' too. Any
-other refusal, such as of a mock server the agent wrote to `/tmp`, is named once they've all been tried, and doesn't
-fail `run`. Every refusal is saved, with its command, in the run's `sandbox-denials.json`, for its scoring. A refusal is
-a line of a shell command's output that says so, or a command the agent's stream marks as refused: a process that
-couldn't be started for want of permission, as Node.js says it, such as `Error: spawn EPERM`, a path outside the working
-copy that a command wasn't permitted, such as `npm error Cannot read package config …: operation not permitted`, and a
-command Copilot's telemetry says its sandbox denied, as its `shell_error_category` of `sandbox_denied`, which `run`
-names by the last line the command printed, whatever it says, or else by the command, unless every line it printed that
-says an operation wasn't permitted names only paths in the working copy.
+`export`, names nothing, and a refusal in a directory the call moves to before the tests run is the tests'. A refusal in
+a call whose command the stream doesn't give is taken for the tests' too. Any other refusal, such as of a mock server
+the agent wrote to `/tmp`, is named once they've all been tried, and doesn't fail `run`. Every refusal is saved, with
+its command, in the run's `sandbox-denials.json`, for its scoring. A refusal is a line of a shell command's output that
+says so, or a command the agent's stream marks as refused: a process that couldn't be started for want of permission, as
+Node.js says it, such as `Error: spawn EPERM`, a path outside the working copy that a command wasn't permitted, such as
+`npm error Cannot read package config …: operation not permitted`, and a command Copilot's telemetry says its sandbox
+denied, as its `shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed,
+whatever it says, or else by the command, unless every line it printed that says an operation wasn't permitted names
+only paths in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

@@ -279,7 +279,7 @@ describe("an agent's run", () => {
         ]);
     });
 
-    it("saves the run's diff, and says why the agent's run failed, even when its TMPDIR can't be removed", async () => {
+    it("saves the run's diff, and what its agent did, even when its TMPDIR can't be removed", async () => {
         const runs = runsWith(agent(), { remove: path => {
             if (path === join(root, 'tmp', 'aaaa0001')) {
                 throw new Error('ENOTEMPTY: directory not empty');

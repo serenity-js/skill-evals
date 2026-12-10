@@ -76,8 +76,9 @@ const RUNNERS: ReadonlyArray<{ names: ReadonlySet<string>, runsChecks(name: stri
     // given with -e or -p, whose arguments are the code's
     { names: new Set([ 'node' ]), runsChecks: (name, args) => {
         const [ script ] = operands(name, args);
-        return ! args.some(arg => [ '-e', '--eval', '-p', '--print' ].includes(arg))
-            && script !== undefined && CHECKERS.has(script.word.split('/').at(-1)!.replace(/\.[cm]?js$/, ''));
+        // node's own options, before the script; the script's, such as tsc's -p, come after it
+        const evaluates = args.slice(0, script?.at ?? args.length).some(arg => /^(?:--eval|--print)(?:=|$)|^-[a-z]*[ep][a-z]*$/.test(arg));
+        return ! evaluates && script !== undefined && /^(?:tsc|_?mocha)(?:\.[cm]?js)?$/.test(script.word.split('/').at(-1)!);
     } },
     // a package manager's test script, or another that tests or type checks, or its run of a package's command
     { names: new Set([ 'npm', 'pnpm', 'yarn', 'bun' ]), runsChecks: (name, args) => {
@@ -112,6 +113,9 @@ const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`
  * name what the tests use, not what was refused of them
  */
 const SETTINGS = new Set([ 'cd', 'pushd', 'popd', 'export', 'declare', 'typeset', 'set', 'unset', 'source', '.' ]);
+
+/** The commands that move to the directory they name, where the commands after them run */
+const MOVES = new Set([ 'cd', 'pushd' ]);
 
 /** The commands that make the directories or files they name, so that a refusal of something in one is theirs */
 const WRITERS = new Set([ 'mkdir', 'cp', 'mv', 'touch', 'tee', 'install', 'ln', 'rsync' ]);
@@ -158,7 +162,11 @@ export class SandboxDenial {
         const commands = commandsOf(command);
         const checks = commands.filter(runsChecks);
         const paths = pathsIn(line);
-        const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! checks.some(check => mentions(check, paths));
+        // the directories the call moves to before its last check, where the checks run, and so write
+        const lastCheck = commands.findLastIndex(runsChecks);
+        const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name)).flatMap(other => pathsNamedBy(other.args));
+        const theirs = checks.some(check => mentions(check, paths)) || paths.some(path => ranIn.some(directory => isIn(path, directory)));
+        const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
         return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && ! elsewhere));
     }
 
@@ -178,7 +186,8 @@ export class SandboxDenial {
      * Whether it kept the project's tests or type check from running: it was refused in a shell call that runs them,
      * with a package manager's test script, or another that tests or type checks, tsc or mocha, as themselves, or run
      * by npx, cross-env, node, a shell's -c or a package manager, and not in another command of the call, which names
-     * the path that was refused, or a directory it's in, where none of the tests' commands mentions it
+     * the path that was refused, or a directory it's in, where none of the tests' commands mentions it, nor is it in
+     * a directory the call moved to before them
      */
     keepsChecksFromRunning(): boolean {
         return this.checks;

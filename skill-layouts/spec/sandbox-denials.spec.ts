@@ -39,6 +39,9 @@ describe('a refusal of the sandbox', () => {
         'yarn workspace greeter test',
         'node --import tsx node_modules/mocha/bin/mocha.js',
         'node node_modules/typescript/bin/tsc --noEmit',
+        'node node_modules/typescript/bin/tsc -p tsconfig.json',
+        'node node_modules/.bin/mocha -p',
+        'node node_modules/mocha/bin/_mocha',
         'pnpm dlx cross-env GREETINGS_API=http://127.0.0.1:4170/v4/ mocha',
     ])('keeps the project\'s tests or type check from running when the command %s is refused', command => {
         expect(SandboxDenial.of(command, npm).keepsChecksFromRunning()).toBe(true);
@@ -57,6 +60,8 @@ describe('a refusal of the sandbox', () => {
         'git commit -m "npm test"',
         'node test/mocha/server.js',
         'node -e mocha',
+        'node --eval=1 node_modules/.bin/mocha',
+        'node -pe 1 node_modules/.bin/mocha',
     ])("doesn't keep the project's tests or type check from running when the command %s is refused", command => {
         expect(SandboxDenial.of(command, 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });
@@ -83,6 +88,8 @@ describe('a refusal of the sandbox', () => {
         expect(refused('find / -name x; npm test', "Error: EPERM: operation not permitted, open '/tmp/y'")).toBe(true);
         expect(refused('rm -rf /Users/me/p/coverage && npm test', "Error: EPERM: operation not permitted, open '/Users/me/p/coverage/tmp/c.json'")).toBe(true);
         expect(refused('mkdir -p /tmp/foo && TMPDIR=/tmp/foo npm test', "Error: EPERM: operation not permitted, mkdtemp '/tmp/foo/abc'")).toBe(true);
+        expect(refused('cp -r . /tmp/work && cd /tmp/work && npm test', "Error: EPERM: operation not permitted, mkdir '/tmp/work/node_modules/.cache/ts-node'")).toBe(true);
+        expect(refused('mkdir -p /tmp/proj && cd /tmp/proj && npx tsc', "error TS5033: Could not write file '/tmp/proj/lib/a.js': EPERM: operation not permitted")).toBe(true);
     });
 
     it("isn't the tests' when another command writes the path that was refused from a script or an option's value", () => {
