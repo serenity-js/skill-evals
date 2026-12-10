@@ -68,6 +68,8 @@ export interface Trace {
     shellCommands: string[];
     /** What the agent said at the end, after its last tool call, such as its report and suggestions, or '' */
     reply: string;
+    /** Whether the stream's final line was cut off, as an agent stopped while it wrote leaves it, and left out */
+    cutOff: boolean;
 }
 
 interface ToolCall {
@@ -105,8 +107,30 @@ function skillReadsOf(call: ToolCall, tools: { read: string[], shell: string[], 
     return [];
 }
 
-function jsonLines(stream: string): Record<string, unknown>[] {
-    return stream.split('\n').filter(line => line.trim().startsWith('{')).map(line => JSON.parse(line) as Record<string, unknown>);
+/**
+ * The events of a stream, and whether its final line was cut off: one that doesn't parse, without the newline that
+ * ends every event the agent wrote whole, as an agent stopped while it wrote leaves it. That line is left out; any
+ * other that doesn't parse stops the scoring, since the stream isn't what it says the agent did.
+ */
+function eventsOf(stream: string): { events: Record<string, unknown>[], cutOff: boolean } {
+    const lines = stream.split('\n');
+    const events: Record<string, unknown>[] = [];
+    let cutOff = false;
+    for (const [ index, line ] of lines.entries()) {
+        if (! line.trim().startsWith('{')) {
+            continue;
+        }
+        try {
+            events.push(JSON.parse(line) as Record<string, unknown>);
+        }
+        catch {
+            if (index !== lines.length - 1) {
+                throw new Error(`line ${ index + 1 } of the stream isn't JSON, and isn't its last, which only an agent stopped while it wrote cuts off`);
+            }
+            cutOff = true;
+        }
+    }
+    return { events, cutOff };
 }
 
 const number = (value: unknown): number => typeof value === 'number' ? value : 0;
@@ -166,7 +190,7 @@ function kiroSkillReads(call: Update, disclosed: string | undefined, skills: Ski
 
 /** What Kiro did, from its stream-json, with its reads of the files in `skills` as its skill reads. */
 export function parseKiroStream(stream: string, skills: SkillDirectories): Trace {
-    const events = jsonLines(stream);
+    const { events, cutOff } = eventsOf(stream);
     const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
     const updates = events.filter(event => event.type === 'sessionUpdate').map(event => (data(event).update ?? {}) as Update);
     const isAcp = events.some(event => event.type === 'runStarted' && data(event).payloadSchema === 'acp');
@@ -230,6 +254,7 @@ export function parseKiroStream(stream: string, skills: SkillDirectories): Trace
         modelAnswered: models.length > 0,
         agentVersion: '',
         costUsd: undefined,
+        cutOff,
     };
 }
 
@@ -456,7 +481,7 @@ function isCopilotSuccess(complete: Record<string, unknown>, toolName: string): 
  * without, it stops the scoring.
  */
 export function parseCopilotStream(stream: string, { timedOut = false, skills }: { timedOut?: boolean, skills: SkillDirectories }): Trace {
-    const events = jsonLines(stream);
+    const { events, cutOff } = eventsOf(stream);
     const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
     if (! events.some(event => [ 'session.start', 'tool.execution_start', 'assistant.message' ].includes(text(event.type)))) {
         throw new Error(`the stream doesn't look like Copilot's JSONL: none of its ${ events.length } events is a session.start, tool.execution_start or assistant.message`);
@@ -527,5 +552,6 @@ export function parseCopilotStream(stream: string, { timedOut = false, skills }:
         },
         // the result record reports premium requests, not a cost
         costUsd: undefined,
+        cutOff,
     };
 }

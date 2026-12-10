@@ -1,6 +1,7 @@
 // run <specs>: runs the agents on the cases of a specs directory, each case by each agent, as many times as it's
 // repeated, in a random order, each in a working copy of its own, and saves what each run left: the agent's stream and
-// log, and the diff of what it changed. The project the runs start from has the skills the packages ship.
+// log, and the diff of what it changed. Then it scores each run, as run-scoring.ts does, and saves its result. The
+// project the runs start from has the skills the packages ship.
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -10,14 +11,16 @@ import { AgentRuns, type PerformedRun, type StartAgent } from '../agent-runs.ts'
 import type { ToolDirectories } from '../agent-tools.ts';
 import { adapterOf, type Agent, AGENTS, NOT_INSTALLED, prepareAgentHomes } from '../agents/index.ts';
 import type { ApiServerUrls, ServerRequest } from '../api-server.ts';
-import { CaseProjects } from '../case-references.ts';
+import { CaseProjects, type CheckCommand } from '../case-references.ts';
 import { run } from '../child-processes.ts';
 import { type Config, evalRoot } from '../config.ts';
 import type { Filesystem } from '../filesystem.ts';
+import { harnessSkillDirectories } from '../harness-skills.ts';
 import { Planner, type Randomness } from '../plan.ts';
 import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirectories } from '../project.ts';
 import { ResultsDirectory } from '../results/results-directory.ts';
 import { RunRepository } from '../run-repository.ts';
+import { RunScoring, StopsTheEvaluation } from '../run-scoring.ts';
 import { preflightProblems } from '../runs.ts';
 import type { SandboxDenial } from '../sandbox-denials.ts';
 import { copyTree, fingerprintOf } from '../tree.ts';
@@ -65,6 +68,12 @@ export interface RunCasesDependencies {
     versionOf: (agent: Agent) => string;
     /** Refuses a port of the local API server that something else listens on */
     checkPort: () => Promise<void>;
+    /** Runs one of the harness's checks, tsc or npm test, sandboxed, without credentials, as resultOf in runs.ts does */
+    checks: CheckCommand;
+    /** What keeps the harness from sandboxing its checks here, such as a system without sandbox-exec */
+    checksSandboxProblems: () => string[];
+    /** The URLs, of the harness's probes of the local API server, that get no answer */
+    probe: (urls: string[]) => Promise<string[]>;
     randomness: Randomness;
     filesystem: Filesystem;
     log: (message: string) => void;
@@ -80,14 +89,15 @@ function whyOf(error: Error & { stderr?: unknown }): string {
 const templateNameOf = (repository: string) => basename(repository.replace(/\/+$/, '')).replace(/\.git$/, '');
 
 /**
- * Runs the agents on the cases of the specs directory, and saves each run's stream, log and diff in `args.out`. Before
- * it prepares anything, it refuses specs that aren't valid, a case they don't have, an agent without its pinned model
- * or its credential, or whose CLI isn't installed, Copilot while it would read the user's personal skills, results that
- * already have runs, specs whose projects don't start from one template, and a port of the local API server that's in
- * use.
+ * Runs the agents on the cases of the specs directory, and saves each run's stream, log, diff and result in `args.out`.
+ * It stops at a run whose agent answered with another model than the pinned one, or whose checks the local API server
+ * didn't answer. Before it prepares anything, it refuses specs that aren't valid, a case they don't have, an agent
+ * without its pinned model or its credential, or whose CLI isn't installed, Copilot while it would read the user's
+ * personal skills, a system where the harness can't sandbox its checks, results that already have runs, specs whose
+ * projects don't start from one template, and a port of the local API server that's in use.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
-    const { config, host, userHome, prepare, withServer, tools, temporaryDirectory, locate, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
+    const { config, host, userHome, prepare, withServer, tools, temporaryDirectory, locate, startAgent, versionOf, checkPort, checks, checksSandboxProblems, probe, randomness, filesystem, log } = dependencies;
 
     const specs = validSpecs(args.specs);
     const names = [ ...specs.cases.keys() ];
@@ -96,7 +106,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         throw new Error(`the specs directory has no case ${ unknown.join(', ') }: it has ${ names.join(', ') }`);
     }
     const problems = [
-        ...preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: () => [] }),
+        ...preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: checksSandboxProblems }),
         ...args.agents.filter(agent => versionOf(agent) === NOT_INSTALLED).map(agent => `${ adapterOf(agent).executable }, the CLI of ${ agent }, isn't installed, or doesn't start`),
     ];
     if (problems.length > 0) {
@@ -114,11 +124,13 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     results.savePlan(plan);
     log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
 
+    const projects = new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) });
+    const runRepository = new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories });
     const runs = new AgentRuns({
-        projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
+        projects,
         filesystem,
         copyProject: copyTree,
-        repository: new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories }),
+        repository: runRepository,
         prepareHomes: prepareAgentHomes,
         temporaryDirectory,
         tools,
@@ -131,11 +143,26 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         host,
         fingerprint: fingerprintOf,
     });
+    const scoring = new RunScoring({
+        projects,
+        filesystem,
+        repository: runRepository,
+        checks,
+        probe,
+        results,
+        models: config.models,
+        skills: harnessSkillDirectories(),
+        rules: [ ...specs.rules.values() ],
+        testTimeoutMinutes: config.testTimeoutMinutes,
+        versionOf,
+    });
     // as the project is now, before any run, so a run whose copy of it isn't can be refused
     const project = runs.prepared(prepared);
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
+    // a run whose agent finished, but whose stream its adapter can't read, so there's nothing to score it by
+    const unscored: Array<{ id: string, why: string }> = [];
     // a run that couldn't run the project's tests is still saved, but named, and run fails, once they've all been tried,
     // so that its results don't pass for what the agent can do; a run whose sandbox refused only other commands is
     // named, as its results save them, for its scoring
@@ -151,10 +178,13 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             const found = specs.cases.get(planned.case)!;
             const what = `${ planned.agent } on ${ planned.case }`;
             const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ what }`;
+            let performed: PerformedRun;
+            let requested: number;
             try {
                 const before = agentRequests(server);
-                const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-                const problems = untestedBecause(performed, found.definition.apis.length > 0 ? agentRequests(server) - before : undefined);
+                performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
+                requested = agentRequests(server) - before;
+                const problems = untestedBecause(performed, found.definition.apis.length > 0 ? requested : undefined);
                 const others = performed.sandboxDenials.filter(denial => ! denial.keepsChecksFromRunning());
                 if (problems.length > 0) {
                     untested.push({ id: planned.id, what, problems });
@@ -179,6 +209,20 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 const why = whyOf(error as Error & { stderr?: unknown });
                 failed.push({ id: planned.id, why });
                 log(`${ ran }, couldn't be run: ${ why }`);
+                continue;
+            }
+            try {
+                const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
+                const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
+                log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed`);
+            }
+            catch (error) {
+                if (error instanceof StopsTheEvaluation) {
+                    throw error;
+                }
+                const why = whyOf(error as Error & { stderr?: unknown });
+                unscored.push({ id: planned.id, why });
+                log(`${ ran }, couldn't be scored: ${ why }`);
             }
         }
     });
@@ -199,6 +243,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     }
     const reports = [
         ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+        ...unscored.length === 0 ? [] : [ `${ unscored.length } of ${ counted(plan.length, 'run') } couldn't be scored: ${ unscored.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
         ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(plan.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
             untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
     ];

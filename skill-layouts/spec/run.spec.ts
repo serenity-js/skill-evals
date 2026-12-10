@@ -45,16 +45,24 @@ describe('the run command', () => {
     let started: Array<{ command: string, cwd: string, env: NodeJS.ProcessEnv }>;
     let serverLogs: string[];
     let checks: string[];
+    /** The harness's checks of the runs, tsc and npm test, each with the run it checked */
+    let checked: string[];
 
     let requests: ServerRequest[];
     /** What the local API server logs of a request, as the agent's npm test makes one, or the harness's probe */
     const request = (probe = false): ServerRequest => ({ at: new Date().toISOString(), method: 'GET', path: '/v4/?expr=2%2B2', probe });
 
-    /** A stream in which the agent ran the project's tests, as either agent's adapter reads it */
+    /**
+     * A stream in which the agent ran the project's tests, as either agent's adapter reads it, and scores it: Kiro's
+     * with the model config.json pins, and Copilot's, whose pin is auto, with its result record
+     */
     const testedStream = `${ [
         { type: 'runStarted', data: { payloadSchema: 'acp' } },
-        { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: 't', kind: 'execute', rawInput: { command: 'npm test' } } } },
+        { type: 'sessionUpdate', data: { update: { sessionUpdate: 'config_option_update', configOptions: [ { id: 'model', currentValue: 'claude-sonnet-5.5' } ] } } },
+        { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: 't', kind: 'execute', status: 'completed', rawInput: { command: 'npm test' } } } },
         { type: 'tool.execution_start', data: { toolCallId: 't', toolName: 'bash', arguments: { command: 'npm test' } } },
+        { type: 'tool.execution_complete', data: { toolCallId: 't', success: true } },
+        { type: 'result', usage: { premiumRequests: 1 } },
     ].map(event => JSON.stringify(event)).join('\n') }\n`;
     const fixture = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8');
 
@@ -87,6 +95,13 @@ describe('the run command', () => {
         checkPort: async () => {
             checks.push('port');
         },
+        checks: (command, checkArgs, { cwd, logFile }) => {
+            checked.push(`${ command } ${ checkArgs.join(' ') } in ${ cwd.split('/').at(-1) }`);
+            writeFileSync(logFile, '');
+            return { exitCode: 0, log: '', sandboxed: true };
+        },
+        checksSandboxProblems: () => [],
+        probe: async () => [],
         randomness: scripted([ 'aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004' ]),
         filesystem: nodeFilesystem(),
         log: () => undefined,
@@ -104,6 +119,7 @@ describe('the run command', () => {
         serverLogs = [];
         requests = [];
         checks = [];
+        checked = [];
     });
     afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -119,6 +135,57 @@ describe('the run command', () => {
             'copilot aaaa0001', 'copilot aaaa0002', 'kiro-cli aaaa0003', 'kiro-cli aaaa0004',
         ]);
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
+    });
+
+    it("scores every run once its agent has finished, with the harness's own tsc and npm test in its working copy, and saves its result", async () => {
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ log: message => logged.push(message) }));
+
+        const results = new ResultsDirectory(args.out, nodeFilesystem());
+        expect(checked).toEqual([
+            'npx tsc --noEmit in aaaa0001', 'npm test in aaaa0001', 'npx tsc --noEmit in aaaa0002', 'npm test in aaaa0002',
+        ]);
+        expect([ 'aaaa0001', 'aaaa0002' ].map(id => [ results.result(id).outcome, results.result(id).trace.models ])).toEqual([
+            [ 'correct', [ 'claude-sonnet-5.5' ] ], [ 'correct', [ 'claude-sonnet-5.5' ] ],
+        ]);
+        expect(logged).toContain('1/2 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading fail, and 0 of the 0 rules that apply to its change passed');
+    });
+
+    it("names a run whose stream its agent's adapter can't read as one that couldn't be scored, and goes on with the others", async () => {
+        const unreadable: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            if (options.cwd.endsWith('aaaa0001')) {
+                writeFileSync(options.stdout, `${ testedStream.split('\n')[0] }\n{"type":\n${ testedStream.split('\n').slice(1).join('\n') }`);
+            }
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ startAgent: unreadable }))).rejects.toThrow(
+            "1 of 2 runs couldn't be scored: aaaa0001 (line 2 of the stream isn't JSON, and isn't its last, which only an agent stopped while it wrote cuts off)",
+        );
+        const results = new ResultsDirectory(args.out, nodeFilesystem());
+        expect([ results.hasResult('aaaa0001'), results.hasResult('aaaa0002') ]).toEqual([ false, true ]);
+    });
+
+    it('stops at a run whose agent answered with another model than config.json pins, and starts no other agent', async () => {
+        const otherModel: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, testedStream.replace('claude-sonnet-5.5', 'claude-haiku-4.5'));
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ startAgent: otherModel }))).rejects.toThrow(
+            'run aaaa0001: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5',
+        );
+        expect(started).toHaveLength(1);
+    });
+
+    it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {
+        await expect(runCases(args, dependencies({ checksSandboxProblems: () => [ 'sandbox-exec is macOS\'s, and this is linux' ] }))).rejects.toThrow(
+            "nothing run: sandbox-exec is macOS's, and this is linux",
+        );
+        expect([ ...checks, ...checked ]).toEqual([]);
     });
 
     it("fails, once every run has been tried, naming the runs that couldn't run the project's tests: those that ran them but made no request of the local API server, and those whose sandbox refused their tests or type check", async () => {

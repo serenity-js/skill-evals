@@ -235,6 +235,53 @@ describe("a run's repository", () => {
         expect(() => repository().diffSince(directory, start)).toThrow('the agent left a repository in NODE_MODULES/app/.git, which would hide the files in it from the diff');
     });
 
+    describe("gives the pattern rules a run's TypeScript files", () => {
+
+        it('as the run started with them, and those it added lines to as its diff has them, with the lines it added', () => {
+            write('src/names.ts', 'export const names = [];\n');
+            const start = repository().start(directory, []);
+            write('src/greeting.ts', 'export const greeting = "Hello";\nexport const farewell = "Bye";\n');
+            write('src/visitor.ts', 'export const visitor = "Ada";\n');
+            write('README.md', 'A greeter\n');
+            const diff = repository().diffSince(directory, start);
+
+            const change = repository().changeSince(directory, start, diff);
+
+            expect(change.before.map(({ path, content }) => `${ path }: ${ content }`)).toEqual([
+                'src/greeting.ts: export const greeting = "Hello";\n',
+                'src/names.ts: export const names = [];\n',
+            ]);
+            expect(change.files.map(({ path, content, addedLines }) => `${ path } ${ [ ...addedLines ].join(',') }: ${ content }`)).toEqual([
+                'src/greeting.ts 2: export const greeting = "Hello";\nexport const farewell = "Bye";\n',
+                'src/visitor.ts 1: export const visitor = "Ada";\n',
+            ]);
+        });
+
+        it("as git has them, not through a link the agent left, whose target isn't the run's", () => {
+            const start = repository().start(directory, []);
+            writeFileSync(join(root, 'secret.ts'), 'export const token = "gho_secret";\n');
+            symlinkSync(join(root, 'secret.ts'), join(directory, 'src', 'leaked.ts'));
+            const diff = repository().diffSince(directory, start);
+
+            const change = repository().changeSince(directory, start, diff);
+
+            expect(change.files.map(({ path }) => path)).toEqual([]);
+            expect(JSON.stringify(change)).not.toContain('gho_secret');
+        });
+
+        it('leaves out what the diff leaves out, such as node_modules', () => {
+            write('node_modules/x/index.ts', 'export const x = 1;\n');
+            const start = repository().start(directory, exclusionsOf({}));
+            write('node_modules/x/index.ts', 'export const x = 2;\n');
+            const diff = repository().diffSince(directory, start);
+
+            const change = repository().changeSince(directory, start, diff);
+
+            expect(change.before.map(({ path }) => path)).toEqual([ 'src/greeting.ts' ]);
+            expect(change.files).toEqual([]);
+        });
+    });
+
     it('commits as the harness, whoever runs it', () => {
         const start = repository().start(directory, []);
 

@@ -1,6 +1,5 @@
 // What keeps the runs from starting, the model a run used, and how the harness's checks run: sandboxed, in the
-// environment run-environment.ts gives them. check-references runs its checks with these, and the command that runs
-// the specs' cases is to.
+// environment run-environment.ts gives them. check-references and run run their checks with these.
 import { writeFileSync } from 'node:fs';
 
 import { type Agent, credentialProblems, otherProblems } from './agents/index.ts';

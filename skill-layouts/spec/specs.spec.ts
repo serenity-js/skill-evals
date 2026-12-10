@@ -68,6 +68,13 @@ describe('a specs directory', () => {
             expect(greeting.expected).toBe(join(FIXTURE, 'cases', 'greet-a-visitor', 'expected'));
         });
 
+        it("names the skill files its case needs as the agents' streams name what they read: by the skill's directory and the file's path in it", () => {
+            const found = read(FIXTURE).cases.get('greet-a-visitor')!;
+            found.definition.skills = [ '@example/greetings/writing-greetings/SKILL.md', 'greetings/writing-farewells/references/tone.md' ];
+
+            expect(found.skillFiles()).toEqual([ 'writing-greetings/SKILL.md', 'writing-farewells/references/tone.md' ]);
+        });
+
         it('has its projects, with the fixture copied over the template', () => {
             const greeter = specs.projects.get('greeter')!;
 

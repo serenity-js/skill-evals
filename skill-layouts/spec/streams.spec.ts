@@ -383,6 +383,53 @@ describe('streams', () => {
         });
     });
 
+    describe('a stream whose final line was cut off', () => {
+
+        /** `stream` with its last event cut off halfway, as a killed agent's output leaves it, with no newline after it */
+        const cutOffAtItsEnd = (stream: string) => {
+            const lines = stream.trim().split('\n');
+            return `${ lines.slice(0, -1).join('\n') }\n${ lines.at(-1)!.slice(0, Math.floor(lines.at(-1)!.length / 2)) }`;
+        };
+        /** `stream` with a line that isn't JSON among its events, after its second */
+        const brokenInTheMiddle = (stream: string) => {
+            const lines = stream.trim().split('\n');
+            return [ ...lines.slice(0, 2), '{"type":"sessionUpdate","data":', ...lines.slice(2) ].join('\n');
+        };
+
+        it("is Kiro's, scored without that line, and says it was cut off", () => {
+            const stream = fixture('kiro-v3.smoke-974a67ed.jsonl');
+            const whole = parseKiroStream(stream, skills);
+            const withoutItsLast = parseKiroStream(stream.trim().split('\n').slice(0, -1).join('\n'), skills);
+
+            const cut = parseKiroStream(cutOffAtItsEnd(stream), skills);
+
+            expect(whole.cutOff).toBe(false);
+            expect(cut).toEqual({ ...withoutItsLast, cutOff: true });
+        });
+
+        it("is Copilot's, scored without that line after a timeout, and says it was cut off", () => {
+            const stream = fixture('copilot-cli.synthetic.jsonl').trim().split('\n').slice(0, 10).join('\n');
+            const withoutItsLast = parseCopilotStream(stream.split('\n').slice(0, -1).join('\n'), { timedOut: true, skills });
+
+            const cut = parseCopilotStream(cutOffAtItsEnd(stream), { timedOut: true, skills });
+
+            expect(parseCopilotStream(fixture('copilot-cli.synthetic.jsonl'), { skills }).cutOff).toBe(false);
+            expect(cut).toEqual({ ...withoutItsLast, cutOff: true });
+        });
+
+        it('is no excuse for a line anywhere else that isn\'t JSON, which stops the scoring, naming its line', () => {
+            expect(() => parseKiroStream(brokenInTheMiddle(fixture('kiro-v3.smoke-974a67ed.jsonl')), skills)).toThrow(/line 3 of the stream isn't JSON/);
+            expect(() => parseCopilotStream(brokenInTheMiddle(fixture('copilot-cli.synthetic.jsonl')), { skills })).toThrow(/line 3 of the stream isn't JSON/);
+        });
+
+        it("isn't one whose last line ends with a newline, as a whole event is written: a line that doesn't parse there stops the scoring too", () => {
+            const stream = fixture('kiro-v3.smoke-974a67ed.jsonl').trim().split('\n');
+            const broken = `${ [ ...stream.slice(0, -1), stream.at(-1)!.slice(0, 20) ].join('\n') }\n`;
+
+            expect(() => parseKiroStream(broken, skills)).toThrow(new RegExp(`line ${ stream.length } of the stream isn't JSON`));
+        });
+    });
+
     describe("the agent's final reply", () => {
 
         const kiro = (...updates: object[]) => [

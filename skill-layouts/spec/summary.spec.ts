@@ -42,7 +42,7 @@ function runs(agent: Agent, { correct, conventions = 5, loaded, skills = true, n
             tsc: { exitCode: 0 }, test: { exitCode: outcome === 'correct' ? 0 : 1 }, testAttempts: 1, unreachable: [],
             trace: {
                 agentVersion: '1.0.0', models: index < modelUnreported ? [] : [ models?.[index % models.length] ?? 'claude-sonnet-5.5' ],
-                modelAnswered: true, modelUnreported: index < modelUnreported, autoMode: null, completedToolCalls: 3, shellCommands: [], skillReads: [],
+                modelAnswered: true, modelUnreported: index < modelUnreported, autoMode: null, completedToolCalls: 3, shellCommands: [], skillReads: [], streamCutOff: false,
             },
             // as the agents report them: Kiro credits, without tokens; Copilot tokens, without credits; neither a cost
             usage: { credits: agent === 'kiro' ? 0.75 : null, premiumRequests: agent === 'copilot' ? 1 : null, nanoAiu: null, costUsd: null, tokens: agent === 'copilot' ? tokens : null },
@@ -50,7 +50,7 @@ function runs(agent: Agent, { correct, conventions = 5, loaded, skills = true, n
                 ? { verdict: index < (loaded ?? of) ? 'pass' : 'fail', why: '', needed: [], read: [], missing: [] }
                 : { verdict: 'n/a', why: 'the packages shipped no skills', needed: [], read: [], missing: [] },
             verdicts: Array.from({ length: 10 }, (__, rule) => ({ rule: `rule-${ rule }`, verdict: rule < conventions ? 'pass' as const : 'fail' as const, evidence: [] })),
-            environment: { agent: [], checksSandboxed: true, serverRequests: { agent: 0, checks: 0 } },
+            environment: { agent: [], checksSandboxed: true, serverRequests: { agent: 0, checks: 0 }, testsSentTo: [] },
         };
         return record;
     });

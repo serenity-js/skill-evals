@@ -19,7 +19,10 @@ import { UsageError } from './commands/usage.ts';
 import { type ValidateArguments, validateCommand, validateSpecs } from './commands/validate.ts';
 import { loadConfig } from './config.ts';
 import { nodeFilesystem } from './filesystem.ts';
+import { unreachable } from './outcome.ts';
 import { cryptoRandomness } from './plan.ts';
+import { resultOf } from './runs.ts';
+import { sandboxProblems } from './sandbox.ts';
 
 /** What each command does, given its arguments */
 export interface Commands {
@@ -89,6 +92,9 @@ if (import.meta.main) {
                     locate: command => new ToolFinder(nodeToolLookup()).locate(command, process.env),
                     temporaryDirectory: id => runTemporaryDirectory(tmpdir(), id),
                     checkPort: () => ensurePortFree(config.apiServer.port),
+                    checks: (command, commandArgs, { cwd, logFile, timeoutMinutes, directories }) => resultOf(command, commandArgs, cwd, logFile, timeoutMinutes, { directories }),
+                    checksSandboxProblems: () => sandboxProblems(process.platform),
+                    probe: urls => unreachable(urls),
                     startAgent: spawnWithTimeout,
                     versionOf: agent => versionOf(adapterOf(agent)),
                     randomness: cryptoRandomness,

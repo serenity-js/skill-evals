@@ -87,6 +87,7 @@ export const RunRecord = z.strictObject({
         autoMode: AutoMode.nullable(),                  // Copilot's choice, with a pin of "auto"
         completedToolCalls: aCount, shellCommands: strings,
         skillReads: z.array(SkillRead, { error: 'a list' }),
+        streamCutOff: aBoolean,                         // the stream's final line was cut off, and left out
     }, { error: 'an object' }),
     usage: Usage,
     // n/a where the packages shipped no skills, so there was nothing to load
@@ -96,6 +97,7 @@ export const RunRecord = z.strictObject({
         agent: strings,                                 // the names of the variables the agent's environment held, not their values
         checksSandboxed: aBoolean,
         serverRequests: z.strictObject({ agent: aCount, checks: aCount }, { error: 'an object' }),
+        testsSentTo: strings,                           // the hosts other than the local API server the agent's tests were sent to, as in shell.json
     }, { error: 'an object' }),
 }, { error: 'an object' });
 export type RunRecord = z.infer<typeof RunRecord>;

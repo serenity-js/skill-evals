@@ -1,0 +1,251 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { PerformedRun } from '../src/agent-runs.ts';
+import type { ServerRequest } from '../src/api-server.ts';
+import { CaseProjects, type CheckCommand } from '../src/case-references.ts';
+import { run } from '../src/child-processes.ts';
+import { nodeFilesystem } from '../src/filesystem.ts';
+import { harnessSkillDirectories } from '../src/harness-skills.ts';
+import { ResultsDirectory } from '../src/results/results-directory.ts';
+import type { PlannedRun } from '../src/results/schemas.ts';
+import { Change, gitDirectoryDiff } from '../src/rules.ts';
+import { RunScoring, type RunScoringDependencies, StopsTheEvaluation } from '../src/run-scoring.ts';
+import { Specs } from '../src/specs.ts';
+import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
+
+const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
+const specs = Specs.read(FIXTURE, gitDirectoryDiff(run));
+const found = specs.cases.get('greet-a-visitor')!;
+const project = specs.projects.get('greeter')!;
+const urls = { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' };
+const planned: PlannedRun = { id: 'aaaa0001', agent: 'kiro', case: 'greet-a-visitor', repeat: 1, order: 1 };
+
+/** A Kiro stream, as its adapter reads it: the model it answered with, its tool calls, each completed, and its reply */
+const kiroStream = ({ model = 'claude-sonnet-5.5', calls = [ { kind: 'execute', rawInput: { command: 'npm test' } } ], reply = 'Done.' }: {
+    model?: string, calls?: Array<{ kind: string, rawInput: Record<string, unknown> }>, reply?: string,
+} = {}) => `${ [
+    { type: 'runStarted', data: { payloadSchema: 'acp' } },
+    { type: 'sessionUpdate', data: { update: { sessionUpdate: 'config_option_update', configOptions: [ { id: 'model', currentValue: model } ] } } },
+    ...calls.map((call, index) => ({ type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: `t${ index }`, status: 'completed', ...call } } })),
+    { type: 'sessionUpdate', data: { update: { sessionUpdate: 'agent_message_chunk', content: { text: reply } } } },
+    { type: 'sessionUpdate', data: { update: { sessionUpdate: '_meta', _meta: { kiro: { kind: 'session_usage', credits: [ { usage: 0.42 } ] } } } } },
+].map(event => JSON.stringify(event)).join('\n') }\n`;
+
+const readsTheSkill = { kind: 'read', rawInput: { path: '/w/.kiro/skills/writing-greetings/SKILL.md' } };
+
+describe("a run's scoring", () => {
+
+    let root: string;
+    let directory: string;
+    let results: ResultsDirectory;
+    let requests: ServerRequest[];
+    let ran: Array<{ command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string>, visitorsLeft: boolean }>;
+    let exitCodes: { tsc: number, test: number };
+    let unreachable: string[];
+    let probed: string[][];
+
+    const request = (probe = false): ServerRequest => ({ at: new Date().toISOString(), method: 'GET', path: '/v4/?expr=2%2B2', probe });
+
+    const checks: CheckCommand = (command, args, { cwd, logFile, timeoutMinutes, directories }) => {
+        ran.push({ command, args, cwd, logFile, timeoutMinutes, directories, visitorsLeft: existsSync(join(cwd, 'visitors', 'left-by-the-agent.json')) });
+        const tsc = args.includes('tsc');
+        writeFileSync(logFile, `${ command } ${ args.join(' ') }\n`);
+        if (! tsc) {
+            requests.push(request(), request());
+        }
+        return { exitCode: tsc ? exitCodes.tsc : exitCodes.test, log: '', sandboxed: true };
+    };
+
+    /** A change to src/greeting.ts that declares a constant and compares loosely on the line it added, and declares another constant on a line it didn't */
+    const change = Change.of([ {
+        path: 'src/greeting.ts',
+        content: 'export const greet = (name: string) => name == "" ? "Hello!" : `Hello, ${ name }!`;\nexport const visitors = [];\n',
+        addedLines: new Set([ 1 ]),
+    } ]);
+
+    const dependencies = (overrides: Partial<RunScoringDependencies> = {}): RunScoringDependencies => ({
+        projects: new CaseProjects({ filesystem: nodeFilesystem(), paths: new WorkingCopyPaths(nodeFilesystem()) }),
+        filesystem: nodeFilesystem(),
+        repository: { changeSince: () => change },
+        checks,
+        probe: async (probes: string[]) => (probed.push(probes), unreachable),
+        results,
+        models: { kiro: 'claude-sonnet-5.5', copilot: 'auto' },
+        skills: harnessSkillDirectories(),
+        rules: [ ...specs.rules.values() ],
+        testTimeoutMinutes: 10,
+        versionOf: agent => `${ agent } 3.5.0`,
+        ...overrides,
+    });
+
+    const performed = (overrides: Partial<PerformedRun> = {}): PerformedRun => ({
+        id: planned.id, exitCode: 0, durationMs: 60_000, timedOut: false,
+        environment: [ 'HOME', 'KIRO_API_KEY', 'PATH' ], sandboxDenials: [], testCommands: [ 'npm test' ], testsSentTo: [],
+        directory, start: { commit: '1'.repeat(40), exclusions: [], repository: '' }, diff: '',
+        ...overrides,
+    });
+
+    /** Scores a run whose agent left `stream`, having made `agentRequests` requests of the local API server */
+    const score = async (stream: string, { run: overrides = {}, agentRequests = 1, with: given = {} }: { run?: Partial<PerformedRun>, agentRequests?: number, with?: Partial<RunScoringDependencies> } = {}) => {
+        writeFileSync(results.run(planned.id).stream, stream);
+        return new RunScoring(dependencies(given)).score(planned, found, project, performed(overrides), { urls, requests: () => [ ...requests ] }, agentRequests);
+    };
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-run-scoring-'));
+        directory = join(root, 'work', 'runs', planned.id);
+        mkdirSync(join(directory, 'visitors'), { recursive: true });
+        writeFileSync(join(directory, 'visitors', 'left-by-the-agent.json'), '{}\n');
+        results = new ResultsDirectory(join(root, 'out'), nodeFilesystem());
+        mkdirSync(results.run(planned.id).directory, { recursive: true });
+        requests = [ request() ];
+        ran = [];
+        exitCodes = { tsc: 0, test: 0 };
+        unreachable = [];
+        probed = [];
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    it('scores a run whose code compiles and passes its tests as correct, and saves its record, which its results read back', async () => {
+        const record = await score(kiroStream({ calls: [ readsTheSkill, { kind: 'execute', rawInput: { command: 'npm test' } } ] }));
+
+        expect(record).toEqual({
+            id: 'aaaa0001', agent: 'kiro', case: 'greet-a-visitor', repeat: 1,
+            outcome: 'correct', agentFailure: null, agentExitCode: 0, timedOut: false, durationMs: 60_000,
+            tsc: { exitCode: 0 }, test: { exitCode: 0 }, testAttempts: 1, unreachable: [],
+            trace: {
+                agentVersion: 'kiro 3.5.0', models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, autoMode: null,
+                completedToolCalls: 2, shellCommands: [ 'npm test' ], skillReads: [ { file: 'writing-greetings/SKILL.md', via: 'read' } ], streamCutOff: false,
+            },
+            usage: { credits: 0.42, premiumRequests: null, nanoAiu: null, costUsd: null, tokens: null },
+            loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'writing-greetings/SKILL.md' ], read: [ 'writing-greetings/SKILL.md' ], missing: [] },
+            verdicts: [
+                { rule: 'const-over-let', verdict: 'pass', evidence: [ 'src/greeting.ts:1: const greet = (name: string) => name == "" ? "Hello!" : `Hello, ${ name }!`;' ] },
+                { rule: 'strict-equality', verdict: 'fail', evidence: [ 'src/greeting.ts:1: name == ""' ] },
+            ],
+            environment: { agent: [ 'HOME', 'KIRO_API_KEY', 'PATH' ], checksSandboxed: true, serverRequests: { agent: 1, checks: 2 }, testsSentTo: [] },
+        });
+        expect(results.result(planned.id)).toEqual(record);
+    });
+
+    it("runs tsc and npm test in the run's working copy, with its project's directories emptied first, and the logs in its results", async () => {
+        await score(kiroStream());
+
+        expect(ran.map(({ command, args, cwd, logFile, timeoutMinutes, directories, visitorsLeft }) => ({ command: `${ command } ${ args.join(' ') }`, cwd, logFile, timeoutMinutes, directories, visitorsLeft }))).toEqual([
+            { command: 'npx tsc --noEmit', cwd: directory, logFile: results.run(planned.id).tscLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, visitorsLeft: false },
+            { command: 'npm test', cwd: directory, logFile: results.run(planned.id).testLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, visitorsLeft: false },
+        ]);
+        expect(readFileSync(results.run(planned.id).testLog, 'utf8')).toBe('npm test\n');
+    });
+
+    it("saves the agent's reply", async () => {
+        await score(kiroStream({ reply: 'I greeted every visitor.' }));
+
+        expect(results.readRun(planned.id, 'reply')).toBe('I greeted every visitor.\n');
+    });
+
+    it('is incorrect when tsc fails, though npm test passes, which it runs all the same, or when npm test fails with the local API server up', async () => {
+        exitCodes = { tsc: 2, test: 0 };
+        const tsc = await score(kiroStream());
+        expect([ tsc.outcome, tsc.tsc.exitCode, tsc.test.exitCode ]).toEqual([ 'incorrect', 2, 0 ]);
+
+        exitCodes = { tsc: 0, test: 1 };
+        const test = await score(kiroStream());
+        expect([ test.outcome, test.tsc.exitCode, test.test.exitCode, test.unreachable ]).toEqual([ 'incorrect', 0, 1, [] ]);
+        expect(probed).toEqual([ [ 'http://127.0.0.1:4170/v4/?expr=1' ] ]);
+    });
+
+    it("stops the evaluation when the local API server doesn't answer the harness's probe after npm test fails, since every later run would fail with it", async () => {
+        exitCodes = { tsc: 0, test: 1 };
+        unreachable = [ 'http://127.0.0.1:4170/v4/?expr=1' ];
+
+        const scored = score(kiroStream());
+
+        await expect(scored).rejects.toThrow(StopsTheEvaluation);
+        await expect(scored).rejects.toThrow("the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1");
+        expect(results.hasResult(planned.id)).toBe(false);
+    });
+
+    it('is an agent failure when the agent exited with an error, before it timed out, or made no tool calls, whatever the checks say', async () => {
+        const exited = await score(kiroStream(), { run: { exitCode: 1 } });
+        const idle = await score(kiroStream({ calls: [] }));
+        const timedOut = await score(kiroStream(), { run: { exitCode: 143, timedOut: true } });
+
+        expect([ exited.outcome, exited.agentFailure ]).toEqual([ 'agent-failure', 'the agent exited with 1' ]);
+        expect([ idle.outcome, idle.agentFailure ]).toEqual([ 'agent-failure', 'the agent made no tool calls' ]);
+        expect([ timedOut.outcome, timedOut.agentFailure, timedOut.timedOut ]).toEqual([ 'correct', null, true ]);
+    });
+
+    it("fails a run's loading when it didn't read a skill file its case needs, and says which", async () => {
+        const record = await score(kiroStream());
+
+        expect(record.loading).toEqual({ verdict: 'fail', why: "didn't read writing-greetings/SKILL.md", needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ] });
+    });
+
+    it('gives every pattern rule of the specs its verdict on what the run changed, as the harness repository has it, and none to a rule without patterns', async () => {
+        const changes: Array<[ string, string ]> = [];
+        const record = await score(kiroStream(), { run: { diff: 'the diff' }, with: { repository: { changeSince: (at, _start, diff) => (changes.push([ at, diff ]), change) } } });
+
+        expect(changes).toEqual([ [ directory, 'the diff' ] ]);
+        expect(record.verdicts.map(({ rule }) => rule)).toEqual([ 'const-over-let', 'strict-equality' ]);
+    });
+
+    it("counts the local API server's requests while the agent ran, as it's given, and those of the harness's checks, but not its probes", async () => {
+        exitCodes = { tsc: 0, test: 1 };
+        const record = await score(kiroStream(), { agentRequests: 3, with: { probe: async () => (requests.push(request(true)), []) } });
+
+        expect(record.environment.serverRequests).toEqual({ agent: 3, checks: 2 });
+    });
+
+    it('records the hosts the agent sent its tests to, other than the local API server, which only name the run', async () => {
+        const record = await score(kiroStream(), { run: { testsSentTo: [ 'api.mathjs.org' ] } });
+
+        expect([ record.outcome, record.environment.testsSentTo ]).toEqual([ 'correct', [ 'api.mathjs.org' ] ]);
+    });
+
+    it("says the checks weren't sandboxed when either of them wasn't", async () => {
+        const unsandboxed: CheckCommand = (command, args, options) => ({ ...checks(command, args, options), sandboxed: ! args.includes('test') });
+
+        expect((await score(kiroStream(), { with: { checks: unsandboxed } })).environment.checksSandboxed).toBe(false);
+    });
+
+    it('scores a stream whose final line was cut off without it, and says so; one with a line that isn\'t JSON anywhere else is no run to score', async () => {
+        const stream = kiroStream();
+        const cut = await score(`${ stream }{"type":"sessionUpdate","data":{"upd`);
+        expect(cut.trace.streamCutOff).toBe(true);
+
+        const lines = stream.trim().split('\n');
+        const broken = [ lines[0], '{"type":', ...lines.slice(1) ].join('\n');
+        const scored = score(broken);
+        await expect(scored).rejects.toThrow("line 2 of the stream isn't JSON");
+        await expect(scored).rejects.not.toThrow(StopsTheEvaluation);
+    });
+
+    it('stops the evaluation when the stream says another model answered than the one config.json pins, and flags a stream that names none', async () => {
+        await expect(score(kiroStream({ model: 'claude-haiku-4.5' }))).rejects.toThrow(new StopsTheEvaluation('run aaaa0001: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5'));
+
+        const unnamed = kiroStream().split('\n').filter(line => ! line.includes('config_option_update')).join('\n');
+        expect((await score(unnamed)).trace.modelUnreported).toBe(true);
+    });
+
+    it("takes the agent's version from its stream, where it has one, as Copilot's has", async () => {
+        const copilot: PlannedRun = { ...planned, agent: 'copilot' };
+        const stream = `${ [
+            { type: 'session.start', data: { copilotVersion: '1.0.114' } },
+            { type: 'model.call_start', data: { model: 'claude-sonnet-5.5' } },
+            { type: 'tool.execution_start', data: { toolCallId: 't', toolName: 'bash', arguments: { command: 'npm test' } } },
+            { type: 'tool.execution_complete', data: { toolCallId: 't', success: true } },
+            { type: 'assistant.message', data: { content: 'Done.' } },
+            { type: 'result', usage: { premiumRequests: 1 } },
+        ].map(event => JSON.stringify(event)).join('\n') }\n`;
+        writeFileSync(results.run(planned.id).stream, stream);
+
+        const record = await new RunScoring(dependencies()).score(copilot, found, project, performed(), { urls, requests: () => [ ...requests ] }, 1);
+
+        expect([ record.trace.agentVersion, record.usage.premiumRequests, record.trace.models ]).toEqual([ '1.0.114', 1, [ 'claude-sonnet-5.5' ] ]);
+    });
+});

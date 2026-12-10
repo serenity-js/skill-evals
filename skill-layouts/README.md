@@ -244,12 +244,35 @@ but not those that only type check.
 A run whose agent sent its tests to another host than the local API server, which the sandbox blocked, as it should,
 isn't its environment's doing either, such as one that ran mocha with `BASE_API_URL=http://api.mathjs.org/v4/`, rather
 than the project's test script, whose tests then say `Blocked by Kiro sandbox network policy: api.mathjs.org`. `run`
-names it once it has tried them all, and doesn't fail, and the run's `shell.json` saves the hosts, as `testsSentTo`.
-Only Kiro's wording of the block is known; how Copilot's sandbox says it hasn't been seen.
+names it once it has tried them all, and doesn't fail, and the run's `shell.json` saves the hosts, as `testsSentTo`,
+as its `result.json` does, as `environment.testsSentTo`. Only Kiro's wording of the block is known; how Copilot's
+sandbox says it hasn't been seen.
+
+Once a run's agent is done, `run` scores it, and saves its `result.json`. It reads the agent's stream first. A stream
+whose final line was cut off, as an agent stopped while it wrote leaves it, without the newline every whole event ends
+with, is read without that line, and the run's `result.json` says so, as `trace.streamCutOff`. A stream the agent's
+adapter can't read, such as one with a line that isn't JSON before its last, makes the run one that couldn't be scored,
+which `run` names once it has tried them all, and fails, as it does for a run that couldn't be run. A stream that names
+another model than the one `config.json` pins stops the evaluation, as it is: the rest of the runs aren't started.
+Then `run` empties the project's `directories` in the working copy, so nothing the agent's own test runs left there can
+make a scenario pass, and runs `npx tsc --noEmit` and `npm test` there, sandboxed and without credentials, as
+`check-references` runs them, with their output in `tsc.log` and `test.log`. When `npm test` fails, the harness probes
+the APIs the case names, on the local API server, and when one doesn't answer, the evaluation stops, since every later
+run's tests would fail with it.
+
+A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
+an error before its time was up, or made no tool calls, whatever the checks say, since its project is then the one it
+started from. Its loading passes when it read every skill file its case needs, which a stream names by the skill's
+directory and the file's path in it, whichever package ships the skill, and, for a case that needs none, when it read
+none. Each pattern rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to,
+with those lines, and the project's TypeScript files as the run started, each as the harness's repository of the run
+has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without patterns
+isn't scored. `run` refuses to start where the harness can't sandbox its checks, as on Linux.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
-log and each run's `stream.jsonl`, `agent.log`, `diff.patch` and `shell.json`; scoring them comes next.
+log and each run's `stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`, `result.json`, `reply.md`, `tsc.log` and
+`test.log`; `conditions.json` and the summary come next.
 
 ## The local API server
 
@@ -298,14 +321,16 @@ condition: one build of the packages, with or without their skills:
 ├── summary.json  summary.md
 └── runs/<id>/
     ├── result.json      the run
-    └── stream.jsonl  agent.log  diff.patch  shell.json  reply.md  tsc.log  test.log  test.<n>.log
+    └── stream.jsonl  agent.log  diff.patch  shell.json  reply.md  tsc.log  test.log
 ```
 
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
 is a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has
 its outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read;
 its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills; and
-its `verdicts`, rule by rule. A file that doesn't pass its schema is refused, with each problem named by its path and
+its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the scenarios' APIs are the local API
+server's, which stops the evaluation when it doesn't answer, so every run's `testAttempts` is 1 and its `unreachable`
+empty. A file that doesn't pass its schema is refused, with each problem named by its path and
 the file. The summary reports each agent's statistics.
 
 ## The event streams
@@ -341,8 +366,6 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes
-- **A stream whose final line was cut off throws.** The parsers should skip the final line only, when it doesn't
-  parse, and record that they did; an unparseable line anywhere else should still stop the scoring
 - **Kiro's parser keeps only the last model the stream reports,** and its `modelAnswered` means the session started,
   not that a model answered
 - **Preparing the project runs its dependencies' install scripts as you, with your `HOME`.** They don't get the

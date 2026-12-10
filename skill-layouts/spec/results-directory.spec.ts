@@ -14,11 +14,11 @@ const record: RunRecord = {
     id: planned.id, agent: planned.agent, case: planned.case, repeat: planned.repeat,
     outcome: 'correct', agentFailure: null, agentExitCode: 0, timedOut: false, durationMs: 1,
     tsc: { exitCode: 0 }, test: { exitCode: 0 }, testAttempts: 1, unreachable: [],
-    trace: { agentVersion: 'kiro-cli 3.5.0', models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, autoMode: null, completedToolCalls: 1, shellCommands: [], skillReads: [ { file: 'serenity-js-screenplay/SKILL.md', via: 'skill-tool' } ] },
+    trace: { agentVersion: 'kiro-cli 3.5.0', models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, autoMode: null, completedToolCalls: 1, shellCommands: [], skillReads: [ { file: 'serenity-js-screenplay/SKILL.md', via: 'skill-tool' } ], streamCutOff: false },
     usage: { credits: 0.5, premiumRequests: null, nanoAiu: null, costUsd: null, tokens: null },
     loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'serenity-js-screenplay/SKILL.md' ], read: [ 'serenity-js-screenplay/SKILL.md' ], missing: [] },
     verdicts: [ { rule: 'actor-names', verdict: 'pass', evidence: [] } ],
-    environment: { agent: [ 'KIRO_API_KEY', 'PATH' ], checksSandboxed: true, serverRequests: { agent: 0, checks: 2 } },
+    environment: { agent: [ 'KIRO_API_KEY', 'PATH' ], checksSandboxed: true, serverRequests: { agent: 0, checks: 2 }, testsSentTo: [] },
 };
 
 const json = (value: unknown) => `${ JSON.stringify(value, null, 2) }\n`;
@@ -116,6 +116,17 @@ describe('ResultsDirectory', () => {
             "/out/b/runs/aaaa0001/result.json: verdicts[0].scoredBy isn't a field it takes: rule, verdict, evidence",
         ].join('\n'));
         expect(() => new ResultsDirectory('/out/b', files).plan()).toThrow("/out/b/plan.json isn't JSON");
+    });
+
+    it('says whether a run\'s stream was cut off at its end, and where its tests went other than the local API server', () => {
+        const { streamCutOff: _, ...trace } = record.trace;
+        const { testsSentTo: __, ...environment } = record.environment;
+
+        expect(problemsIn(RunRecord, { ...record, trace, environment }, 'result.json')).toEqual([
+            'result.json: trace.streamCutOff is missing',
+            'result.json: environment.testsSentTo is missing',
+        ]);
+        expect(problemsIn(RunRecord, { ...record, trace: { ...trace, streamCutOff: true }, environment: { ...environment, testsSentTo: [ 'api.mathjs.org' ] } }, 'result.json')).toEqual([]);
     });
 
     it("refuses a checkout's absolute path, which would name whoever made the runs", () => {

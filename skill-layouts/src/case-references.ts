@@ -14,11 +14,14 @@ import type { Work } from './work.ts';
 import { RefusedPath, type WorkingCopy, type WorkingCopyPaths } from './working-copy-paths.ts';
 
 /** tsc or npm test, in `cwd`, logged to `logFile`, with the project's `directories` in its environment */
+/** What one of the checks did: its exit code, what it printed, and whether it ran under the checks' sandbox */
+export type CheckResult = Pick<CommandResult, 'exitCode' | 'log' | 'sandboxed'>;
+
 export type CheckCommand = (
     command: string,
     args: string[],
     options: { cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string> },
-) => Pick<CommandResult, 'exitCode' | 'log'>;
+) => CheckResult;
 
 /**
  * A directory the project's code reads and writes, in a working copy: the path as `project.json` names it, and the

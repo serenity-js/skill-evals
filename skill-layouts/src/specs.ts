@@ -145,6 +145,14 @@ export class Case {
         this.expected = expected;
     }
 
+    /**
+     * The skill files the case needs, as the agents' streams name the files they read: `<skill>/<path>`, without the
+     * package that ships the skill, since a skill is read wherever it's linked, whichever package's it is
+     */
+    skillFiles(): string[] {
+        return this.definition.skills.map(file => file.replace(/^(@[\w.-]+\/)?[\w.-]+\//, ''));
+    }
+
     /** What the case names that the specs don't have: its project, and its rules, by the names of their directories */
     referenceProblems(projects: ReadonlySet<string>, rules: ReadonlySet<string>): string[] {
         const file = `${ this.shown }/case.json`;
