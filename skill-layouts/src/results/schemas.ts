@@ -59,13 +59,20 @@ const Verdicts = z.array(z.strictObject({ rule: name, verdict, evidence: strings
         }
     }));
 
-/** What a run's agent's sandbox refused its shell commands, as SandboxDenial's toJSON has each, in runs/<id>/sandbox-denials.json */
+/** What a run's agent's sandbox refused its shell commands, as SandboxDenial's toJSON has each */
 export const SandboxDenials = z.array(z.strictObject({
     command: aString,                                   // the shell command, as the agent ran it
     line: aString,                                      // the line of its output that says what was refused
     keepsChecksFromRunning: aBoolean,                   // it was refused in the project's tests or type check
 }, { error: 'an object' }), { error: 'a list' });
 export type SandboxDenials = z.infer<typeof SandboxDenials>;
+
+/** What a run's agent did in its shell that its results are told by, in runs/<id>/shell.json */
+export const ShellRecord = z.strictObject({
+    testCommands: strings,                              // the shell calls that ran, or tried to run, the project's tests, none when the agent didn't
+    sandboxDenials: SandboxDenials,                     // what the agent's sandbox refused its shell commands
+}, { error: 'an object' });
+export type ShellRecord = z.infer<typeof ShellRecord>;
 
 export const RunRecord = z.strictObject({
     id: name, agent: agentId, case: name, repeat: aRepeat,

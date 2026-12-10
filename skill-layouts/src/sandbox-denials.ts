@@ -57,47 +57,74 @@ function scriptOf(command: Command): string | undefined {
     return SHELLS.has(command.name) && flag !== -1 ? command.args[flag + 1] : undefined;
 }
 
+/** What a command can run: the project's tests, or its tests or type check, by the commands and scripts that do */
+interface Checks {
+    /** The commands that run them themselves, such as mocha */
+    readonly checkers: ReadonlySet<string>;
+    /** The package scripts that run them, such as `test` or `typecheck` */
+    readonly scripts: RegExp;
+    /** The scripts node runs that run them, such as node_modules/.bin/mocha */
+    readonly nodeScripts: RegExp;
+}
+
+/** The project's tests, which reach the local API server */
+const TESTS: Checks = { checkers: new Set([ 'mocha' ]), scripts: /^test(?::.*)?$/, nodeScripts: /^_?mocha(?:\.[cm]?js)?$/ };
+
+/** The project's tests or type check, either of which a refusal can keep from running */
+const TESTS_OR_TYPE_CHECK: Checks = { checkers: CHECKERS, scripts: CHECK_SCRIPT, nodeScripts: /^(?:tsc|_?mocha)(?:\.[cm]?js)?$/ };
+
 /**
- * The ways a command can run the project's tests or type check, each by the commands it's run as, and whether it runs
- * them with its arguments, which may name another command, run in its turn
+ * The ways a command can run the project's checks, each by the commands it's run as, and whether it runs them with
+ * its arguments, which may name another command, run in its turn
  */
-const RUNNERS: ReadonlyArray<{ names: ReadonlySet<string>, runsChecks(name: string, args: readonly string[]): boolean }> = [
-    // tsc and mocha themselves
-    { names: CHECKERS, runsChecks: () => true },
+const RUNNERS: ReadonlyArray<{ names: ReadonlySet<string>, runsChecks(name: string, args: readonly string[], checks: Checks): boolean }> = [
     // a command run with variables set, as the project's test script runs mocha
-    { names: new Set([ 'cross-env' ]), runsChecks: (_, args) => {
+    { names: new Set([ 'cross-env' ]), runsChecks: (_, args, checks) => {
         const at = args.findIndex(arg => ! /^\w+=/.test(arg));
-        return at !== -1 && runsChecks(runFrom(args, at));
+        return at !== -1 && runs(runFrom(args, at), checks);
     } },
     // a package's command, as npx tsc runs it
-    { names: new Set([ 'npx', 'pnpx', 'bunx' ]), runsChecks: (name, args) => {
+    { names: new Set([ 'npx', 'pnpx', 'bunx' ]), runsChecks: (name, args, checks) => {
         const [ first ] = operands(name, args);
-        return first !== undefined && runsChecks(runFrom(args, first.at));
+        return first !== undefined && runs(runFrom(args, first.at), checks);
     } },
     // a script node runs, as node node_modules/.bin/mocha, or node_modules/mocha/bin/mocha.js, does, but not code it's
     // given with -e or -p, whose arguments are the code's
-    { names: new Set([ 'node' ]), runsChecks: (name, args) => {
+    { names: new Set([ 'node' ]), runsChecks: (name, args, checks) => {
         const [ script ] = operands(name, args);
         // node's own options, before the script, which may evaluate code, or only check the script's syntax, rather than
         // run it; the script's, such as tsc's -p, come after it
         const evaluates = args.slice(0, script?.at ?? args.length).some(arg => /^(?:--eval|--print|--check)(?:=|$)|^-[a-z]*[epc][a-z]*$/.test(arg));
-        return ! evaluates && script !== undefined && /^(?:tsc|_?mocha)(?:\.[cm]?js)?$/.test(script.word.split('/').at(-1)!);
+        return ! evaluates && script !== undefined && checks.nodeScripts.test(script.word.split('/').at(-1)!);
     } },
     // a package manager's test script, or another that tests or type checks, or its run of a package's command
-    { names: new Set([ 'npm', 'pnpm', 'yarn', 'bun' ]), runsChecks: (name, args) => {
+    { names: new Set([ 'npm', 'pnpm', 'yarn', 'bun' ]), runsChecks: (name, args, checks) => {
         const found = operands(name, args);
         // yarn workspace <name> <command> runs the command in a workspace
         const [ first, second ] = name === 'yarn' && found[0]?.word === 'workspace' ? found.slice(2) : found;
         return [ 'test', 't', 'tst' ].includes(first?.word ?? '')
-            || ([ 'run', 'run-script' ].includes(first?.word ?? '') && CHECK_SCRIPT.test(second?.word ?? ''))
-            || ([ 'exec', 'dlx', 'x' ].includes(first?.word ?? '') && second !== undefined && runsChecks(runFrom(args, second.at)))
-            || CHECKERS.has(first?.word ?? '');
+            || ([ 'run', 'run-script' ].includes(first?.word ?? '') && checks.scripts.test(second?.word ?? ''))
+            || ([ 'exec', 'dlx', 'x' ].includes(first?.word ?? '') && second !== undefined && runs(runFrom(args, second.at), checks))
+            || checks.checkers.has(first?.word ?? '');
     } },
 ];
 
+/** Whether a command runs `checks` */
+function runs(command: Command, checks: Checks): boolean {
+    return checks.checkers.has(command.name) || RUNNERS.some(runner => runner.names.has(command.name) && runner.runsChecks(command.name, command.args, checks));
+}
+
 /** Whether a command runs the project's tests or type check */
 function runsChecks(command: Command): boolean {
-    return RUNNERS.some(runner => runner.names.has(command.name) && runner.runsChecks(command.name, command.args));
+    return runs(command, TESTS_OR_TYPE_CHECK);
+}
+
+/**
+ * Whether a shell call runs the project's tests, as the refusals of its tests or type check are told by, but not its
+ * type check alone, which reaches no server
+ */
+export function runsTheTests(command: string): boolean {
+    return commandsOf(command).some(each => runs(each, TESTS));
 }
 
 /** The commands of a shell call, and those a shell runs with -c in it, so that a refusal in a script is told apart as one at the top is */

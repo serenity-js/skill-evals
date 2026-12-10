@@ -27,20 +27,23 @@ describe('ResultsDirectory', () => {
 
     const filesystem = () => new MemoryFilesystem();
 
-    it("reads back what a run's sandbox refused its shell commands, as a run saves it, and refuses a malformed entry by its path", () => {
+    it('reads back the shell commands of a run that ran the tests, and what its sandbox refused, as a run saves them, and refuses a malformed entry by its path', () => {
         const files = filesystem();
         const results = new ResultsDirectory('/out/b', files);
-        const denials = [ { command: 'cat > /tmp/mock.js', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false } ];
-        files.writeFile(results.run('aaaa0001').sandboxDenials, json(denials));
+        const denial = { command: 'cat > /tmp/mock.js', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false };
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [ 'npm test' ], sandboxDenials: [ denial ] }));
 
-        expect(results.sandboxDenials('aaaa0001')).toEqual(denials);
-        expect(results.sandboxDenials('aaaa0002')).toEqual([]);
+        expect(results.shell('aaaa0001')).toEqual({ testCommands: [ 'npm test' ], sandboxDenials: [ denial ] });
+        expect(results.shell('aaaa0002')).toBeUndefined();
 
-        files.writeFile(results.run('aaaa0001').sandboxDenials, json([ { ...denials[0], keepsChecksFromRunning: 'no' } ]));
-        expect(() => results.sandboxDenials('aaaa0001')).toThrow(/\[0\]\.keepsChecksFromRunning/);
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], sandboxDenials: [ { ...denial, keepsChecksFromRunning: 'no' } ] }));
+        expect(() => results.shell('aaaa0001')).toThrow(/sandboxDenials\[0\]\.keepsChecksFromRunning/);
 
-        files.writeFile(results.run('aaaa0001').sandboxDenials, json([ 'zsh:1: operation not permitted: /tmp/mock.js' ]));
-        expect(() => results.sandboxDenials('aaaa0001')).toThrow('[0] is "zsh:1: operation not permitted: /tmp/mock.js", not an object');
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], sandboxDenials: [ 'zsh:1: operation not permitted: /tmp/mock.js' ] }));
+        expect(() => results.shell('aaaa0001')).toThrow('sandboxDenials[0] is "zsh:1: operation not permitted: /tmp/mock.js", not an object');
+
+        files.writeFile(results.run('aaaa0001').shell, json({ sandboxDenials: [] }));
+        expect(() => results.shell('aaaa0001')).toThrow(/testCommands/);
     });
 
     it('has no plan or conditions before they are saved', () => {

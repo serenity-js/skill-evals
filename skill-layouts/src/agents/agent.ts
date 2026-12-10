@@ -47,6 +47,8 @@ export interface AgentAdapter<Id extends string = string> {
      * what's in the rest.
      */
     sandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[];
+    /** The shell commands it ran, or tried to, in its event stream, in order, as it wrote them, skipping lines that don't parse */
+    shellCommands(stream: string): string[];
     /**
      * Where the agent finds skills, and how a user links their dependencies' skills for it with `npx skills`:
      * - reads: the project directories the agent reads skills from

@@ -331,8 +331,8 @@ function denialsIn(outputs: string[], workingCopy: readonly string[]): string[] 
 /** `denials` once each, by their command and line, in order */
 const distinct = (denials: SandboxDenial[]) => [ ...new Map(denials.map(denial => [ `${ denial.command }\n${ denial.line }`, denial ])).values() ];
 
-/** What Kiro's sandbox refused its shell commands, its calls of kind "execute", by what their content and raw output say */
-export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[] {
+/** Kiro's shell calls, its calls of kind "execute", each by its updates, in the order they started, skipping lines that don't parse */
+function kiroShellCalls(stream: string): Update[][] {
     const calls = new Map<string, Update[]>();
     for (const event of parsedLines(stream).filter(event => event.type === 'sessionUpdate')) {
         const update = (((event.data ?? {}) as Update).update ?? {}) as Update;
@@ -340,12 +340,30 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
             calls.set(text(update.toolCallId), [ ...calls.get(text(update.toolCallId)) ?? [], update ]);
         }
     }
-    return distinct([ ...calls.values() ]
-        .filter(updates => updates.some(update => update.kind === 'execute'))
-        .flatMap(updates => {
-            const command = text(updates.map(update => ((update.rawInput ?? {}) as Record<string, unknown>).command).findLast(command => typeof command === 'string'));
-            return denialsIn(updates.flatMap(update => stringsIn([ update.content, update.rawOutput ])), workingCopy).map(line => SandboxDenial.of(command, line));
-        }));
+    return [ ...calls.values() ].filter(updates => updates.some(update => update.kind === 'execute'));
+}
+
+/** The command of a Kiro shell call, as its last update with one has it */
+const kiroCommandOf = (updates: Update[]) => text(updates.map(update => ((update.rawInput ?? {}) as Record<string, unknown>).command).findLast(command => typeof command === 'string'));
+
+/** The shell commands Kiro ran, or tried to, in order, as its agent wrote them */
+export function kiroShellCommands(stream: string): string[] {
+    return kiroShellCalls(stream).map(kiroCommandOf).filter(Boolean);
+}
+
+/** The shell commands Copilot ran, or tried to, in order, as its agent wrote them */
+export function copilotShellCommands(stream: string): string[] {
+    const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
+    return parsedLines(stream)
+        .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
+        .map(event => text(((data(event).arguments ?? {}) as Record<string, unknown>).command))
+        .filter(Boolean);
+}
+
+/** What Kiro's sandbox refused its shell commands, its calls of kind "execute", by what their content and raw output say */
+export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[] {
+    return distinct(kiroShellCalls(stream).flatMap(updates =>
+        denialsIn(updates.flatMap(update => stringsIn([ update.content, update.rawOutput ])), workingCopy).map(line => SandboxDenial.of(kiroCommandOf(updates), line))));
 }
 
 /**

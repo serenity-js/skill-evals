@@ -11,7 +11,7 @@ import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun } from './results/schemas.ts';
 import { RunEnvironment } from './run-environment.ts';
 import { exclusionsOf, type RunRepository } from './run-repository.ts';
-import type { SandboxDenial } from './sandbox-denials.ts';
+import { runsTheTests, type SandboxDenial } from './sandbox-denials.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
 
@@ -54,6 +54,8 @@ export interface PerformedRun extends Finished {
     readonly environment: readonly string[];
     /** What the agent's sandbox refused its shell commands, by the lines of their output that say so, as its results save them */
     readonly sandboxDenials: readonly SandboxDenial[];
+    /** The shell calls that ran, or tried to run, the project's tests, none when the agent didn't, as its results save them */
+    readonly testCommands: readonly string[];
 }
 
 export interface AgentRunsDependencies {
@@ -163,8 +165,10 @@ export class AgentRuns {
             throw finished;
         }
         const workingCopy = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
-        const sandboxDenials = adapterOf(planned.agent).sandboxDenials(filesystem.readFile(files.stream) ?? '', workingCopy);
-        writeJsonTo(filesystem, files.sandboxDenials, sandboxDenials);
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials };
+        const stream = filesystem.readFile(files.stream) ?? '';
+        const sandboxDenials = adapterOf(planned.agent).sandboxDenials(stream, workingCopy);
+        const testCommands = adapterOf(planned.agent).shellCommands(stream).filter(runsTheTests);
+        writeJsonTo(filesystem, files.shell, { testCommands, sandboxDenials });
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands };
     }
 }

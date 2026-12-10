@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { kiroSandboxDenials, parseKiroStream } from '../streams.ts';
+import { kiroSandboxDenials, kiroShellCommands, parseKiroStream } from '../streams.ts';
 import { type AgentAdapter, ALLOWED_HOSTS } from './agent.ts';
 
 export const kiro: AgentAdapter<'kiro'> = {
@@ -47,6 +47,7 @@ export const kiro: AgentAdapter<'kiro'> = {
     otherProblems: () => [],
     parseStream: (stream, { skills }) => parseKiroStream(stream, skills),
     sandboxDenials: (stream, workingCopy) => kiroSandboxDenials(stream, workingCopy),
+    shellCommands: stream => kiroShellCommands(stream),
     // Kiro reads project skills from .kiro/skills; npx skills only links into it when the project has a .kiro directory,
     // as a Kiro user's project would
     skills: { reads: [ '.kiro/skills' ], cliAgent: 'kiro-cli', directory: '.kiro/skills', needs: '.kiro', agentDirectories: [ '.kiro' ] },

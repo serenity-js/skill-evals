@@ -8,7 +8,7 @@ import type { z } from 'zod';
 import { type Filesystem, writeJsonTo } from '../filesystem.ts';
 import { parseJson, validated } from '../schemas/problems.ts';
 import { isSafeName } from '../working-copy-paths.ts';
-import { Conditions, Plan, type PlannedRun, RunRecord, SandboxDenials } from './schemas.ts';
+import { Conditions, Plan, type PlannedRun, RunRecord, ShellRecord } from './schemas.ts';
 import type { Summary } from './summary.ts';
 
 /** The files of one run, in `runs/<id>/` */
@@ -21,8 +21,8 @@ export interface ResultFiles {
     readonly reply: string;
     readonly tscLog: string;
     readonly testLog: string;
-    /** What the agent's sandbox refused its shell commands, as SandboxDenial's toJSON has each */
-    readonly sandboxDenials: string;
+    /** The shell calls that ran the project's tests, and what the agent's sandbox refused its shell commands */
+    readonly shell: string;
 }
 
 export type ResultsFilesystem = Pick<Filesystem, 'readFile' | 'writeFile' | 'exists'>;
@@ -69,7 +69,7 @@ export class ResultsDirectory {
             reply: join(directory, 'reply.md'),
             tscLog: join(directory, 'tsc.log'),
             testLog: join(directory, 'test.log'),
-            sandboxDenials: join(directory, 'sandbox-denials.json'),
+            shell: join(directory, 'shell.json'),
         };
     }
 
@@ -97,9 +97,9 @@ export class ResultsDirectory {
         writeJsonTo(this.filesystem, this.run(record.id).result, record);
     }
 
-    /** What a run's agent's sandbox refused its shell commands, or none where the run saved nothing of it */
-    sandboxDenials(id: string): SandboxDenials {
-        return this.read(join('runs', id, 'sandbox-denials.json'), SandboxDenials) ?? [];
+    /** The shell calls of a run that ran the project's tests, and what its sandbox refused, or undefined before it's saved */
+    shell(id: string): ShellRecord | undefined {
+        return this.read(join('runs', id, 'shell.json'), ShellRecord);
     }
 
     /** A run's diff or reply, or undefined where it has none */

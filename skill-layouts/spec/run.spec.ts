@@ -50,9 +50,17 @@ describe('the run command', () => {
     /** What the local API server logs of a request, as the agent's npm test makes one, or the harness's probe */
     const request = (probe = false): ServerRequest => ({ at: new Date().toISOString(), method: 'GET', path: '/v4/?expr=2%2B2', probe });
 
+    /** A stream in which the agent ran the project's tests, as either agent's adapter reads it */
+    const testedStream = `${ [
+        { type: 'runStarted', data: { payloadSchema: 'acp' } },
+        { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: 't', kind: 'execute', rawInput: { command: 'npm test' } } } },
+        { type: 'tool.execution_start', data: { toolCallId: 't', toolName: 'bash', arguments: { command: 'npm test' } } },
+    ].map(event => JSON.stringify(event)).join('\n') }\n`;
+    const fixture = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8');
+
     const agent: StartAgent = async (command, _args, { cwd, env, stdout, stderr }) => {
         started.push({ command, cwd, env });
-        writeFileSync(stdout, '{"type":"runStarted"}\n');
+        writeFileSync(stdout, testedStream);
         writeFileSync(stderr, '');
         requests.push(request());
         return { exitCode: 0, durationMs: 1, timedOut: false };
@@ -113,7 +121,7 @@ describe('the run command', () => {
         expect(plan.every(({ id }) => existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run(id).stream))).toBe(true);
     });
 
-    it("fails, once every run has been tried, naming the runs that couldn't run the project's tests: those that made no request of the local API server, and those whose sandbox refused their tests or type check", async () => {
+    it("fails, once every run has been tried, naming the runs that couldn't run the project's tests: those that ran them but made no request of the local API server, and those whose sandbox refused their tests or type check", async () => {
         const kiroStream = (text: string) => [
             { type: 'runStarted', data: { payloadSchema: 'acp' } },
             { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'npm test' } } } },
@@ -135,10 +143,10 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: troubled, log: message => logged.push(message) }))).rejects.toThrow(
             "2 of 4 runs couldn't run the project's tests, so their results don't show what the agents can do: "
-            + "aaaa0001 (copilot on greet-a-visitor: it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it), "
+            + "aaaa0001 (copilot on greet-a-visitor: it ran, or tried to run, the project's tests, and they made no request of the local API server), "
             + "aaaa0003 (kiro on greet-a-visitor: its sandbox refused the project's tests or type check: Error: spawn EPERM)",
         );
-        expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it");
+        expect(logged).toContain("1/4 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, but it ran, or tried to run, the project's tests, and they made no request of the local API server");
         expect(started).toHaveLength(4);
         expect(existsSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0003').diff)).toBe(true);
     });
@@ -160,39 +168,41 @@ describe('the run command', () => {
         );
     });
 
-    it("reports a Copilot run whose shell commands Copilot's sandbox denied, by what they said", async () => {
-        const npm = `npm error Cannot read package config ${ join(root, 'node', 'lib', 'node_modules', 'npm', 'package.json') }: operation not permitted`;
+    it('fails on a run whose Copilot sandbox denied npm test, by what npm said, as in a recorded run', async () => {
+        // 89f7d87e's npm couldn't read its own package.json, in npm test, as Copilot's telemetry says
         const denying: StartAgent = async (command, agentArgs, options) => {
             const finished = await agent(command, agentArgs, options);
-            writeFileSync(options.stdout, `${ [
-                { type: 'session.start', data: {} },
-                { type: 'tool.execution_start', data: { toolCallId: 'call_1', toolName: 'bash', arguments: { command: 'npm test' } } },
-                { type: 'tool.execution_complete', data: {
-                    toolCallId: 'call_1', success: true, sandboxed: true,
-                    result: { content: `${ npm }\n<shellId: 1 completed with exit code 1>`, detailedContent: `${ npm }\n<shellId: 1 completed with exit code 1>` },
-                    toolTelemetry: { properties: { sandboxApplied: 'true', shell_error_category: 'sandbox_denied' } },
-                } },
-                { type: 'result' },
-            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            writeFileSync(options.stdout, fixture('copilot-cli.run-89f7d87e.jsonl'));
             return finished;
         };
 
         await expect(runCases({ ...args, agents: [ 'copilot' ], repeats: 1 }, dependencies({ startAgent: denying }))).rejects.toThrow(
-            `aaaa0001 (copilot on greet-a-visitor: its sandbox refused the project's tests or type check: ${ npm })`,
+            /aaaa0001 \(copilot on greet-a-visitor: its sandbox refused the project's tests or type check: Error: Cannot read package config \/Users\/user\/\.nvm\/.*\/npm\/package\.json: operation not permitted\.\)/,
+        );
+    });
+
+    it("fails on a run whose zsh couldn't write a here-document in the same call as the type check, which says no path, as in a recorded run", async () => {
+        // b0b01c8b's zsh couldn't write its here-document to /tmp, in the call that ran npx tsc; it ran npm test too
+        const refusing: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, fixture('kiro-v3.run-b0b01c8b.jsonl'));
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: refusing }))).rejects.toThrow(
+            "1 of 1 run couldn't run the project's tests, so their results don't show what the agents can do: aaaa0001 (kiro on greet-a-visitor: its sandbox refused the project's tests or type check: zsh:1: can't create temp file for here document: operation not permitted)",
         );
     });
 
     it("names, but doesn't fail on, the runs whose sandbox refused only commands other than the project's tests and type check, and saves what it refused in their results", async () => {
+        // c967713b wrote a mock server to /tmp, to check its assertion fails, and its zsh couldn't start timeout, though
+        // its tests ran in another call
+        const said = 'zsh:1: operation not permitted: timeout | zsh:1: operation not permitted: /tmp/mock.js';
         let refusing = [ 'aaaa0003' ];
         const mocking: StartAgent = async (command, agentArgs, options) => {
             const finished = await agent(command, agentArgs, options);
-            if (/aaaa000[34]$/.test(options.cwd) && refusing.includes(options.cwd.slice(-8))) {
-                // as in a run whose agent wrote a mock server to /tmp, to check its assertion fails, and whose tests then ran
-                writeFileSync(options.stdout, `${ [
-                    { type: 'runStarted', data: { payloadSchema: 'acp' } },
-                    { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: 'cat > /tmp/mock.js <<EOF\nEOF' } } } },
-                    { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: 'zsh:1: operation not permitted: /tmp/mock.js' } } },
-                ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            if (refusing.includes(options.cwd.slice(-8))) {
+                writeFileSync(options.stdout, fixture('kiro-v3.run-c967713b.jsonl'));
             }
             return finished;
         };
@@ -200,38 +210,57 @@ describe('the run command', () => {
 
         await runCases(args, dependencies({ startAgent: mocking, log: message => logged.push(message) }));
 
-        expect(logged).toContain('3/4 aaaa0003: kiro on greet-a-visitor, exit 0, 0 s, and its sandbox refused other commands: zsh:1: operation not permitted: /tmp/mock.js');
-        expect(logged.at(-1)).toBe("1 of 4 runs was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: zsh:1: operation not permitted: /tmp/mock.js)");
+        expect(logged).toContain(`3/4 aaaa0003: kiro on greet-a-visitor, exit 0, 0 s, and its sandbox refused other commands: ${ said }`);
+        expect(logged.at(-1)).toBe(`1 of 4 runs was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: ${ said })`);
 
         logged.length = 0;
         await runCases({ ...args, out: join(root, 'one'), agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: mocking, randomness: scripted([ 'aaaa0003' ]), log: message => logged.push(message) }));
-        expect(logged.at(-1)).toBe("1 of 1 run was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: zsh:1: operation not permitted: /tmp/mock.js)");
+        expect(logged.at(-1)).toBe(`1 of 1 run was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: ${ said })`);
 
         logged.length = 0;
         refusing = [ 'aaaa0003', 'aaaa0004' ];
         await runCases({ ...args, out: join(root, 'two') }, dependencies({ startAgent: mocking, log: message => logged.push(message) }));
         expect(logged.at(-1)).toMatch(/^2 of 4 runs were refused commands other than the project's tests and type check, as their results say: aaaa0003 \(kiro on greet-a-visitor: .*\), aaaa0004 \(/);
-        const results = new ResultsDirectory(args.out, nodeFilesystem());
-        expect(JSON.parse(readFileSync(results.run('aaaa0003').sandboxDenials, 'utf8'))).toEqual([
-            { command: 'cat > /tmp/mock.js <<EOF\nEOF', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
+        const shell = JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0003').shell, 'utf8'));
+        expect(shell.sandboxDenials.map(({ line, keepsChecksFromRunning }: { line: string, keepsChecksFromRunning: boolean }) => [ line, keepsChecksFromRunning ])).toEqual([
+            [ 'zsh:1: operation not permitted: timeout', false ],
+            [ 'zsh:1: operation not permitted: /tmp/mock.js', false ],
         ]);
-        expect(JSON.parse(readFileSync(results.run('aaaa0001').sandboxDenials, 'utf8'))).toEqual([]);
+        expect(shell.testCommands.map((command: string) => command.split('\n')[0])).toEqual([
+            'BASE_API_URL=http://api.mathjs.org/v4/ timeout 50 npx mocha 2>&1 | grep -v "trust settings" | tail -25',
+            "cat > /tmp/mock.js <<'E'",
+        ]);
+        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [ 'npm test' ], sandboxDenials: [] });
     });
 
-    it("fails on a run whose zsh couldn't write a here-document in the same call as the type check, which says no path", async () => {
-        const heredoc = "zsh:1: can't create temp file for here document: operation not permitted";
-        const refusing: StartAgent = async (command, agentArgs, options) => {
+    it("names, but doesn't fail on, a run that never ran the project's tests, and so made no request, and records it didn't", async () => {
+        // ab6d7150 linted and type checked, and stopped, without running the tests: the agent's choice, not its environment's
+        const untested: StartAgent = async (command, agentArgs, options) => {
             const finished = await agent(command, agentArgs, options);
-            writeFileSync(options.stdout, `${ [
-                { type: 'runStarted', data: { payloadSchema: 'acp' } },
-                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit" } } } },
-                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: heredoc } } },
-            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            writeFileSync(options.stdout, fixture('copilot-cli.run-ab6d7150.jsonl'));
+            requests.pop();
+            return finished;
+        };
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'copilot' ], repeats: 1 }, dependencies({ startAgent: untested, log: message => logged.push(message) }));
+
+        expect(logged).toContain("1/1 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, and it didn't run the project's tests");
+        expect(logged.at(-1)).toBe("1 of 1 run didn't run the project's tests, as its results say: aaaa0001 (copilot on greet-a-visitor)");
+        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [], sandboxDenials: [] });
+    });
+
+    it("fails on a run that ran the project's tests, but made no request of the local API server", async () => {
+        // 364288ba ran npm test, as its stream says; had no request reached the server, its environment would be why
+        const unreached: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, fixture('kiro-v3.run-364288ba.jsonl'));
+            requests.pop();
             return finished;
         };
 
-        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: refusing }))).rejects.toThrow(
-            `1 of 1 run couldn't run the project's tests, so their results don't show what the agents can do: aaaa0001 (kiro on greet-a-visitor: its sandbox refused the project's tests or type check: ${ heredoc })`,
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: unreached }))).rejects.toThrow(
+            "aaaa0001 (kiro on greet-a-visitor: it ran, or tried to run, the project's tests, and they made no request of the local API server)",
         );
     });
 
@@ -264,7 +293,7 @@ describe('the run command', () => {
 
         await expect(runCases(args, dependencies({ startAgent: troubled }))).rejects.toThrow(
             "1 of 4 runs couldn't be run: aaaa0002 (spawn copilot ENOENT); "
-            + "1 of 4 runs couldn't run the project's tests, so their results don't show what the agents can do: aaaa0004 (kiro on greet-a-visitor: it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it)",
+            + "1 of 4 runs couldn't run the project's tests, so their results don't show what the agents can do: aaaa0004 (kiro on greet-a-visitor: it ran, or tried to run, the project's tests, and they made no request of the local API server)",
         );
     });
 

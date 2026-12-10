@@ -252,12 +252,14 @@ describe("an agent's run", () => {
     });
 
     it("says what the agent's sandbox refused its shell commands outside the working copy, however the path to the working copy is spelled", async () => {
+        // what npm printed in 89f7d87e, when the sandbox wouldn't let it read its own installation
+        const npm = /Error: Cannot read package config [^\\"]*operation not permitted\./.exec(readFileSync(join(import.meta.dirname, 'fixtures', 'copilot-cli.run-89f7d87e.jsonl'), 'utf8'))![0];
         const denying: StartAgent = async (command, args, options) => {
             const finished = await agent()(command, args, options);
             const output = [
                 `Error: EPERM: operation not permitted, open '${ realpathSync(options.cwd) }/notes.md'`,
                 `ls: ${ options.cwd }/reports: Operation not permitted`,
-                'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
+                npm,
             ].join('\n');
             writeFileSync(options.stdout, `${ [
                 { type: 'runStarted', data: { payloadSchema: 'acp' } },
@@ -273,9 +275,10 @@ describe("an agent's run", () => {
         const performed = await perform(denying).finally(() => rmSync(`${ root }-linked`));
 
         expect(realpathSync(join(root, 'work'))).not.toBe(work);
-        expect(JSON.parse(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').sandboxDenials, 'utf8')).map(({ line }: { line: string }) => line)).toEqual(performed.sandboxDenials.map(String));
+        expect(JSON.parse(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').shell, 'utf8')).sandboxDenials.map(({ line }: { line: string }) => line)).toEqual(performed.sandboxDenials.map(String));
+        expect(performed.testCommands).toEqual([ 'npm test' ]);
         expect(performed.sandboxDenials.map(String)).toEqual([
-            'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
+            npm,
         ]);
     });
 

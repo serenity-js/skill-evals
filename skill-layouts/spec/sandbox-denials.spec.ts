@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { SandboxDenial } from '../src/sandbox-denials.ts';
+import { runsTheTests, SandboxDenial } from '../src/sandbox-denials.ts';
 
 describe('a refusal of the sandbox', () => {
 
-    const npm = 'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted';
+    // what npm printed in 89f7d87e, when Copilot's sandbox wouldn't let it read its own installation
+    const npm = /Error: Cannot read package config [^\\"]*operation not permitted\./.exec(readFileSync(join(import.meta.dirname, 'fixtures', 'copilot-cli.run-89f7d87e.jsonl'), 'utf8'))![0];
 
     it.each([
         'npm test',
@@ -163,5 +167,32 @@ describe('a refusal of the sandbox', () => {
 
         expect(denial.toString()).toBe(npm);
         expect(JSON.parse(JSON.stringify(denial))).toEqual({ command: 'npm test', line: npm, keepsChecksFromRunning: true });
+    });
+});
+
+describe("a shell call that runs the project's tests", () => {
+
+    it.each([
+        'npm test',
+        'npm test 2>&1 | tail -30',
+        'npm run test:unit',
+        'npx mocha spec/greeter.spec.ts',
+        'BASE_API_URL=http://api.mathjs.org/v4/ timeout 50 npx mocha 2>&1 | tail -25',
+        'cross-env GREETINGS_API=http://127.0.0.1:4170/v4/ mocha',
+        'bash -lc "npm test"',
+        'node node_modules/mocha/bin/_mocha',
+    ])('is %s', command => {
+        expect(runsTheTests(command)).toBe(true);
+    });
+
+    it.each([
+        // as in ab6d7150, whose agent type checked and linted, but didn't run the tests
+        'npx tsc --noEmit',
+        'npx eslint --config .eslintrc.js spec/math-js_api.spec.ts',
+        'npm run typecheck',
+        'git diff --check && git diff -- spec/math-js_api.spec.ts',
+        'echo npm test',
+    ])("isn't %s", command => {
+        expect(runsTheTests(command)).toBe(false);
     });
 });

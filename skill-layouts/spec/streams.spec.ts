@@ -436,8 +436,8 @@ describe("what an agent's sandbox refused its shell commands", () => {
 
     // what mocha prints when node can't look a command up on PATH, as a sandbox that closes one of PATH's directories makes it
     const mocha = 'Error: spawn EPERM\n    at ChildProcess.spawn (node:internal/child_process:420:11)\n    at spawn (node:child_process:753:9)';
-    // what npm prints when the sandbox won't let it read its own installation
-    const npm = 'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted';
+    // what npm printed in 89f7d87e, when Copilot's sandbox wouldn't let it read its own installation
+    const npm = /Error: Cannot read package config [^\\"]*operation not permitted\./.exec(fixture('copilot-cli.run-89f7d87e.jsonl'))![0];
     const workingCopy = [ '/work/runs/89f7d87e', '/private/work/runs/89f7d87e' ];
     const lines = (...events: object[]) => `${ events.map(event => JSON.stringify(event)).join('\n') }\n`;
 
@@ -507,48 +507,42 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(denials(stream)).toEqual([ 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' ]);
         });
 
-        it("are each said with the command that was refused, and whether it kept the project's tests or type check from running", () => {
-            // as in a run whose agent wrote a mock server to /tmp, to check its assertion fails, and whose tests then ran
-            const stream = lines(
-                { type: 'runStarted', data: { payloadSchema: 'acp' } },
-                ...call('1', 'execute', 'Run Command', { command: "cat > /tmp/mock.js <<'EOF'\nrequire('http').createServer().listen(4999)\nEOF" }, { rawOutput: 'zsh:1: operation not permitted: /tmp/mock.js' }),
-                ...call('2', 'execute', 'Run Command', { command: 'npm test 2>&1 | tail -5' }, { rawOutput: `> mocha\n\n${ mocha }` }),
-            );
+        it("are each said with its shell call, and whether it kept the project's tests or type check from running, as in recorded runs", () => {
+            // b0b01c8b's zsh couldn't write a here-document in the call that type checks, and a background job's nice(5)
+            // was refused, though the job started; c967713b's agent wrote a mock server to /tmp, and its zsh couldn't
+            // start timeout, which was to run mocha
+            const said = (file: string, id: string) => adapterOf('kiro').sandboxDenials(fixture(file), [ `/work/runs/${ id }` ])
+                .map(denial => [ denial.command.split('\n')[0], denial.line, denial.keepsChecksFromRunning() ]);
 
-            expect(JSON.parse(JSON.stringify(adapterOf('kiro').sandboxDenials(stream, workingCopy)))).toEqual([
-                { command: "cat > /tmp/mock.js <<'EOF'\nrequire('http').createServer().listen(4999)\nEOF", line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
-                { command: 'npm test 2>&1 | tail -5', line: 'Error: spawn EPERM', keepsChecksFromRunning: true },
+            expect(said('kiro-v3.run-b0b01c8b.jsonl', 'b0b01c8b')).toEqual([
+                [ "python3 - <<'EOF'", "zsh:1: can't create temp file for here document: operation not permitted", true ],
             ]);
+            expect(said('kiro-v3.run-c967713b.jsonl', 'c967713b')).toEqual([
+                [ 'BASE_API_URL=http://api.mathjs.org/v4/ timeout 50 npx mocha 2>&1 | grep -v "trust settings" | tail -25', 'zsh:1: operation not permitted: timeout', false ],
+                [ "cat > /tmp/mock.js <<'E'", 'zsh:1: operation not permitted: /tmp/mock.js', false ],
+            ]);
+            expect(said('kiro-v3.run-364288ba.jsonl', '364288ba')).toEqual([]);
         });
 
-        it("are the refusals whatever the order of their reason and path, and those without a path, as zsh's of a here-document, but not of nice(5)", () => {
-            // as in a run whose zsh couldn't write its here-document to /tmp, in the same call as its type check
-            const heredoc = 'zsh:1: can\'t create temp file for here document: operation not permitted';
-            const stream = lines(
-                { type: 'runStarted', data: { payloadSchema: 'acp' } },
-                ...call('1', 'execute', 'Run Command', { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit" }, { rawOutput: heredoc }),
-                // zsh's background job, whose lower priority the sandbox doesn't let it set, starts all the same, as do the
-                // commands whose kill, renice or ulimit of something the harness's isn't let change
-                ...call('2', 'execute', 'Run Command', { command: 'node mock.js &\nkill $(lsof -ti:4170); renice 10 $$; ulimit -n 99999; npm test' }, { rawOutput: [
-                    'zsh:1: nice(5) failed: operation not permitted',
-                    'zsh:kill:1: kill 4170 failed: operation not permitted',
-                    'bash: line 1: kill: (4170) - Operation not permitted',
-                    'zsh:kill:1: kill -4170 failed: operation not permitted',
-                    'bash: line 1: kill: (-4170) - Operation not permitted',
-                    'renice: 93738: setpriority: Operation not permitted',
-                    'bash: line 1: ulimit: open files: cannot modify limit: Operation not permitted',
-                    '',
-                    '  1 passing',
-                ].join('\n') }),
-                ...call('3', 'execute', 'Run Command', { command: 'cat =(echo hi) && ls /Users/user/Library' }, { rawOutput: 'zsh:1: process substitution failed: operation not permitted\nls: /Users/user/Library: Operation not permitted\nzsh:1: operation not permitted: /tmp/mock.js' }),
-            );
+        it('are none of the refusals that keep nothing from running, such as a kill, renice or ulimit of what the sandbox closes', () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'kill $(lsof -ti:4170); renice 10 $$; ulimit -n 99999; npm test' }, { rawOutput: [
+                'zsh:kill:1: kill 4170 failed: operation not permitted',
+                'bash: line 1: kill: (4170) - Operation not permitted',
+                'zsh:kill:1: kill -4170 failed: operation not permitted',
+                'bash: line 1: kill: (-4170) - Operation not permitted',
+                'renice: 93738: setpriority: Operation not permitted',
+                'bash: line 1: ulimit: open files: cannot modify limit: Operation not permitted',
+                '',
+                '  1 passing',
+            ].join('\n') }));
 
-            expect(JSON.parse(JSON.stringify(adapterOf('kiro').sandboxDenials(stream, workingCopy)))).toEqual([
-                { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit", line: heredoc, keepsChecksFromRunning: true },
-                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'zsh:1: process substitution failed: operation not permitted', keepsChecksFromRunning: false },
-                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'ls: /Users/user/Library: Operation not permitted', keepsChecksFromRunning: false },
-                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
-            ]);
+            expect(denials(stream)).toEqual([]);
+        });
+
+        it("are the refusals whatever the order of their reason and path, and those that name no path, as zsh's of a process substitution", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat =(echo hi) && ls /Users/user/Library' }, { rawOutput: 'zsh:1: process substitution failed: operation not permitted\nls: /Users/user/Library: Operation not permitted' }));
+
+            expect(denials(stream)).toEqual([ 'zsh:1: process substitution failed: operation not permitted', 'ls: /Users/user/Library: Operation not permitted' ]);
         });
 
         it('are none of the refusals in a working copy whose path has a space in it', () => {
@@ -635,6 +629,16 @@ describe("what an agent's sandbox refused its shell commands", () => {
         const annotation = '<this failure may be caused by the active sandbox policy. Do not attempt workarounds. If you suspect the sandbox blocked this, ask the user to review their sandbox policy.>';
         const denials = (stream: string) => adapterOf('copilot').sandboxDenials(stream, workingCopy).map(String);
 
+        it("are each said with its shell call, and whether it kept the project's tests or type check from running, as in a recorded run", () => {
+            // 89f7d87e's npm couldn't read its own package.json, in npm test and in npx eslint, as Copilot's telemetry says
+            expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.run-89f7d87e.jsonl'), [ '/work/runs/89f7d87e' ])
+                .map(denial => [ denial.command, denial.line, denial.keepsChecksFromRunning() ])).toEqual([
+                [ 'npm test', npm, true ],
+                [ 'npx eslint --ext ts --config .eslintrc.js spec/math-js_api.spec.ts', npm, false ],
+            ]);
+            expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.run-ab6d7150.jsonl'), [ '/work/runs/ab6d7150' ])).toEqual([]);
+        });
+
         it("are what its shell commands' output says the sandbox refused, whether they succeeded or failed", () => {
             const stream = lines(
                 { type: 'session.start', data: {} },
@@ -698,5 +702,30 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.smoke-e3c01675.jsonl'), [ '/home/user/skill-layouts-work/runs/e3c01675' ]).map(String))
                 .toEqual([ "fatal: unable to access '/home/user/.gitconfig': Operation not permitted" ]);
         });
+    });
+});
+
+describe('the shell commands an agent ran', () => {
+
+    it("are every shell call of a Kiro stream, as its agent ran it, though it didn't complete", () => {
+        // 364288ba tried a here-document, which Kiro refused to run, as it couldn't parse it, and then ran the project's tests
+        expect(adapterOf('kiro').shellCommands(fixture('kiro-v3.run-364288ba.jsonl')).map(command => command.split('\n')[0])).toEqual([
+            "python3 - <<'E'",
+            'npm test 2>&1 | tail -30',
+        ]);
+    });
+
+    it('are every shell call of a Copilot stream, as its agent ran it', () => {
+        // ab6d7150 linted and type checked, and stopped, without running the project's tests
+        expect(adapterOf('copilot').shellCommands(fixture('copilot-cli.run-ab6d7150.jsonl'))).toEqual([
+            'git status --short && cat package.json',
+            'npx eslint --config .eslintrc.js spec/math-js_api.spec.ts',
+            'npx tsc --noEmit',
+            'git diff --check && git diff -- spec/math-js_api.spec.ts',
+        ]);
+    });
+
+    it('are found in a stream whose last line was cut off', () => {
+        expect(adapterOf('copilot').shellCommands(`${ fixture('copilot-cli.run-ab6d7150.jsonl') }{"type":"tool.exec`)).toHaveLength(4);
     });
 });
