@@ -132,6 +132,8 @@ describe('a refusal of the sandbox', () => {
         // a test's own title, or a refused connection, whose slashes are a route's or a URL's, not a path refused
         expect(refused('  ✔ answers 403 operation not permitted for /api/users')).toBe(false);
         expect(refused('Error: EPERM: operation not permitted, connect http://localhost:4170/x')).toBe(false);
+        expect(refused('Error: connect http://localhost:4170/x: operation not permitted')).toBe(false);
+        expect(refused('Error: connect http://localhost/x: operation not permitted')).toBe(false);
         // the paths the shell, node, npm, git and python say were refused
         expect(refused('zsh:1: operation not permitted: /Users/me/.npmrc')).toBe(true);
         expect(refused("PermissionError: [Errno 1] Operation not permitted: '/Users/me/.npmrc'")).toBe(true);
@@ -141,6 +143,13 @@ describe('a refusal of the sandbox', () => {
         expect(refused('zsh:kill:1: kill 4170 failed: operation not permitted')).toBe(false);
         expect(refused('✔ reports operation not permitted errors as the API does')).toBe(false);
         expect(refused("Error: EPERM: operation not permitted, open 'notes.md'")).toBe(false);
+    });
+
+    it('is told in time proportional to the length of a long line of slashes', () => {
+        const started = performance.now();
+
+        SandboxDenial.of('npx tsc --noEmit', `${ '/'.repeat(100_000) } operation not permitted`);
+        expect(performance.now() - started).toBeLessThan(2_000);
     });
 
     it("is the tests' when its command isn't known, so that a refusal in them isn't missed", () => {

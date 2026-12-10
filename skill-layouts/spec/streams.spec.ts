@@ -599,6 +599,15 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(performance.now() - started).toBeLessThan(2_000);
         });
 
+        it("are told for the tests' by the whole line, though they're said cut short", () => {
+            const long = `ls: cannot access '/Users/user/.cache/${ 'node_modules/'.repeat(15) }x': Operation not permitted`;
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npx tsc --noEmit' }, { rawOutput: long }));
+
+            const [ denial ] = adapterOf('kiro').sandboxDenials(stream, workingCopy);
+            expect(denial.keepsChecksFromRunning()).toBe(true);
+            expect(denial.line).toBe(`${ [ ...long ].slice(0, 199).join('') }…`);
+        });
+
         it('cut a long line short between characters, not inside one', () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: `Error: spawn ${ '😀'.repeat(300) } EPERM` }));
 

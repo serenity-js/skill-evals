@@ -109,11 +109,13 @@ function commandsOf(text: string): Command[] {
 }
 
 /**
- * The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon,
- * leaving out URLs, such as the local API server's, whose slashes aren't a path's, but a file's. A URL's scheme is
- * looked for only at the start of a word, so that a long line of words joined by dots takes no longer than reading it
+ * `line` without its URLs, such as the local API server's, whose slashes aren't a path's, but a file's. A URL's scheme
+ * is looked for only at the start of a word, so that a long line of words joined by dots takes no longer than reading it
  */
-export const pathsIn = (line: string) => [ ...line.replaceAll(/(?<![\w+.-])(?!file:)[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+const withoutUrls = (line: string) => line.replaceAll(/(?<![\w+.-])(?!file:)[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ');
+
+/** The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon, but its URLs */
+export const pathsIn = (line: string) => [ ...withoutUrls(line).matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
 
 /**
  * The paths a line says were refused, as the shell, node, npm, git and python say it: the path before
@@ -123,10 +125,14 @@ export const pathsIn = (line: string) => [ ...line.replaceAll(/(?<![\w+.-])(?!fi
  * `EPERM: operation not permitted, open '/x'` have it, rather than any path the line happens to name, such as a test's
  * route in its title
  */
-const refusedPathsIn = (line: string) => [
-    ...line.matchAll(/['"]?(\/[^\s'"`:,)]+)['"]?:\s*(?:E[A-Z]+:\s*)?operation not permitted/gi),
-    ...line.matchAll(/operation not permitted(?::|,\s*\w+)\s*['"]?(\/[^\s'"`:,)]+)/gi),
-].map(([ , path ]) => path).filter(path => pathsIn(` ${ path }`).length > 0);
+const refusedPathsIn = (line: string) => {
+    const rest = withoutUrls(line);
+    // a path starts after a delimiter, as in pathsIn, so that a long run of slashes takes no longer than reading it
+    return [
+        ...rest.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)['"]?:\s*(?:E[A-Z]+:\s*)?operation not permitted/gi),
+        ...rest.matchAll(/operation not permitted(?::|,\s*\w+)\s*['"]?(\/[^\s'"`:,)]+)/gi),
+    ].map(([ , path ]) => path);
+};
 
 /**
  * The commands that only say where, or with what, the commands after them work, such as cd and export, whose words
@@ -192,6 +198,12 @@ const STOPS_THE_CALL: ReadonlyArray<(line: string) => boolean> = [
     line => isSpawnFailure(line),
 ];
 
+/** How long a line of an agent's output can be, in what the harness says of it */
+const SAID_LINE_LENGTH = 200;
+
+/** A line as the harness can say it: cut short, between characters, past SAID_LINE_LENGTH */
+const cut = (line: string) => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line;
+
 /** A line of a shell command's output that says the agent's sandbox refused it something, with the command */
 export class SandboxDenial {
 
@@ -220,12 +232,12 @@ export class SandboxDenial {
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
         // a refusal that says no path was refused is the tests' only when it stops the call, as one of a here-document does
         const stops = refusedPathsIn(line).length > 0 || STOPS_THE_CALL.some(stopping => stopping(line));
-        return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && stops && ! elsewhere));
+        return new SandboxDenial(command, cut(line), commands.length === 0 || (checks.length > 0 && stops && ! elsewhere));
     }
 
     /** The shell command, as the agent ran it */
     readonly command: string;
-    /** What its output said, as the harness can say it */
+    /** What its output said, as the harness can say it, cut short past SAID_LINE_LENGTH, though it's told by the whole line */
     readonly line: string;
     private readonly checks: boolean;
 

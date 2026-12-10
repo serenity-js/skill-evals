@@ -305,9 +305,6 @@ function stringsIn(value: unknown): string[] {
     return typeof value === 'object' && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 }
 
-/** How long a line of an agent's output can be, in what the harness says of it */
-const SAID_LINE_LENGTH = 200;
-
 /** `line` without the terminal's escape sequences, control characters or direction marks, and trimmed */
 function cleaned(line: string): string {
     return line
@@ -323,15 +320,12 @@ function cleaned(line: string): string {
         .trim();
 }
 
-/** A cleaned line as the harness can say it: cut short, between characters, past SAID_LINE_LENGTH */
-const cut = (line: string) => [ ...line ].length > SAID_LINE_LENGTH ? `${ [ ...line ].slice(0, SAID_LINE_LENGTH - 1).join('') }…` : line;
-
 /** The lines of `outputs`, cleaned, but empty ones */
 const cleanedLines = (outputs: string[]) => outputs.flatMap(output => output.split('\n')).map(cleaned).filter(line => line !== '');
 
-/** The lines of `outputs` that are refusals of the sandbox, once each, in order, as the harness can say them */
+/** The lines of `outputs` that are refusals of the sandbox, once each, in order, whole, which SandboxDenial cuts short to say */
 function denialsIn(outputs: string[], workingCopy: readonly string[]): string[] {
-    return [ ...new Set(cleanedLines(outputs).filter(line => isDenial(line, workingCopy)).map(cut)) ];
+    return [ ...new Set(cleanedLines(outputs).filter(line => isDenial(line, workingCopy))) ];
 }
 
 /** `denials` once each, by their command and line, in order */
@@ -389,7 +383,7 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
             if (refusals.length > 0 && refusals.every(line => isDenialInside(line, workingCopy))) {
                 return [];
             }
-            return [ SandboxDenial.of(command, cut(said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ command }`))) ];
+            return [ SandboxDenial.of(command, said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ command }`)) ];
         });
     return distinct(denials);
 }
