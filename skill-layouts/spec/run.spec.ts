@@ -13,6 +13,7 @@ import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
 import type { Randomness } from '../src/plan.ts';
 import { ResultsDirectory } from '../src/results/results-directory.ts';
+import { StopsTheEvaluation } from '../src/run-scoring.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
 const template = { name: 'greeter', scripts: { test: 'cross-env GREETINGS_API=https://api.example.com mocha' } };
@@ -191,7 +192,7 @@ describe('the run command', () => {
         };
 
         await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ startAgent: troubled }))).rejects.toThrow(
-            "run aaaa0002: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5; and of the runs it tried, 1 of 2 runs couldn't be scored: aaaa0001 (line 2 of the stream",
+            new StopsTheEvaluation("run aaaa0002: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5; and of the runs it tried, 1 of 2 runs couldn't be scored: aaaa0001 (line 2 of the stream isn't JSON, and isn't its last, which only an agent stopped while it wrote cuts off)"),
         );
     });
 
@@ -199,7 +200,13 @@ describe('the run command', () => {
         const failing: RunCasesDependencies['checks'] = (command, checkArgs, { logFile }) => (writeFileSync(logFile, ''), { exitCode: checkArgs.includes('test') ? 1 : 0, log: '', sandboxed: true });
 
         await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ checks: failing, probe: async urls => urls }))).rejects.toThrow(
-            "run aaaa0001: the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1; 1 of 2 runs wasn't started",
+            new StopsTheEvaluation("run aaaa0001: the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1; 1 of 2 runs wasn't started"),
+        );
+        expect(started).toHaveLength(1);
+
+        started = [];
+        await expect(runCases({ ...args, agents: [ 'kiro', 'copilot' ], out: join(root, 'out-4') }, dependencies({ checks: failing, probe: async urls => urls }))).rejects.toThrow(
+            new StopsTheEvaluation("run aaaa0001: the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1; 3 of 4 runs weren't started"),
         );
         expect(started).toHaveLength(1);
     });

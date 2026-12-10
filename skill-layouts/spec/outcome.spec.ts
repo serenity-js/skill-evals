@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { agentFailureOf, outcomeOf, probesFor } from '../src/outcome.ts';
+import { agentFailureOf, exitedWithError, outcomeOf, probesFor } from '../src/outcome.ts';
 
 describe('outcomeOf', () => {
 
@@ -23,7 +23,7 @@ describe('outcomeOf', () => {
         expect(outcomeOf({ tsc: passed, test: failed('AssertionError: Expected the rate to be greater than 0'), networkFailure: false })).toBe('incorrect');
     });
 
-    it('is a network failure when every attempt at npm test failed while the APIs were unreachable', () => {
+    it('is a network failure when npm test failed while the APIs were unreachable', () => {
         expect(outcomeOf({ tsc: passed, test: failed('Error: getaddrinfo ENOTFOUND api.mathjs.org'), networkFailure: true })).toBe('network-failure');
     });
 
@@ -58,6 +58,15 @@ describe('agentFailureOf', () => {
     it('says the agent made no tool calls, as when it refused to start, even when it exited with 0 or ran out of time', () => {
         expect(agentFailureOf({ exitCode: 0, timedOut: false, completedToolCalls: 0 })).toMatch(/no tool calls/);
         expect(agentFailureOf({ exitCode: 1, timedOut: true, completedToolCalls: 0 })).toMatch(/no tool calls/);
+    });
+});
+
+describe('exitedWithError', () => {
+
+    it('says the agent exited with its exit code, unless that was the timeout stopping it, or the exit code was 0', () => {
+        expect(exitedWithError({ exitCode: 1, timedOut: false })).toBe('the agent exited with 1');
+        expect(exitedWithError({ exitCode: 143, timedOut: true })).toBeUndefined();
+        expect(exitedWithError({ exitCode: 0, timedOut: false })).toBeUndefined();
     });
 });
 

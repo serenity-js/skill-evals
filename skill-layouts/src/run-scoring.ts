@@ -7,7 +7,7 @@ import type { ApiServerUrls, ServerRequest } from './api-server.ts';
 import type { CaseProjects, CheckCommand, CheckResult } from './case-references.ts';
 import type { Filesystem } from './filesystem.ts';
 import { scoreReads } from './loading.ts';
-import { agentFailureOf, outcomeOf, probesFor } from './outcome.ts';
+import { agentFailureOf, exitedWithError, outcomeOf, probesFor } from './outcome.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun, RunRecord } from './results/schemas.ts';
 import type { Rule } from './rules.ts';
@@ -81,7 +81,7 @@ export class RunScoring {
         }
         catch (error) {
             // an agent that crashed may have left no stream it could read, and its log says why
-            const exited = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: 1 });
+            const exited = exitedWithError(performed);
             throw exited === undefined ? error : new Error(`${ (error as Error).message }; ${ exited }: see ${ files.agentLog }`, { cause: error });
         }
         const model = modelProblem(models[planned.agent], trace.models);

@@ -58,12 +58,17 @@ export function agentFailureOf({ exitCode, timedOut, completedToolCalls }: { exi
     if (completedToolCalls === 0) {
         return 'the agent made no tool calls';
     }
+    return exitedWithError({ exitCode, timedOut });
+}
+
+/** That the agent exited with an error, or `undefined` when it didn't, or the timeout stopped it */
+export function exitedWithError({ exitCode, timedOut }: { exitCode: number, timedOut: boolean }): string | undefined {
     return exitCode !== 0 && ! timedOut ? `the agent exited with ${ exitCode }` : undefined;
 }
 
 /**
- * The outcome of a run, given its tsc, the npm test it's scored on, whether every attempt failed with the APIs down,
- * and why the agent failed, if it did, which comes first: the run says nothing about the code or the skills.
+ * The outcome of a run, given its tsc, its npm test, whether npm test failed with the APIs down, and why the agent
+ * failed, if it did, which comes first: the run says nothing about the code or the skills.
  */
 export function outcomeOf({ tsc, test, networkFailure, agentFailure }: { tsc: CommandResult, test: CommandResult, networkFailure: boolean, agentFailure?: string }): Outcome {
     if (agentFailure) {

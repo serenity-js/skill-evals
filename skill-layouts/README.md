@@ -256,7 +256,8 @@ Once a run's agent is done, `run` scores it, and saves its `result.json`. It rea
 whose final line was cut off, as an agent stopped while it wrote leaves it, without the newline every whole event ends
 with, is read without that line, and the run's `result.json` says so, as `trace.streamCutOff`. A stream the agent's
 adapter can't read, such as one with a line that isn't JSON before its last, makes the run one that couldn't be scored,
-which `run` names once it has tried them all, and fails, as it does for a run that couldn't be run. A stream that names
+which `run` names once it has tried them all, and fails, as it does for a run that couldn't be run, saying when the
+agent exited with an error, and where its log is. A stream that names
 another model than the one `config.json` pins stops the evaluation: the rest of the runs aren't started, and `run`
 says how many weren't, and what went wrong with those it tried. The results directory keeps what the runs before it
 left, and a new evaluation needs another `--out`. Then `run` empties the project's `directories` in the working copy,
@@ -264,7 +265,6 @@ so nothing the agent's own test runs left there can make a scenario pass, and ru
 there, sandboxed and without credentials, as `check-references` runs them, with their output in `tsc.log` and
 `test.log`. When `npm test` fails, the harness probes the APIs the case names, on the local API server, and when one
 doesn't answer, the evaluation stops, as it does for another model, since every later run's tests would fail with it.
-A stream the agent's adapter can't read says when the agent exited with an error, and where its log is.
 
 A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
 an error before its time was up, or made no tool calls, whatever the checks say: one that made no tool calls left the

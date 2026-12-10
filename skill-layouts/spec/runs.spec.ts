@@ -603,9 +603,10 @@ describe('sandboxed', () => {
             try {
                 symlinkSync(elsewhere, link);
 
-                const written = resultOf('/bin/sh', [ '-c', 'echo moved > written' ], link, join(directory, 'check.log'), 1, { realDirectory: directory });
+                const written = resultOf('/bin/sh', [ '-c', `echo inside > ${ directory }/written; echo moved > written` ], link, join(directory, 'check.log'), 1, { realDirectory: directory });
 
                 expect(written.exitCode).not.toBe(0);
+                expect(readFileSync(join(directory, 'written'), 'utf8')).toBe('inside\n');
                 expect(existsSync(join(elsewhere, 'written'))).toBe(false);
             }
             finally {
