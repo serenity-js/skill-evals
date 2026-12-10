@@ -29,6 +29,34 @@ another sandbox, such as a coding agent's, so a change to the checks' sandbox al
   the relative links in the Markdown guidance
 - A refactoring changes no behaviour. Show that it doesn't: compare what the code writes, before and after, byte for
   byte, rather than relying on the specs alone
+- A spec restores any global state it changes, such as an environment variable, with `vi.stubEnv` and
+  `vi.unstubAllEnvs`, or in a `finally`, so that a spec that fails doesn't change the ones that run after it
+
+## What the harness must get right
+
+The harness runs agents, and git and the checks, on content it doesn't own, and scores what it finds. These are the
+ways it has gone wrong, each with what keeps it from going wrong again.
+
+- **An evaluation needs positive evidence that what it measures happened**, not only exit codes and the absence of
+  errors. A run whose tests never ran exits 0 and prints no error, as does one whose tests couldn't reach the local API
+  server, or whose sandbox refused the command that runs them. So `run` checks that a shell call ran the project's
+  tests, that the local API server got their requests, and what each agent's sandbox refused, and says which runs lack
+  each, rather than scoring them as if they'd worked
+- **git runs with explicit settings on content the harness doesn't own**: no user or system configuration, no hooks
+  or fsmonitor, and an explicit `--git-dir` and `--work-tree`, so that no `.git` in the content, and nothing in
+  whoever runs the harness's own configuration, decides what it does. Where every file must count, as in a run's diff,
+  ignore rules are off too, and paths are literal. `GIT_SETTINGS` and `gitEnvironment`, in `git.ts`, and
+  `RunRepository`, in `run-repository.ts`, do this
+- **A walk of a directory says what it does with links and modes**, since Node.js's defaults surprise:
+  `Dirent.isFile()` is false for a link to a file, `readdirSync`'s `recursive` option follows links to directories,
+  and a recursive `cpSync` masks each copied file's mode with the umask, though a single file's copy keeps it. `tree.ts`
+  walks without following links, and `copyTree` copies modes as they were
+- **`String.replace` and `replaceAll` take a callback when the replacement comes from data**, as in
+  `text.replaceAll(from, () => to)`, since in a string replacement `$&`, `$1` and `$$` expand
+- **An agent's sandbox is configured explicitly, never left to its defaults**, which change between releases: its
+  file mode, the tool directories it may read, the agent's `PATH`, which has only the directories the sandbox opens,
+  so that a missing command reads as missing, and the run's own `TMPDIR` and `TMPPREFIX`, which zsh's here-documents
+  use instead of `TMPDIR`. Each agent's adapter, in `agents/`, writes its settings, and `agent-tools.ts` finds the tools
 
 ## How the code is designed
 
@@ -69,12 +97,15 @@ summary, as types that hold their data and the behaviour that uses it. `skill-la
 - **Files the harness reads are validated field by field**, so that a malformed field is reported by its path in the
   file, whichever file it's in: each with a zod schema, such as those in `src/results/schemas.ts`, whose issues
   `src/schemas/problems.ts` reports as the harness's problem lines. Every schema says what it expects as its error,
-  objects and lists too, such as `z.string({ error: 'a string' })` and `z.strictObject({ … }, { error: 'an object' })`,
-  or the line shows zod's own message. In the specs directory's files, an object whose keys are anything and whose
-  values are checked is a `recordOf`, not a `z.record`, which skips a key `__proto__` without checking its value, since
-  the harness uses the file as it read it, not zod's output. They're read as strictly as their schema says, but for
-  `config.json`, which keeps fields it doesn't take, so a file from before a field was removed still reads. Don't make
-  the harness's other files lenient
+  objects and lists too, such as `z.string({ error: 'a string' })` and
+  `z.strictObject({ … }, { error: 'an object' })`, or the line shows zod's own message. In the specs directory's
+  files, an object whose keys are anything and whose values are checked is a `recordOf`, not a `z.record`, which
+  skips a key `__proto__` without checking its value, since the harness uses the file as it read it, not zod's
+  output. They're read as strictly as their schema says, but for `config.json`, which keeps fields it doesn't take, so
+  a file from before a field was removed still reads. Don't make the harness's other files lenient, nor stricter than
+  what the harness does with them needs: a value it only passes on isn't checked for more than that. A check that
+  compares two sides, such as the skills a project links with those its packages ship, fails when either side is
+  missing something, not only when one side has what the other lacks
 - **Parameter properties aren't allowed**: the TypeScript configuration has `erasableSyntaxOnly`, since Node.js runs
   the sources as they are. Declare each field, and assign it in the constructor
 
