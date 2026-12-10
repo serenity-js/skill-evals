@@ -37,7 +37,7 @@ describe("the skills a prepared project's packages ship", () => {
         files.writeFile(`${ project }/skills/screenplay/SKILL.md`, '# out of node_modules\n');
         const installed = new InstalledSkills(project, files);
 
-        const out = [ '@serenity-js/core/serenity-js-screenplay/../../package.json', '../screenplay/SKILL.md', '@serenity-js/../core/package.json' ];
+        const out = [ '@serenity-js/core/serenity-js-screenplay/../../package.json', '@serenity-js/core/../package.json', '../screenplay/SKILL.md', '@serenity-js/../core/package.json' ];
 
         expect(installed.missingOf(out)).toEqual(out);
     });

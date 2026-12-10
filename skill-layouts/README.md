@@ -270,8 +270,9 @@ another model, since every later run's tests would fail with it.
 
 A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
 an error before its time was up, or made no tool calls, or left a stream that couldn't be read after an error or a
-timeout, whatever the checks say: one that made no tool calls left the project as it started, which passes both, and
-one that exited with an error may have stopped before its work was done.
+timeout, whatever the checks say: one that made no tool calls left the project as it started, which passes both, one
+that exited with an error may have stopped before its work was done, and one whose stream can't be read says nothing of
+what it did.
 Its loading passes when it read every skill file its case needs, which a stream names by the skill's directory and the
 file's path in it, whichever package ships the skill, and, for a case that needs none, when it read none. It's n/a
 when the packages the project installed don't ship one of those files, as a clone from before a skill was written

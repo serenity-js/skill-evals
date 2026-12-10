@@ -322,6 +322,7 @@ describe("a run's scoring", () => {
 
         const record = await new RunScoring(dependencies()).score({ ...planned, agent: 'copilot' }, found, project, performed({ exitCode: 1 }), { urls, requests: () => [ ...requests ] }, 1);
 
+        expect(record.agentFailure).toMatch(/^the agent exited with 1, and left a stream that couldn't be read: the Copilot session failed: x+…; see agent\.log$/);
         expect(record.agentFailure).not.toContain('second line');
         expect(record.agentFailure!.length).toBeLessThan(400);
     });

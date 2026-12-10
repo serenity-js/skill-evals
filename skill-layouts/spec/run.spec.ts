@@ -44,6 +44,9 @@ describe('what run says as it prepares the project', () => {
 
         expect(installingSaid(template, [ '/clone/packages/core/skills', '/clone/packages/rest/skills' ]))
             .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills core and rest ship');
+        expect(installingSaid(template, [ '/clone/packages/core/skills' ])).toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills core ships');
+        expect(installingSaid(template, [ '/clone/packages/core/skills', '/clone/packages/mocha/skills', '/clone/packages/rest/skills' ]))
+            .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills core, mocha and rest ship');
         expect(installingSaid(template, [])).toBe('installing the packages into a copy of /templates/mocha, at abc1234: none of them ships a skill');
     });
 });

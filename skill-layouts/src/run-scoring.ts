@@ -150,7 +150,8 @@ export class RunScoring {
             }
             const stopped = performed.timedOut ? 'the timeout stopped the agent, and it' : `${ exited }, and`;
             // the adapters' errors may quote the stream, as Copilot's session errors do, which the agent wrote
-            const why = stream === undefined ? 'the agent left no stream' : (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, MAX_REASON);
+            const line = (error instanceof Error ? error.message : String(error)).split('\n')[0];
+            const why = stream === undefined ? 'the agent left no stream' : line.length > MAX_REASON ? `${ [ ...line ].slice(0, MAX_REASON).join('') }…` : line;
             return { trace: null, unreadable: `${ stopped } left a stream that couldn't be read: ${ why }` };
         }
     }

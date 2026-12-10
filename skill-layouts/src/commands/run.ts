@@ -146,10 +146,12 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     });
     // a case can only be scored on reading the skill files the packages ship, which the project has, as it's prepared
     const installed = new InstalledSkills(prepared, filesystem);
-    const unshippedFiles = new Map([ ...new Set(plan.map(({ case: name }) => name)) ].map(name => [ name, installed.missingOf(specs.cases.get(name)!.definition.skills) ]));
-    for (const [ name, files ] of unshippedFiles) {
+    const skillFiles = new Map([ ...new Set(plan.map(({ case: name }) => name)) ].map(name => {
         const needed = specs.cases.get(name)!.definition.skills;
-        if (needed.length > 0 && files.length === needed.length) {
+        return [ name, { needed, unshipped: installed.missingOf(needed) } ];
+    }));
+    for (const [ name, { needed, unshipped } ] of skillFiles) {
+        if (needed.length > 0 && unshipped.length === needed.length) {
             log(`the packages ship none of the skill files ${ name } needs, ${ needed.join(', ') }, so its runs' loading is n/a`);
         }
     }
@@ -164,7 +166,13 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         rules: [ ...specs.rules.values() ],
         testTimeoutMinutes: config.testTimeoutMinutes,
         versionOf,
-        unshippedOf: found => unshippedFiles.get(found.name) ?? [],
+        unshippedOf: found => {
+            const files = skillFiles.get(found.name);
+            if (files === undefined) {
+                throw new Error(`${ found.name } isn't a case the plan runs, whose skill files were checked when the project was prepared`);
+            }
+            return files.unshipped;
+        },
     });
     // as the project is now, before any run, so a run whose copy of it isn't can be refused
     const project = runs.prepared(prepared);
@@ -327,7 +335,7 @@ export function installingSaid(template: { directory: string, commit: string }, 
     const into = `installing the packages into a copy of ${ template.directory }, at ${ template.commit }`;
     return skillDirectories.length === 0
         ? `${ into }: none of them ships a skill`
-        : `${ into }, with the skills ${ andJoined(skillDirectories.map(directory => basename(dirname(directory)))) } ship`;
+        : `${ into }, with the skills ${ andJoined(skillDirectories.map(directory => basename(dirname(directory)))) } ${ skillDirectories.length === 1 ? 'ships' : 'ship' }`;
 }
 
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */
