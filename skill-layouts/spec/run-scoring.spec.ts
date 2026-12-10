@@ -80,7 +80,7 @@ describe("a run's scoring", () => {
         rules: [ ...specs.rules.values() ],
         testTimeoutMinutes: 10,
         versionOf: agent => `${ agent } 3.5.0`,
-        installed: { missingOf: () => [] },
+        unshippedOf: () => [],
         ...overrides,
     });
 
@@ -293,13 +293,43 @@ describe("a run's scoring", () => {
             tsc: { exitCode: 0 }, test: { exitCode: 0 },
         });
         expect(exited.agentFailure).toMatch(/^the agent exited with 1, and left a stream that couldn't be read: the stream doesn't look like Kiro's/);
-        expect(exited.agentFailure).toContain(`see ${ results.run(planned.id).agentLog }`);
+        // the run's log by its name, next to result.json, rather than by a path that names whoever ran the evaluation
+        expect(exited.agentFailure).toMatch(/; see agent\.log$/);
+        expect(exited.agentFailure).not.toContain(root);
         expect(exited.loading.why).toBe("the agent's stream couldn't be read, so it says nothing of the skill files it read");
         expect(results.result(planned.id)).toEqual(exited);
 
         const stopped = await score('{"type":\n{"type":"runStarted"}\n', { run: { exitCode: 143, timedOut: true } });
         expect([ stopped.outcome, stopped.trace ]).toEqual([ 'agent-failure', null ]);
         expect(stopped.agentFailure).toMatch(/^the timeout stopped the agent, and it left a stream that couldn't be read: line 1 of the stream isn't JSON/);
+
+        const stoppedAtZero = await score('{"type":\n{"type":"runStarted"}\n', { run: { exitCode: 0, timedOut: true } });
+        expect([ stoppedAtZero.outcome, stoppedAtZero.trace ]).toEqual([ 'agent-failure', null ]);
+    });
+
+    it('is an agent failure, without a trace, when the agent exited with an error and left no stream at all', async () => {
+        rmSync(results.run(planned.id).stream, { force: true });
+
+        const record = await new RunScoring(dependencies()).score(planned, found, project, performed({ exitCode: 1 }), { urls, requests: () => [ ...requests ] }, 1);
+
+        expect([ record.outcome, record.trace, record.agentFailure ]).toEqual([ 'agent-failure', null, "the agent exited with 1, and left a stream that couldn't be read: the agent left no stream; see agent.log" ]);
+    });
+
+    it("keeps only the first line of why a stream couldn't be read, as long as a line of a log, whatever the agent wrote in it", async () => {
+        const said = `${ 'x'.repeat(1000) }\nsecond line`;
+        const stream = `${ JSON.stringify({ type: 'session.start', data: {} }) }\n${ JSON.stringify({ type: 'session.error', data: { message: said } }) }\n${ JSON.stringify({ type: 'result' }) }\n`;
+        writeFileSync(results.run(planned.id).stream, stream);
+
+        const record = await new RunScoring(dependencies()).score({ ...planned, agent: 'copilot' }, found, project, performed({ exitCode: 1 }), { urls, requests: () => [ ...requests ] }, 1);
+
+        expect(record.agentFailure).not.toContain('second line');
+        expect(record.agentFailure!.length).toBeLessThan(400);
+    });
+
+    it("names the skill files the packages don't ship in the loading of a run without a trace too", async () => {
+        const record = await score('', { run: { exitCode: 1 }, with: { unshippedOf: () => [ '@example/greetings/writing-greetings/SKILL.md' ] } });
+
+        expect(record.loading).toMatchObject({ verdict: 'n/a', unshipped: [ '@example/greetings/writing-greetings/SKILL.md' ] });
     });
 
     it("is a run that couldn't be scored when the agent exited with 0 and left a stream that can't be read, or none", async () => {
@@ -312,7 +342,7 @@ describe("a run's scoring", () => {
     });
 
     it("gives a run's loading n/a when the packages don't ship a skill file its case needs, which it names, rather than fail it for not reading it", async () => {
-        const record = await score(kiroStream(), { with: { installed: { missingOf: needed => [ ...needed ] } } });
+        const record = await score(kiroStream(), { with: { unshippedOf: unshippedCase => [ ...unshippedCase.definition.skills ] } });
 
         expect(record.loading).toEqual({
             verdict: 'n/a', why: "the packages don't ship @example/greetings/writing-greetings/SKILL.md, which the case needs",

@@ -50,9 +50,11 @@ export async function unreachable(urls: string[], timeoutMs = 10_000): Promise<s
 }
 
 /**
- * Why the agent didn't do the run's work, or `undefined` when it did: it exited with an error, or made no tool calls.
- * Either way the project is the untouched template, which compiles and passes its tests, so tsc and npm test can't
- * tell the run from a correct one. An agent that the timeout stopped isn't a failure, unless it never called a tool.
+ * Why the agent didn't do the run's work, or `undefined` when it did, as its stream says: it exited with an error, or
+ * made no tool calls. One that made none left the project as it started, which compiles and passes its tests, so tsc
+ * and npm test can't tell the run from a correct one. An agent that the timeout stopped isn't a failure, unless it
+ * never called a tool. A run whose agent exited with an error, or was stopped, and left a stream that can't be read
+ * is an agent failure too, which run-scoring.ts says why of.
  */
 export function agentFailureOf({ exitCode, timedOut, completedToolCalls }: { exitCode: number, timedOut: boolean, completedToolCalls: number }): string | undefined {
     if (completedToolCalls === 0) {

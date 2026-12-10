@@ -144,11 +144,12 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         host,
         fingerprint: fingerprintOf,
     });
-    // a case can only be scored on reading the skill files the packages ship
+    // a case can only be scored on reading the skill files the packages ship, which the project has, as it's prepared
     const installed = new InstalledSkills(prepared, filesystem);
-    for (const name of new Set(plan.map(({ case: planned }) => planned))) {
+    const unshippedFiles = new Map([ ...new Set(plan.map(({ case: name }) => name)) ].map(name => [ name, installed.missingOf(specs.cases.get(name)!.definition.skills) ]));
+    for (const [ name, files ] of unshippedFiles) {
         const needed = specs.cases.get(name)!.definition.skills;
-        if (needed.length > 0 && installed.missingOf(needed).length === needed.length) {
+        if (needed.length > 0 && files.length === needed.length) {
             log(`the packages ship none of the skill files ${ name } needs, ${ needed.join(', ') }, so its runs' loading is n/a`);
         }
     }
@@ -163,7 +164,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         rules: [ ...specs.rules.values() ],
         testTimeoutMinutes: config.testTimeoutMinutes,
         versionOf,
-        installed,
+        unshippedOf: found => unshippedFiles.get(found.name) ?? [],
     });
     // as the project is now, before any run, so a run whose copy of it isn't can be refused
     const project = runs.prepared(prepared);
@@ -318,12 +319,15 @@ export function runTemporaryDirectory(system: string, id: string): string {
     return join(system, `skill-layouts-${ id }`);
 }
 
+/** `items`, as a sentence lists them: a, b and c */
+const andJoined = (items: readonly string[]) => items.length < 2 ? items.join('') : `${ items.slice(0, -1).join(', ') } and ${ items.at(-1) }`;
+
 /** What run says as it installs the packages into the template, with the skills the packages' `skillDirectories` hold */
 export function installingSaid(template: { directory: string, commit: string }, skillDirectories: readonly string[]): string {
     const into = `installing the packages into a copy of ${ template.directory }, at ${ template.commit }`;
     return skillDirectories.length === 0
         ? `${ into }: none of them ships a skill`
-        : `${ into }, with the skills ${ skillDirectories.length } of them ship: ${ skillDirectories.map(directory => basename(dirname(directory))).join(', ') }`;
+        : `${ into }, with the skills ${ andJoined(skillDirectories.map(directory => basename(dirname(directory)))) } ship`;
 }
 
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */

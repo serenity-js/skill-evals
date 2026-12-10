@@ -257,26 +257,27 @@ whose final line was cut off, as an agent stopped while it wrote leaves it, with
 with, is read without that line, and the run's `result.json` says so, as `trace.streamCutOff`. A stream the agent's
 adapter can't read, such as one with a line that isn't JSON before its last, or none, is an `agent-failure` when the
 agent exited with an error, or the timeout stopped it, with no `trace` in its `result.json`, and an `agentFailure` that
-says why the stream couldn't be read, and where the agent's log is. After an agent that exited with 0, it makes the run
-one that couldn't be scored, which `run` names once it has tried them all, and fails, as it does for a run that
-couldn't be run. A stream that names
-another model than the one `config.json` pins stops the evaluation: the rest of the runs aren't started, and `run`
-says how many weren't, and what went wrong with those it tried. The results directory keeps what the runs before it
-left, and a new evaluation needs another `--out`. Then `run` empties the project's `directories` in the working copy,
-so nothing the agent's own test runs left there can make a scenario pass, and runs `npx tsc --noEmit` and `npm test`
-there, sandboxed and without credentials, as `check-references` runs them, with their output in `tsc.log` and
-`test.log`. When `npm test` fails, the harness probes the APIs the case names, on the local API server, and when one
-doesn't answer, the evaluation stops, as it does for another model, since every later run's tests would fail with it.
+says why the stream couldn't be read, in a line, and that the agent's log is in `agent.log`, next to it. After an agent
+that exited with 0, it makes the run one that couldn't be scored, which `run` names once it has tried them all, and
+fails, as it does for a run that couldn't be run. A stream that names another model than the one `config.json` pins
+stops the evaluation: the rest of the runs aren't started, and `run` says how many weren't, and what went wrong with
+those it tried. The results directory keeps what the runs before it left, and a new evaluation needs another `--out`.
+Then `run` empties the project's `directories` in the working copy, so nothing the agent's own test runs left there can
+make a scenario pass, and runs `npx tsc --noEmit` and `npm test` there, sandboxed and without credentials, as
+`check-references` runs them, with their output in `tsc.log` and `test.log`. When `npm test` fails, the harness probes
+the APIs the case names, on the local API server, and when one doesn't answer, the evaluation stops, as it does for
+another model, since every later run's tests would fail with it.
 
 A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
-an error before its time was up, or made no tool calls, whatever the checks say: one that made no tool calls left the
-project as it started, which passes both, and one that exited with an error may have stopped before its work was done.
+an error before its time was up, or made no tool calls, or left a stream that couldn't be read after an error or a
+timeout, whatever the checks say: one that made no tool calls left the project as it started, which passes both, and
+one that exited with an error may have stopped before its work was done.
 Its loading passes when it read every skill file its case needs, which a stream names by the skill's directory and the
 file's path in it, whichever package ships the skill, and, for a case that needs none, when it read none. It's n/a
 when the packages the project installed don't ship one of those files, as a clone from before a skill was written
 doesn't, and `result.json` names the files, as `loading.unshipped`: the run couldn't have read them. Before the runs
 start, `run` says which cases need skill files none of which the packages ship, and once they're done, which runs'
-loading was n/a, and for which files. Each pattern
+loading was n/a for files the packages don't ship, and which files. Each pattern
 rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines,
 as the diff's hunks count them, and the project's TypeScript files as the run started, each as the harness's repository
 of the run has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without

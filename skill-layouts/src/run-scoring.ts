@@ -1,12 +1,13 @@
 // A run's scoring, once its agent has finished: what its stream says the agent did, whether its code compiles and
 // passes the project's tests, as the harness's own sandboxed tsc and npm test say, whether it read the skill files
 // its case needs, and each pattern rule's verdict on what it changed. Its record is the run's result.json.
+import { basename } from 'node:path';
+
 import type { PerformedRun } from './agent-runs.ts';
 import { adapterOf, type Agent } from './agents/index.ts';
 import type { ApiServerUrls, ServerRequest } from './api-server.ts';
 import type { CaseProjects, CheckCommand, CheckResult } from './case-references.ts';
 import type { Filesystem } from './filesystem.ts';
-import type { InstalledSkills } from './installed-skills.ts';
 import { scoreReads } from './loading.ts';
 import { agentFailureOf, exitedWithError, outcomeOf, probesFor } from './outcome.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
@@ -26,6 +27,9 @@ export class StopsTheEvaluation extends Error {
     override readonly name = 'StopsTheEvaluation';
 }
 
+/** How much of why a stream couldn't be read a run's agent failure keeps: about a line of a log */
+const MAX_REASON = 300;
+
 export interface RunScoringDependencies {
     /** Finds the project's directories in a working copy, to empty before the checks */
     projects: Pick<CaseProjects, 'directoriesIn'>;
@@ -44,8 +48,11 @@ export interface RunScoringDependencies {
     testTimeoutMinutes: number;
     /** What an agent's CLI says its version is, for a stream that doesn't say */
     versionOf: (agent: Agent) => string;
-    /** The skills the prepared project's packages ship, which a case's loading is scored against */
-    installed: Pick<InstalledSkills, 'missingOf'>;
+    /**
+     * The skill files a case needs that the prepared project's packages don't ship, as the case names them, which
+     * makes its loading n/a, worked out once for each case, as InstalledSkills says
+     */
+    unshippedOf: (found: Case) => readonly string[];
 }
 
 /** The local API server, as a run's scoring uses it: its URLs, which the probes are made of, and the requests it logged */
@@ -66,14 +73,16 @@ export class RunScoring {
      * Scores `performed`, the planned run of `found`, its case, on `project`, and saves its record, its reply, and
      * its checks' logs. `agentRequests` is how many requests the local API server, `server`, got while the agent ran.
      * Throws StopsTheEvaluation when the stream names another model than the pinned one, or the server doesn't answer
-     * the harness's probe; and another error when the stream isn't one the agent's adapter reads.
+     * the harness's probe; and another error when the agent exited with 0, and its stream, if it left one, isn't one
+     * its adapter reads. After an agent that exited with an error, or that the timeout stopped, such a stream makes
+     * the run an agent failure, without a trace.
      */
     async score(planned: PlannedRun, found: Case, project: Project, performed: PerformedRun, server: ScoringServer, agentRequests: number): Promise<RunRecord> {
         const { filesystem, results, models, rules, versionOf } = this.dependencies;
         const files = results.run(planned.id);
 
         // the stream first: another model stops the scoring before the checks run, and nothing of the run's is saved
-        const { trace, unreadable } = this.streamOf(planned, performed, files);
+        const { trace, unreadable } = this.streamOf(planned, performed, files.stream);
         const model = trace && modelProblem(models[planned.agent], trace.models);
         if (model?.stop) {
             throw new StopsTheEvaluation(`run ${ planned.id }: ${ model.stop }`);
@@ -83,9 +92,10 @@ export class RunScoring {
         const { tsc, test } = await this.checked(planned, found, project, performed.workingCopy, files, server.urls);
         const checks = server.requests().slice(before).filter(request => ! request.probe).length;
 
+        // the agent's log by its name, next to result.json, rather than by a path that names whoever ran the evaluation
         const agentFailure = trace
             ? agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls })
-            : `${ performed.timedOut ? 'the timeout stopped the agent, and it' : `${ exitedWithError(performed) }, and` } left a stream that couldn't be read: ${ unreadable }; see ${ files.agentLog }`;
+            : `${ unreadable }; see ${ basename(files.agentLog) }`;
 
         const record: RunRecord = {
             id: planned.id, agent: planned.agent, case: planned.case, repeat: planned.repeat,
@@ -120,24 +130,28 @@ export class RunScoring {
     }
 
     /**
-     * What the agent's stream says it did, or, when the stream can't be read, why not. That's only so for an agent that
-     * exited with an error, or that the timeout stopped, which is an agent failure: one that exited with 0 and left a
-     * stream its adapter can't read, or none, is a run that can't be scored, which this throws for.
+     * What the agent's stream says it did, or, when the stream can't be read, or isn't there, why not, in a line. That's
+     * an agent failure only for an agent that exited with an error, or that the timeout stopped: one that exited with 0
+     * and left a stream its adapter can't read, or none, is a run that can't be scored, which this throws for.
      */
-    private streamOf(planned: PlannedRun, performed: PerformedRun, files: { stream: string }): { trace: Trace, unreadable: undefined } | { trace: null, unreadable: string } {
+    private streamOf(planned: PlannedRun, performed: PerformedRun, file: string): { trace: Trace, unreadable: undefined } | { trace: null, unreadable: string } {
         const { filesystem, skills } = this.dependencies;
-        const stream = filesystem.readFile(files.stream);
+        const stream = filesystem.readFile(file);
         try {
             if (stream === undefined) {
-                throw new Error(`the agent left no stream, in ${ files.stream }`);
+                throw new Error(`the agent left no stream, in ${ file }`);
             }
             return { trace: adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills }), unreadable: undefined };
         }
         catch (error) {
-            if (performed.exitCode === 0 && ! performed.timedOut) {
+            const exited = exitedWithError(performed);
+            if (! performed.timedOut && exited === undefined) {
                 throw error;
             }
-            return { trace: null, unreadable: (error as Error).message };
+            const stopped = performed.timedOut ? 'the timeout stopped the agent, and it' : `${ exited }, and`;
+            // the adapters' errors may quote the stream, as Copilot's session errors do, which the agent wrote
+            const why = stream === undefined ? 'the agent left no stream' : (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, MAX_REASON);
+            return { trace: null, unreadable: `${ stopped } left a stream that couldn't be read: ${ why }` };
         }
     }
 
@@ -147,7 +161,7 @@ export class RunScoring {
      */
     private loadingOf(found: Case, trace: Trace | null): RunRecord['loading'] {
         const loading = scoreReads(found.skillFiles(), trace?.skillReads ?? []);
-        const unshipped = this.dependencies.installed.missingOf(found.definition.skills);
+        const unshipped = [ ...this.dependencies.unshippedOf(found) ];
         const { needed, read, missing } = loading;
         if (! trace) {
             return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };

@@ -39,11 +39,11 @@ describe("a run's temporary directory", () => {
 
 describe('what run says as it prepares the project', () => {
 
-    it("names the packages' skills it installs, and says when the packages ship none, as a clone from before they had skills does", () => {
+    it('names the packages whose skills it installs, and says when the packages ship none, as a clone from before they had skills does', () => {
         const template = { directory: '/templates/mocha', commit: 'abc1234' };
 
         expect(installingSaid(template, [ '/clone/packages/core/skills', '/clone/packages/rest/skills' ]))
-            .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills 2 of them ship: core, rest');
+            .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills core and rest ship');
         expect(installingSaid(template, [])).toBe('installing the packages into a copy of /templates/mocha, at abc1234: none of them ships a skill');
     });
 });
@@ -175,6 +175,24 @@ describe('the run command', () => {
         expect(before).toBeGreaterThan(-1);
         expect(before).toBeLessThan(logged.findIndex(message => message.startsWith('1/2 ')));
         expect(logged).toContain("the loading of 2 of 2 runs is n/a, since the packages don't ship skill files their cases need: greet-a-visitor (@example/greetings/writing-greetings/SKILL.md): aaaa0001, aaaa0002");
+    });
+
+    it("says nothing before the runs of a case whose packages ship some of the skill files it needs, but gives its loading n/a, and names the rest once they're done", async () => {
+        const definition = join(specs, 'cases', 'greet-a-visitor', 'case.json');
+        writeFileSync(definition, JSON.stringify({ ...JSON.parse(readFileSync(definition, 'utf8')), skills: [ '@example/greetings/writing-greetings/SKILL.md', '@example/greetings/writing-greetings/tone.md' ] }));
+        const shipping: RunCasesDependencies['prepare'] = (from, lockfile) => {
+            const project = dependencies().prepare(from, lockfile);
+            mkdirSync(join(project, 'node_modules', '@example', 'greetings', 'skills', 'writing-greetings'), { recursive: true });
+            writeFileSync(join(project, 'node_modules', '@example', 'greetings', 'skills', 'writing-greetings', 'SKILL.md'), '# Writing greetings\n');
+            return project;
+        };
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ prepare: shipping, log: message => logged.push(message) }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).result('aaaa0001').loading).toMatchObject({ verdict: 'n/a', unshipped: [ '@example/greetings/writing-greetings/tone.md' ] });
+        expect(logged.filter(message => message.startsWith('the packages ship none'))).toEqual([]);
+        expect(logged).toContain("the loading of 1 of 1 run is n/a, since the packages don't ship skill files their cases need: greet-a-visitor (@example/greetings/writing-greetings/tone.md): aaaa0001");
     });
 
     it("scores a run's loading against the skill files the packages ship, when they ship those its case needs", async () => {
