@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -593,6 +593,25 @@ describe('sandboxed', () => {
 
             expect(result.exitCode).toBe(0);
             expect(JSON.parse(result.log)).toEqual({ local: [ 'ok', 'ok' ], remote: false });
+        });
+
+        it("lets a check given its directory's real path write only there, though its directory has become a link to elsewhere", () => {
+            // in the home directory, since the system's temporary directory, which holds the run's, is the checks' TMPDIR
+            const elsewhere = join(homedir(), `.skill-layouts-elsewhere-${ process.pid }`);
+            mkdirSync(elsewhere);
+            const link = join(dirname(directory), `${ basename(directory) }-moved`);
+            try {
+                symlinkSync(elsewhere, link);
+
+                const written = resultOf('/bin/sh', [ '-c', 'echo moved > written' ], link, join(directory, 'check.log'), 1, { realDirectory: directory });
+
+                expect(written.exitCode).not.toBe(0);
+                expect(existsSync(join(elsewhere, 'written'))).toBe(false);
+            }
+            finally {
+                rmSync(link, { force: true });
+                rmSync(elsewhere, { recursive: true, force: true });
+            }
         });
 
         it('starts npm, with HOME unreadable', () => {

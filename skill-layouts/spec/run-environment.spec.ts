@@ -109,6 +109,12 @@ describe('a run\'s environment', () => {
         expect(paths.readable[0]).toBe('/Users/someone/.npm');
     });
 
+    it("opens, in the checks' sandbox, the real path the harness recorded of the run's directory, when it's given one, as it is", () => {
+        const run = RunEnvironment.of('/work/runs/x', {});
+
+        expect(run.sandboxPaths({ HOME: '/Users/someone', TMPDIR: '/var/host-tmp' }, '/private/work/runs/x').writable[0]).toBe('/private/work/runs/x');
+    });
+
     it("gives every agent the run's own TMPDIR, not the host's, so that its shell commands write there, and not in /tmp", () => {
         for (const agent of [ 'kiro', 'copilot' ] as const) {
             expect(RunEnvironment.of(directory, directories).forAgent(agent, homes, env, tools).TMPDIR, agent).toBe('/work/homes/x/tmp');

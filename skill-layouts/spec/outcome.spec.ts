@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { agentFailureOf, outcomeOf, probesFor, testWithRetries } from '../src/outcome.ts';
+import { agentFailureOf, outcomeOf, probesFor } from '../src/outcome.ts';
 
 describe('outcomeOf', () => {
 
@@ -61,61 +61,6 @@ describe('agentFailureOf', () => {
     });
 });
 
-describe('testWithRetries', () => {
-
-    const passed = { exitCode: 0, log: 'passing' };
-    const failed = { exitCode: 1, log: 'Error: getaddrinfo ENOTFOUND api.mathjs.org' };
-    const down = [ 'https://api.mathjs.org/v4/?expr=1' ];
-
-    /** npm test and the probes, answering in turn, and what the harness asked for */
-    function harness(tests: Array<typeof passed>, probes: string[][]) {
-        const calls: string[] = [];
-        return {
-            calls,
-            options: {
-                runTest: () => { calls.push('test'); return tests.shift()!; },
-                probe: async () => { calls.push('probe'); return probes.shift()!; },
-                wait: async () => { calls.push('wait'); },
-            },
-        };
-    }
-
-    it('runs npm test once when it passes', async () => {
-        const { calls, options } = harness([ passed ], []);
-
-        expect(await testWithRetries(options)).toMatchObject({ test: passed, networkFailure: false, attempts: 1 });
-        expect(calls).toEqual([ 'test' ]);
-    });
-
-    it("doesn't retry a failure while the APIs are reachable, which is the code's", async () => {
-        const { calls, options } = harness([ failed ], [ [] ]);
-
-        expect(await testWithRetries(options)).toMatchObject({ test: failed, networkFailure: false, attempts: 1 });
-        expect(calls).toEqual([ 'test', 'probe' ]);
-    });
-
-    it('waits and runs npm test again while a probe fails, and scores the attempt that passes', async () => {
-        const { calls, options } = harness([ failed, passed ], [ down ]);
-
-        expect(await testWithRetries(options)).toMatchObject({ test: passed, networkFailure: false, attempts: 2 });
-        expect(calls).toEqual([ 'test', 'probe', 'wait', 'test' ]);
-    });
-
-    it('is a network failure only when all three attempts failed while a probe failed too', async () => {
-        const { calls, options } = harness([ failed, failed, failed ], [ down, down, down ]);
-
-        expect(await testWithRetries(options)).toMatchObject({ test: failed, networkFailure: true, attempts: 3, unreachable: down });
-        expect(calls).toEqual([ 'test', 'probe', 'wait', 'test', 'probe', 'wait', 'test', 'probe' ]);
-    });
-
-    it('scores the last attempt as usual when the APIs come back but npm test still fails', async () => {
-        const assertion = { exitCode: 1, log: 'AssertionError: Expected 4' };
-        const { options } = harness([ failed, assertion ], [ down, [] ]);
-
-        expect(await testWithRetries(options)).toMatchObject({ test: assertion, networkFailure: false, attempts: 2 });
-    });
-});
-
 describe('probesFor', () => {
 
     const urls = { mathjs: 'http://127.0.0.1:4567/v4/', frankfurter: 'http://127.0.0.1:4567/v1' };
@@ -123,20 +68,6 @@ describe('probesFor', () => {
     it("probes the local API server, for only the APIs the run's request needs", () => {
         expect(probesFor([ 'mathjs' ], urls)).toEqual([ 'http://127.0.0.1:4567/v4/?expr=1' ]);
         expect(probesFor([ 'mathjs', 'frankfurter' ], urls)).toEqual([ 'http://127.0.0.1:4567/v4/?expr=1', 'http://127.0.0.1:4567/v1/latest' ]);
-    });
-
-    it("doesn't let a Frankfurter outage make a failure of request 1, which only calls math.js, a network failure", async () => {
-        const frankfurterDown = async (urls: string[]) => urls.filter(url => url.includes('frankfurter'));
-        const failed = { exitCode: 1, log: 'AssertionError: Expected 12.7 cm' };
-
-        const attempts = await testWithRetries({
-            runTest: () => failed,
-            probe: () => frankfurterDown(probesFor([ 'mathjs' ], urls)),
-            wait: async () => {},
-        });
-
-        expect(attempts).toMatchObject({ networkFailure: false, attempts: 1 });
-        expect(outcomeOf({ tsc: { exitCode: 0, log: '' }, test: attempts.test, networkFailure: attempts.networkFailure })).toBe('incorrect');
     });
 });
 

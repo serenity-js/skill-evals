@@ -152,7 +152,7 @@ describe("a run's scoring", () => {
         symlinkSync(outside, directory);
 
         await expect(score(kiroStream())).rejects.toThrow(`the working copy, ${ directory }, isn't where it was when the run started: it leads to ${ realpathSync(outside) } now`);
-        expect([ ran, existsSync(join(outside, 'visitors', 'left-by-the-agent.json')) ]).toEqual([ [], true ]);
+        expect([ ran, existsSync(join(outside, 'visitors', 'left-by-the-agent.json')), existsSync(results.run(planned.id).reply) ]).toEqual([ [], true, false ]);
     });
 
     it("refuses to run npm test in a working copy the type check replaced with a link, as the agent's code could have it do, nor score what it changed after", async () => {
@@ -280,6 +280,11 @@ describe("a run's scoring", () => {
         const scored = score(broken);
         await expect(scored).rejects.toThrow("line 2 of the stream isn't JSON");
         await expect(scored).rejects.not.toThrow(StopsTheEvaluation);
+    });
+
+    it('says, of a stream it can\'t read, that the agent exited with an error, when it did, and where its log is', async () => {
+        await expect(score('', { run: { exitCode: 1 } })).rejects.toThrow(`; the agent exited with 1: see ${ results.run(planned.id).agentLog }`);
+        await expect(score('', { run: { exitCode: 143, timedOut: true } })).rejects.not.toThrow('the agent exited');
     });
 
     it('stops the evaluation when the stream says another model answered than the one config.json pins, before it runs any check, and flags a stream that names none', async () => {

@@ -1,10 +1,8 @@
-// Whether a run's code works: tsc --noEmit and npm test both pass. When an agent errored or made no tool calls, the
-// project is the untouched template, which passes both, so that run is an agent failure, which the correctness rate
-// leaves out too. When the APIs the scenarios call are down, npm test
-// says nothing about the code, so the run gets an outcome of its own, which the correctness rate leaves out. The log
-// can't tell that apart from a host the agent got wrong, or a scenario that fails for a reason of its own, so after a
-// failed npm test the harness probes the APIs the run's request needs itself, and while a probe fails, waits and runs
-// npm test again. A run is a network failure only when every attempt failed while a probe failed too.
+// Whether a run's code works: tsc --noEmit and npm test both pass. When an agent errored or made no tool calls, tsc and
+// npm test say nothing of what it can do, so that run is an agent failure, which the correctness rate leaves out. The
+// scenarios call the local API server, which the harness probes when npm test fails: one that doesn't answer is the
+// harness's failure, not the run's. network-failure is the outcome the results format keeps for a run whose tests
+// couldn't reach the APIs, which no run gets while they're the local server's.
 
 import { Agent as HttpAgent, get as httpGet } from 'node:http';
 import { Agent as HttpsAgent, get as httpsGet } from 'node:https';
@@ -49,37 +47,6 @@ export async function unreachable(urls: string[], timeoutMs = 10_000): Promise<s
         request.on('error', () => resolve(false));
     })));
     return urls.filter((_, index) => ! reached[index]);
-}
-
-export interface TestAttempts {
-    /** The last attempt, which the run is scored on */
-    test: CommandResult;
-    attempts: number;
-    /** Every attempt failed while a probe failed too */
-    networkFailure: boolean;
-    /** What the last probe couldn't reach */
-    unreachable: string[];
-}
-
-/** npm test, run again up to `retries` more times, `delayMs` apart, while a probe fails after it fails. */
-export async function testWithRetries({ runTest, probe, wait, retries = 2, delayMs = 30_000 }: {
-    runTest: () => CommandResult,
-    probe: () => Promise<string[]>,
-    wait: (ms: number) => Promise<void>,
-    retries?: number,
-    delayMs?: number,
-}): Promise<TestAttempts> {
-    for (let attempt = 1; ; attempt++) {
-        const test = runTest();
-        if (test.exitCode === 0) {
-            return { test, attempts: attempt, networkFailure: false, unreachable: [] };
-        }
-        const down = await probe();
-        if (down.length === 0 || attempt > retries) {
-            return { test, attempts: attempt, networkFailure: down.length > 0, unreachable: down };
-        }
-        await wait(delayMs);
-    }
 }
 
 /**

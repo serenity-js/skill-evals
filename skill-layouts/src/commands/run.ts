@@ -239,12 +239,14 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 try {
                     const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
                     const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
-                    log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed`);
+                    log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed${
+                        record.trace.streamCutOff ? ', from a stream cut off at its last line' : '' }`);
                 }
                 catch (error) {
                     if (error instanceof StopsTheEvaluation) {
                         log(`${ ran }, stopped the evaluation: ${ error.message }`);
-                        throw error;
+                        const left = plan.length - planned.order;
+                        throw new StopsTheEvaluation(`${ error.message }${ left > 0 ? `; ${ left } of ${ counted(plan.length, 'run') } ${ left === 1 ? "wasn't" : "weren't" } started` : '' }`, { cause: error });
                     }
                     const why = whyOf(error as Error & { stderr?: unknown });
                     unscored.push({ id: planned.id, why });

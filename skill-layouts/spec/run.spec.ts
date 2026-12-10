@@ -195,6 +195,28 @@ describe('the run command', () => {
         );
     });
 
+    it("stops when the local API server doesn't answer the harness's probe after a run's npm test fails, and says how many runs it didn't start", async () => {
+        const failing: RunCasesDependencies['checks'] = (command, checkArgs, { logFile }) => (writeFileSync(logFile, ''), { exitCode: checkArgs.includes('test') ? 1 : 0, log: '', sandboxed: true });
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ checks: failing, probe: async urls => urls }))).rejects.toThrow(
+            "run aaaa0001: the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1; 1 of 2 runs wasn't started",
+        );
+        expect(started).toHaveLength(1);
+    });
+
+    it('says, of a run whose stream was cut off at its last line, that it was, as it scores it', async () => {
+        const cut: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, `${ testedStream }{"type":"sessionUp`);
+            return finished;
+        };
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: cut, log: message => logged.push(message) }));
+
+        expect(logged).toContain('1/1 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading fail, and 0 of the 0 rules that apply to its change passed, from a stream cut off at its last line');
+    });
+
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {
         await expect(runCases(args, dependencies({ checksSandboxProblems: () => [ 'sandbox-exec is macOS\'s, and this is linux' ] }))).rejects.toThrow(
             "nothing run: sandbox-exec is macOS's, and this is linux",

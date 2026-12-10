@@ -14,6 +14,7 @@ import type { Rule } from './rules.ts';
 import { modelProblem } from './runs.ts';
 import type { SkillDirectories } from './skill-directories.ts';
 import type { Case, Project } from './specs.ts';
+import type { Trace } from './streams.ts';
 import type { WorkingCopy } from './working-copy-paths.ts';
 
 /**
@@ -68,17 +69,25 @@ export class RunScoring {
         const { filesystem, results, models, skills, rules, versionOf } = this.dependencies;
         const files = results.run(planned.id);
 
-        // the stream first: one the adapter doesn't read, or another model, stops the scoring before the checks run
+        // the stream first: one the adapter doesn't read, or another model, stops the scoring before the checks run, and
+        // nothing of the run's is saved but the checks' logs, once they've run
         const stream = filesystem.readFile(files.stream);
         if (stream === undefined) {
             throw new Error(`the agent left no stream, in ${ files.stream }`);
         }
-        const trace = adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills });
+        let trace: Trace;
+        try {
+            trace = adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills });
+        }
+        catch (error) {
+            // an agent that crashed may have left no stream it could read, and its log says why
+            const exited = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: 1 });
+            throw exited === undefined ? error : new Error(`${ (error as Error).message }; ${ exited }: see ${ files.agentLog }`, { cause: error });
+        }
         const model = modelProblem(models[planned.agent], trace.models);
         if (model.stop) {
             throw new StopsTheEvaluation(`run ${ planned.id }: ${ model.stop }`);
         }
-        filesystem.writeFile(files.reply, trace.reply ? `${ trace.reply }\n` : '');
 
         const before = server.requests().length;
         const { tsc, test } = await this.checked(planned, found, project, performed.workingCopy, files, server.urls);
@@ -120,6 +129,7 @@ export class RunScoring {
                 testsSentTo: [ ...performed.testsSentTo ],
             },
         };
+        filesystem.writeFile(files.reply, trace.reply ? `${ trace.reply }\n` : '');
         results.saveResult(record);
         return record;
     }

@@ -15,11 +15,12 @@ The harness started as an evaluation of how a package should split its skills, w
 ## What you need
 
 - **Node.js 24** and **pnpm**, with `pnpm install` run in the repository's root
-- **macOS**, for `check-references`. It runs `tsc` and `npm test` on the reference solutions under `sandbox-exec`,
-  so they can't write outside the case's directory, read your home directory, or reach any host but `localhost`. Run
-  it from your own terminal: `sandbox-exec` can't start inside another sandbox, such as the one a coding agent runs its
-  shell commands in, so it refuses to run the checks there. Elsewhere, and inside another sandbox, it only runs them
-  given `--unsandboxed`
+- **macOS**, for `check-references` and `run`. They run `tsc` and `npm test`, on the reference solutions and on the
+  agents' runs, under `sandbox-exec`, so they can't write outside the case's or the run's directory, read your home
+  directory, or reach any host but `localhost`. Run them from your own terminal: `sandbox-exec` can't start inside
+  another sandbox, such as the one a coding agent runs its shell commands in, so they refuse to run the checks there.
+  Elsewhere, and inside another sandbox, `check-references` only runs them given `--unsandboxed`, and `run` doesn't
+  start
 - **A compiled clone of [serenity-js](https://github.com/serenity-js/serenity-js)**, for `check-references` and
   `run`, whose packages they pack
 - **A clone of [serenity-js-mocha-template](https://github.com/serenity-js/serenity-js-mocha-template)**, for
@@ -47,9 +48,10 @@ pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/ser
   takes `--template`, `--work` and `--unsandboxed`
 - `run <specs>` runs the agents on its cases: see [Running the agents](#running-the-agents). It needs
   `--serenity-js`, and takes `--agents`, `--repeats`, `--cases`, `--out`, `--template` and `--work`
-- `--unsandboxed` runs `tsc` and `npm test` without a sandbox where `sandbox-exec` isn't available: on another
-  system than macOS, or inside another sandbox. They then run with your user's access to your files and the network.
-  Where `sandbox-exec` can start, the checks run under it, with or without `--unsandboxed`
+- `--unsandboxed`, which only `check-references` takes, runs `tsc` and `npm test` without a sandbox where
+  `sandbox-exec` isn't available: on another system than macOS, or inside another sandbox. They then run with your
+  user's access to your files and the network. Where `sandbox-exec` can start, the checks run under it, with or without
+  `--unsandboxed`
 - `--work` is where the tarballs, the projects, and the working copies and homes of the checks and the runs go. By
   default, a directory in the system's temporary directory, outside any repository; for `run`, one of its own, named
   by when it started, so that another command doesn't replace what its runs start from
@@ -255,12 +257,14 @@ whose final line was cut off, as an agent stopped while it wrote leaves it, with
 with, is read without that line, and the run's `result.json` says so, as `trace.streamCutOff`. A stream the agent's
 adapter can't read, such as one with a line that isn't JSON before its last, makes the run one that couldn't be scored,
 which `run` names once it has tried them all, and fails, as it does for a run that couldn't be run. A stream that names
-another model than the one `config.json` pins stops the evaluation, as it is: the rest of the runs aren't started.
-Then `run` empties the project's `directories` in the working copy, so nothing the agent's own test runs left there can
-make a scenario pass, and runs `npx tsc --noEmit` and `npm test` there, sandboxed and without credentials, as
-`check-references` runs them, with their output in `tsc.log` and `test.log`. When `npm test` fails, the harness probes
-the APIs the case names, on the local API server, and when one doesn't answer, the evaluation stops, since every later
-run's tests would fail with it.
+another model than the one `config.json` pins stops the evaluation: the rest of the runs aren't started, and `run`
+says how many weren't, and what went wrong with those it tried. The results directory keeps what the runs before it
+left, and a new evaluation needs another `--out`. Then `run` empties the project's `directories` in the working copy,
+so nothing the agent's own test runs left there can make a scenario pass, and runs `npx tsc --noEmit` and `npm test`
+there, sandboxed and without credentials, as `check-references` runs them, with their output in `tsc.log` and
+`test.log`. When `npm test` fails, the harness probes the APIs the case names, on the local API server, and when one
+doesn't answer, the evaluation stops, as it does for another model, since every later run's tests would fail with it.
+A stream the agent's adapter can't read says when the agent exited with an error, and where its log is.
 
 A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
 an error before its time was up, or made no tool calls, whatever the checks say: one that made no tool calls left the
@@ -270,10 +274,10 @@ file's path in it, whichever package ships the skill, and, for a case that needs
 rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines,
 as the diff's hunks count them, and the project's TypeScript files as the run started, each as the harness's repository
 of the run has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without
-patterns isn't scored. A run whose agent, or whose code in one of the checks, replaced its working copy with a link,
-or made one of the project's `directories` a link out of it, couldn't be scored: the harness neither empties nor checks
-what the link leads to.
-`run` refuses to start where the harness can't sandbox its checks, as on Linux.
+patterns isn't scored. A run whose agent made one of the project's `directories` a link out of the working copy, or
+whose agent, or whose code in one of the checks, replaced the working copy with a link, couldn't be scored: the harness
+neither empties nor checks what the link leads to. `run` refuses to start where the harness can't sandbox its checks,
+as on Linux, or inside another sandbox.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
