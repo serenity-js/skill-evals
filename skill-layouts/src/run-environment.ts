@@ -84,8 +84,9 @@ export class RunEnvironment {
      * What the agent gets: the host's basics, with the run's HOME instead of the user's, the run's other homes and npm's
      * shared cache, the project's directories, and only that agent's credential: KIRO_API_KEY for Kiro,
      * COPILOT_GITHUB_TOKEN for Copilot. So neither agent sees the other's, or GH_TOKEN, or anything else the user's
-     * environment holds, such as cloud credentials. Its PATH is the host's without the directories in the user's home
-     * but `tools`', which the agent's sandbox may close, and where node could give up looking a command up, with EPERM.
+     * environment holds, such as cloud credentials. Its PATH is the host's with only the system's directories and
+     * `tools`', which the agent's sandbox lets it read, so that node doesn't give up looking a command up, with EPERM,
+     * and zsh says a command it can't find is missing.
      */
     forAgent(agent: Agent, homes: AgentHomes, host: NodeJS.ProcessEnv, tools: ToolDirectories): Record<string, string> {
         const path: Record<string, string> = host.PATH === undefined ? {} : { PATH: tools.pathFrom(host.PATH) };

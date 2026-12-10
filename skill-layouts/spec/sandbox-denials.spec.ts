@@ -208,6 +208,10 @@ describe('the hosts a sandbox blocked', () => {
         ])).toEqual([ 'api.mathjs.org' ]);
     });
 
+    it("are none of the local API server's, whose block is its environment's doing, not the tests'", () => {
+        expect(hostsBlockedIn([ 'Blocked by Kiro sandbox network policy: 127.0.0.1', 'Blocked by Kiro sandbox network policy: localhost', 'Blocked by Kiro sandbox network policy: LocalHost' ])).toEqual([]);
+    });
+
     it('are none of a run whose tests reached only the local API server', () => {
         expect(hostsBlockedIn([ '  ✔ supports calculating a single expression', '  2 passing' ])).toEqual([]);
     });

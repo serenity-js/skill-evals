@@ -362,8 +362,12 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   that way could name your home directory itself
 - **The system's directories the agents' `PATH` keeps are a fixed list.** They're taken to be open to the agents'
   sandboxes, as Kiro's "block" mode opens the system's tool folders, though which those are hasn't been checked
-  directory by directory. A command in another directory, such as Homebrew's `/opt/homebrew/bin`, isn't on the agents'
-  `PATH`, unless it's one of the tools
+  directory by directory. A command in another directory, such as Homebrew's `/opt/homebrew/bin` or Linux's `/snap/bin`,
+  isn't on the agents' `PATH`, unless it's one of the tools. That's so for Copilot too, though its sandbox lets shell
+  commands read every directory on `PATH`
+- **One blocked host in a run's tests excuses the run's lack of requests.** A run whose tests went to another host in
+  one call, and couldn't reach the local API server in another, is named as having sent its tests elsewhere, rather
+  than failing
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
   and the homes stay in `<work>` after the runs
 - **A refusal in a shell call that runs the tests counts as theirs unless another command in it names what was

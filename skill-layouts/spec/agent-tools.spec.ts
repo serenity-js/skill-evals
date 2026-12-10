@@ -76,7 +76,7 @@ describe("the tools the agents' shell commands run", () => {
         expect(new ToolFinder(nodeToolLookup()).find({ PATH: join(root, 'usr', 'bin'), HOME: home }).directories).toEqual([]);
     });
 
-    it("leave out of an agent's PATH the directories in the user's home that aren't the tools', and those that aren't absolute", () => {
+    it("leave out of an agent's PATH the directories that are neither the system's nor the tools', and those that aren't absolute", () => {
         const tools = ToolDirectories.of([ nvm() ], home);
         const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), join(nvm(), 'bin'), 'node_modules/.bin', join(root, 'usr', 'bin'), home, '/bin');
 

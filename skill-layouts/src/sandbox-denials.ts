@@ -4,6 +4,7 @@
 // is only named, and saved with the run's results, for its scoring.
 import { posix } from 'node:path';
 
+import { ALLOWED_HOSTS } from './agents/agent.ts';
 import { ShellCommand } from './shell-command.ts';
 
 /** One command of a shell call: its name, its arguments, the files its redirections name, and all its words */
@@ -302,8 +303,11 @@ export class SandboxDenial {
  * The hosts an agent's sandbox blocked, by the lines its tests printed, once each, in order, as Kiro's network policy
  * says it: `Blocked by Kiro sandbox network policy: api.mathjs.org`, which mocha's test prints when its request is
  * answered with it. Such a run sent its tests to another host than the local API server, as the sandbox kept it from
- * doing, which isn't an environment problem
+ * doing, which isn't an environment problem. The local API server's hosts are left out, in any case: the sandbox is to
+ * let the tests reach it, so a block of it is the environment's doing
  */
 export function hostsBlockedIn(lines: readonly string[]): string[] {
-    return [ ...new Set(lines.flatMap(line => [ ...line.matchAll(/Blocked by Kiro sandbox network policy: ([\w.-]+)/g) ].map(([ , host ]) => host))) ];
+    const hosts = lines.flatMap(line => [ ...line.matchAll(/Blocked by Kiro sandbox network policy: ([\w.-]+)/g) ].map(([ , host ]) => host));
+    // a block of the local API server, which the sandbox is to let the tests reach, is the environment's doing
+    return [ ...new Set(hosts.filter(host => ! ALLOWED_HOSTS.includes(host.toLowerCase()))) ];
 }

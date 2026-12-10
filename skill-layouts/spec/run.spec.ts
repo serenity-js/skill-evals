@@ -269,6 +269,19 @@ describe('the run command', () => {
         expect(shell.testCommands).toHaveLength(2);
     });
 
+    it('fails on a run whose tests the sandbox kept from the local API server itself', async () => {
+        const blocked: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, fixture('kiro-v3.run-7f0d7fcf.jsonl').replaceAll('api.mathjs.org', '127.0.0.1'));
+            requests.pop();
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: blocked }))).rejects.toThrow(
+            "aaaa0001 (kiro on greet-a-visitor: it ran, or tried to run, the project's tests, and they made no request of the local API server)",
+        );
+    });
+
     it("fails on a run that ran the project's tests, but made no request of the local API server", async () => {
         // 364288ba ran npm test, as its stream says; had no request reached the server, its environment would be why
         const unreached: StartAgent = async (command, agentArgs, options) => {
@@ -334,7 +347,7 @@ describe('the run command', () => {
         expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/usr/bin:/bin'));
     });
 
-    it("lets Kiro's and Copilot's sandboxed commands read the tools it finds, and gives every agent a PATH without the user's other directories in their home", async () => {
+    it("lets Kiro's and Copilot's sandboxed commands read the tools it finds, and gives every agent a PATH of only the system's directories and the tools'", async () => {
         const host = { PATH: '/home/user/.sdkman/candidates/java/current/bin:/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
 
         await runCases(args, dependencies({ host }));

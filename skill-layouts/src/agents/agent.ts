@@ -3,8 +3,7 @@
 import type { ToolDirectories } from '../agent-tools.ts';
 import type { SandboxDenial } from '../sandbox-denials.ts';
 import type { SkillDirectories } from '../skill-directories.ts';
-import type { ShellCall } from '../streams.ts';
-import type { Trace } from '../streams.ts';
+import type { ShellCall, Trace } from '../streams.ts';
 
 /**
  * The hosts the agents' sandboxes let shell commands reach: the local API server, which stands in for the template's

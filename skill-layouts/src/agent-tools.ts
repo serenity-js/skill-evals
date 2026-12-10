@@ -2,7 +2,7 @@
 // sandbox closes the filesystem, but for the run's directory, the system's tool folders and what its rules allow, so
 // the run's Kiro settings allow reads of these. Node.js gives up looking a command up on PATH with EPERM at an entry
 // the sandbox refuses, such as sdkman's ~/.sdkman/candidates/java/current/bin, whose current is a link, so the agents'
-// PATH leaves out the other directories in the user's home, and has the tools' directories as they resolve.
+// PATH has only the system's directories and the tools', as they resolve.
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -157,8 +157,8 @@ export class ToolFinder {
 
     /**
      * Where `command` is, in the first of `host.PATH`'s absolute directories that has it, as a shell would find it,
-     * links unresolved, or `undefined`. The agents are started from where this finds them, since their PATH leaves out
-     * the directories in the user's home that aren't the tools', which the agents' CLIs may be installed in.
+     * links unresolved, or `undefined`. The agents are started from where this finds them, since their PATH has only the
+     * system's directories and the tools', and the agents' CLIs may be installed elsewhere, such as in ~/.local/bin.
      */
     locate(command: string, host: NodeJS.ProcessEnv): string | undefined {
         return (host.PATH ?? '').split(delimiter)
