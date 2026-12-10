@@ -113,8 +113,8 @@ describe('a refusal of the sandbox', () => {
         expect(refused('cd sub', '/x/sub/w')).toBe(false);
         expect(refused('cd /a && cd /b && cd -', '/b/w')).toBe(false);
         expect(refused('cd /a && cd', '/a/w')).toBe(false);
-        expect(refused('cd /a && cd ~/p', '/a/w')).toBe(false);
-        expect(refused('cd /a && cd $PROJECT', '/a/w')).toBe(false);
+        expect(refused('cd /a && cd ~', '/a/~/w')).toBe(false);
+        expect(refused('cd /a/b && cd $X/..', '/a/b/w')).toBe(false);
         expect(refused('cd /a && pushd c && popd', '/a/c/w')).toBe(false);
     });
 

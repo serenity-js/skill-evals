@@ -183,9 +183,10 @@ describe('the run command', () => {
     });
 
     it("names, but doesn't fail on, the runs whose sandbox refused only commands other than the project's tests and type check, and saves what it refused in their results", async () => {
+        let refusing = [ 'aaaa0003' ];
         const mocking: StartAgent = async (command, agentArgs, options) => {
             const finished = await agent(command, agentArgs, options);
-            if (options.cwd.endsWith('aaaa0003')) {
+            if (/aaaa000[34]$/.test(options.cwd) && refusing.includes(options.cwd.slice(-8))) {
                 // as in a run whose agent wrote a mock server to /tmp, to check its assertion fails, and whose tests then ran
                 writeFileSync(options.stdout, `${ [
                     { type: 'runStarted', data: { payloadSchema: 'acp' } },
@@ -200,7 +201,16 @@ describe('the run command', () => {
         await runCases(args, dependencies({ startAgent: mocking, log: message => logged.push(message) }));
 
         expect(logged).toContain('3/4 aaaa0003: kiro on greet-a-visitor, exit 0, 0 s, and its sandbox refused other commands: zsh:1: operation not permitted: /tmp/mock.js');
-        expect(logged.at(-1)).toBe("1 of 4 runs' sandboxes refused commands other than the project's tests and type check, as their results say: aaaa0003 (kiro on greet-a-visitor: zsh:1: operation not permitted: /tmp/mock.js)");
+        expect(logged.at(-1)).toBe("1 of 4 runs was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: zsh:1: operation not permitted: /tmp/mock.js)");
+
+        logged.length = 0;
+        await runCases({ ...args, out: join(root, 'one'), agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: mocking, randomness: scripted([ 'aaaa0003' ]), log: message => logged.push(message) }));
+        expect(logged.at(-1)).toBe("1 of 1 run was refused commands other than the project's tests and type check, as its results say: aaaa0003 (kiro on greet-a-visitor: zsh:1: operation not permitted: /tmp/mock.js)");
+
+        logged.length = 0;
+        refusing = [ 'aaaa0003', 'aaaa0004' ];
+        await runCases({ ...args, out: join(root, 'two') }, dependencies({ startAgent: mocking, log: message => logged.push(message) }));
+        expect(logged.at(-1)).toMatch(/^2 of 4 runs were refused commands other than the project's tests and type check, as their results say: aaaa0003 \(kiro on greet-a-visitor: .*\), aaaa0004 \(/);
         const results = new ResultsDirectory(args.out, nodeFilesystem());
         expect(JSON.parse(readFileSync(results.run('aaaa0003').sandboxDenials, 'utf8'))).toEqual([
             { command: 'cat > /tmp/mock.js <<EOF\nEOF', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
@@ -222,7 +232,7 @@ describe('the run command', () => {
         expect(started).toHaveLength(4);
     });
 
-    it("names the runs that couldn't be run, and those that had problems with their environment, together", async () => {
+    it("names the runs that couldn't be run, and those that couldn't run the project's tests, together", async () => {
         const troubled: StartAgent = async (command, agentArgs, options) => {
             const id = options.cwd.split('/').at(-1);
             if (id === 'aaaa0002') {

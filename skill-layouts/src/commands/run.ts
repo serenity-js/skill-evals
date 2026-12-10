@@ -169,7 +169,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         }
     });
     if (refused.length > 0) {
-        log(`${ refused.length } of ${ counted(plan.length, 'run') }' sandboxes refused commands other than the project's tests and type check, as their results say: ${
+        const one = refused.length === 1;
+        log(`${ refused.length } of ${ counted(plan.length, 'run') } ${ one ? 'was' : 'were' } refused commands other than the project's tests and type check, as ${ one ? 'its' : 'their' } results say: ${
             refused.map(({ id, what, denials }) => `${ id } (${ what }: ${ said(denials) })`).join(', ') }`);
     }
     const reports = [
