@@ -104,6 +104,20 @@ describe('a refusal of the sandbox', () => {
         expect(refused('node gen.js --out=/tmp/x.json && npm test', "Error: EPERM: operation not permitted, open '/tmp/x.json'")).toBe(false);
     });
 
+    it("isn't the tests' when the directory they ran in can't be told, and another command makes the one refused", () => {
+        const refused = (moves: string, directory: string) =>
+            SandboxDenial.of(`${ moves } && mkdir -p ${ directory } && npm test`, `Error: EPERM: operation not permitted, open '${ directory }/x'`).keepsChecksFromRunning();
+
+        expect(refused('cd /a/b && cd ..', '/a/w')).toBe(true);
+        expect(refused('cd /a && cd -P c', '/a/c/w')).toBe(true);
+        expect(refused('cd sub', '/x/sub/w')).toBe(false);
+        expect(refused('cd /a && cd /b && cd -', '/b/w')).toBe(false);
+        expect(refused('cd /a && cd', '/a/w')).toBe(false);
+        expect(refused('cd /a && cd ~/p', '/a/w')).toBe(false);
+        expect(refused('cd /a && cd $PROJECT', '/a/w')).toBe(false);
+        expect(refused('cd /a && pushd c && popd', '/a/c/w')).toBe(false);
+    });
+
     it("isn't the tests' when another command in a shell's -c names what was refused, as at the top", () => {
         expect(SandboxDenial.of("sh -c 'cat > /tmp/mock.js <<EOF\nEOF\nnpm test'", 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });

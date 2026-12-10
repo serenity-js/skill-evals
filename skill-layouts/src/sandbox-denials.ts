@@ -118,7 +118,7 @@ const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`
 const SETTINGS = new Set([ 'cd', 'pushd', 'popd', 'export', 'declare', 'typeset', 'set', 'unset', 'source', '.' ]);
 
 /** The commands that move to the directory they name, where the commands after them run */
-const MOVES = new Set([ 'cd', 'pushd' ]);
+const MOVES = new Set([ 'cd', 'pushd', 'popd' ]);
 
 /** The commands that make the directories or files they name, so that a refusal of something in one is theirs */
 const WRITERS = new Set([ 'mkdir', 'cp', 'mv', 'touch', 'tee', 'install', 'ln', 'rsync' ]);
@@ -170,8 +170,12 @@ export class SandboxDenial {
         const lastCheck = commands.findLastIndex(runsChecks);
         const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name))
             .reduce<string | undefined>((at, move) => {
-                const [ to ] = move.args.filter(arg => ! arg.startsWith('-'));
-                return to === undefined ? at : to.startsWith('/') ? posix.resolve(to) : at === undefined ? undefined : posix.resolve(at, to);
+                const [ to ] = move.args.filter(arg => arg === '-' || ! arg.startsWith('-'));
+                // a move back, home, or to where a variable says, such as cd -, cd, cd ~ or popd, leads where it can't be told
+                if (move.name === 'popd' || to === undefined || to === '-' || /^[~$]/.test(to)) {
+                    return undefined;
+                }
+                return to.startsWith('/') ? posix.resolve(to) : at === undefined ? undefined : posix.resolve(at, to);
             }, undefined);
         const theirs = checks.some(check => mentions(check, paths)) || (ranIn !== undefined && paths.some(path => isIn(path, ranIn)));
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
