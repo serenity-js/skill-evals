@@ -93,6 +93,7 @@ describe('a refusal of the sandbox', () => {
         expect(refused('mkdir -p /tmp/foo && TMPDIR=/tmp/foo npm test', "Error: EPERM: operation not permitted, mkdtemp '/tmp/foo/abc'")).toBe(true);
         expect(refused('cp -r . /tmp/work && cd /tmp/work && npm test', "Error: EPERM: operation not permitted, mkdir '/tmp/work/node_modules/.cache/ts-node'")).toBe(true);
         expect(refused('mkdir -p /tmp/proj && cd /tmp/proj && npx tsc', "error TS5033: Could not write file '/tmp/proj/lib/a.js': EPERM: operation not permitted")).toBe(true);
+        expect(refused('cd /Users/me/p && mkdir -p /Users/me/p/sub/node_modules/.cache && cd sub && npm test', "Error: EPERM: operation not permitted, open '/Users/me/p/sub/node_modules/.cache/x'")).toBe(true);
     });
 
     it("isn't the tests' when another command writes the path that was refused from a script or an option's value", () => {

@@ -2,6 +2,8 @@
 // was in. A refusal in the project's tests or type check means they couldn't run, so the run's results don't show what
 // the agent could do; any other, such as of a mock server the agent wrote to /tmp, is the agent's own business, and
 // is only named, and saved with the run's results, for its scoring.
+import { posix } from 'node:path';
+
 import { ShellCommand } from './shell-command.ts';
 
 /** One command of a shell call: its name, its arguments, the files its redirections name, and all its words */
@@ -163,10 +165,15 @@ export class SandboxDenial {
         const commands = commandsOf(command);
         const checks = commands.filter(runsChecks);
         const paths = pathsIn(line);
-        // the directory the call last moves to before its last check, where the checks run, and so write
+        // the directory the call last moves to before its last check, each move from where the one before it led, where
+        // the checks run, and so write
         const lastCheck = commands.findLastIndex(runsChecks);
-        const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name)).at(-1)?.args.flatMap(arg => pathsIn(arg)) ?? [];
-        const theirs = checks.some(check => mentions(check, paths)) || paths.some(path => ranIn.some(directory => isIn(path, directory)));
+        const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name))
+            .reduce<string | undefined>((at, move) => {
+                const [ to ] = move.args.filter(arg => ! arg.startsWith('-'));
+                return to === undefined ? at : to.startsWith('/') ? posix.resolve(to) : at === undefined ? undefined : posix.resolve(at, to);
+            }, undefined);
+        const theirs = checks.some(check => mentions(check, paths)) || (ranIn !== undefined && paths.some(path => isIn(path, ranIn)));
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
         return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && ! elsewhere));
     }
