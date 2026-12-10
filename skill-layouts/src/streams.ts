@@ -13,6 +13,7 @@
 // by hand, in the recorded events' shapes, and keeps what 1.0.114 doesn't send but its documentation does:
 // assistant.usage events, with their tokens. 1.0.114 names the model in model.call_start and
 // session.auto_mode_resolved instead, and reports no tokens.
+import { SandboxDenial } from './sandbox-denials.ts';
 import { ShellCommand } from './shell-command.ts';
 import { escaped, type SkillDirectories } from './skill-directories.ts';
 
@@ -328,8 +329,11 @@ function denialsIn(outputs: string[], workingCopy: readonly string[]): string[] 
     return [ ...new Set(cleanedLines(outputs).filter(line => isDenial(line, workingCopy)).map(cut)) ];
 }
 
+/** `denials` once each, by their command and line, in order */
+const distinct = (denials: SandboxDenial[]) => [ ...new Map(denials.map(denial => [ `${ denial.command }\n${ denial.line }`, denial ])).values() ];
+
 /** What Kiro's sandbox refused its shell commands, its calls of kind "execute", by what their content and raw output say */
-export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
+export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[] {
     const calls = new Map<string, Update[]>();
     for (const event of parsedLines(stream).filter(event => event.type === 'sessionUpdate')) {
         const update = (((event.data ?? {}) as Update).update ?? {}) as Update;
@@ -337,9 +341,12 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
             calls.set(text(update.toolCallId), [ ...calls.get(text(update.toolCallId)) ?? [], update ]);
         }
     }
-    return denialsIn([ ...calls.values() ]
+    return distinct([ ...calls.values() ]
         .filter(updates => updates.some(update => update.kind === 'execute'))
-        .flatMap(updates => updates.flatMap(update => stringsIn([ update.content, update.rawOutput ]))), workingCopy);
+        .flatMap(updates => {
+            const command = text(updates.map(update => ((update.rawInput ?? {}) as Record<string, unknown>).command).findLast(command => typeof command === 'string'));
+            return denialsIn(updates.flatMap(update => stringsIn([ update.content, update.rawOutput ])), workingCopy).map(line => SandboxDenial.of(command, line));
+        }));
 }
 
 /**
@@ -349,7 +356,7 @@ export function kiroSandboxDenials(stream: string, workingCopy: readonly string[
  * itself. A command whose every line that says an operation wasn't permitted names only paths in the working copy
  * isn't one
  */
-export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): string[] {
+export function copilotSandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[] {
     const events = parsedLines(stream);
     const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
     const commands = new Map(events
@@ -364,7 +371,8 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
     const denials = events
         .filter(event => event.type === 'tool.execution_complete' && commands.has(text(data(event).toolCallId)))
         .flatMap(event => {
-            const found = denialsIn(outputOf(event), workingCopy);
+            const command = commands.get(text(data(event).toolCallId))!;
+            const found = denialsIn(outputOf(event), workingCopy).map(line => SandboxDenial.of(command, line));
             const properties = ((data(event).toolTelemetry ?? {}) as Record<string, unknown>).properties as Record<string, unknown> | undefined;
             if (found.length > 0 || properties?.shell_error_category !== 'sandbox_denied') {
                 return found;
@@ -376,9 +384,9 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
             if (refusals.length > 0 && refusals.every(line => isDenialInside(line, workingCopy))) {
                 return [];
             }
-            return [ cut(said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ commands.get(text(data(event).toolCallId)) }`)) ];
+            return [ SandboxDenial.of(command, cut(said.at(-1) ?? cleaned(`Copilot's sandbox denied ${ command }`))) ];
         });
-    return [ ...new Set(denials) ];
+    return distinct(denials);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

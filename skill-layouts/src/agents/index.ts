@@ -34,10 +34,10 @@ export function versionOf(adapter: Pick<AgentAdapter, 'executable'>, runCommand:
 }
 
 /**
- * A run's homes: its HOME, instead of the user's, npm's cache, which every run shares, and each agent's home, keyed by
+ * A run's homes: its HOME, instead of the user's, its TMPDIR, instead of the system's, npm's cache, which every run shares, and each agent's home, keyed by
  * its home variable, such as KIRO_HOME, with the agent's constant variables, such as COPILOT_AUTO_UPDATE.
  */
-export type AgentHomes = { HOME: string, npm_config_cache: string } & Record<string, string>;
+export type AgentHomes = { HOME: string, TMPDIR: string, npm_config_cache: string } & Record<string, string>;
 
 /**
  * Empty homes for a run, in `directory`, and npm's cache in `npmCache`, which is kept, since every run shares it. Every
@@ -49,18 +49,21 @@ export function prepareAgentHomes(directory: string, npmCache: string, tools: To
     rmSync(directory, { recursive: true, force: true });
     const homes = agentHomesIn(directory, npmCache);
     mkdirSync(homes.HOME, { recursive: true });
+    mkdirSync(homes.TMPDIR, { recursive: true });
     mkdirSync(homes.npm_config_cache, { recursive: true });
+    // where the run's shell commands write, but its working copy: its own HOME and TMPDIR, so that /tmp stays closed
+    const writable = [ homes.HOME, homes.TMPDIR, homes.npm_config_cache ];
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         mkdirSync(homes[adapter.homeVariable], { recursive: true });
-        adapter.prepareHome(homes[adapter.homeVariable], tools);
+        adapter.prepareHome(homes[adapter.homeVariable], tools, writable);
     }
     return homes;
 }
 
 /** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
 function agentHomesIn(directory: string, npmCache: string): AgentHomes {
-    const homes: AgentHomes = { HOME: join(directory, 'home'), npm_config_cache: npmCache };
+    const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: join(directory, 'tmp'), npm_config_cache: npmCache };
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         Object.assign(homes, { [adapter.homeVariable]: join(directory, adapter.id) }, adapter.environment);

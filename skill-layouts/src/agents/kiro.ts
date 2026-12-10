@@ -14,7 +14,7 @@ export const kiro: AgentAdapter<'kiro'> = {
     }),
     homeVariable: 'KIRO_HOME',
     environment: {},
-    prepareHome: (home, tools) => {
+    prepareHome: (home, tools, writable) => {
         mkdirSync(join(home, 'settings'), { recursive: true });
         // the common package registries, for npm install, and sandbox_network rules for the local API server. fsMode is
         // pinned to "block", which Kiro uses when it's left out: shell commands read only the run's directory, the
@@ -32,6 +32,12 @@ export const kiro: AgentAdapter<'kiro'> = {
                 `    match: [${ tools.directories.map(directory => JSON.stringify(`${ directory }/**`)).join(', ') }]`,
                 '    effect: allow',
             ],
+            // where the shell commands write: the run's own HOME, TMPDIR and npm's cache, wherever --work is
+            ...[ 'fs_read', 'fs_write' ].flatMap(capability => [
+                `  - capability: ${ capability }`,
+                `    match: [${ writable.map(directory => JSON.stringify(`${ directory }/**`)).join(', ') }]`,
+                '    effect: allow',
+            ]),
             '',
         ].join('\n'));
     },

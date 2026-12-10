@@ -6,11 +6,12 @@ import { adapterOf, type Agent, type AgentHomes } from './agents/index.ts';
 import { type ApiServerUrls, fillInUrls } from './api-server.ts';
 import type { CaseProjects } from './case-references.ts';
 import type { Finished } from './child-processes.ts';
-import type { Filesystem } from './filesystem.ts';
+import { type Filesystem, writeJsonTo } from './filesystem.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun } from './results/schemas.ts';
 import { RunEnvironment } from './run-environment.ts';
 import { exclusionsOf, type RunRepository } from './run-repository.ts';
+import type { SandboxDenial } from './sandbox-denials.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
 
@@ -51,8 +52,8 @@ export interface PerformedRun extends Finished {
     readonly id: string;
     /** The names of the variables the agent's environment held, sorted, without their values, for the run's record */
     readonly environment: readonly string[];
-    /** What the agent's sandbox refused its shell commands, by the lines of their output that say so */
-    readonly sandboxDenials: readonly string[];
+    /** What the agent's sandbox refused its shell commands, by the lines of their output that say so, as its results save them */
+    readonly sandboxDenials: readonly SandboxDenial[];
 }
 
 export interface AgentRunsDependencies {
@@ -150,6 +151,7 @@ export class AgentRuns {
         }
         const workingCopy = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
         const sandboxDenials = adapterOf(planned.agent).sandboxDenials(filesystem.readFile(files.stream) ?? '', workingCopy);
+        writeJsonTo(filesystem, files.sandboxDenials, sandboxDenials);
         return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials };
     }
 }

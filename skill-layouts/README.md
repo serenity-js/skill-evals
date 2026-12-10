@@ -166,10 +166,10 @@ takes a fingerprint of the project then.
 
 Each run is refused unless the project still has that fingerprint, since an earlier run's agent may have changed it.
 Once one has, every later run is refused, and the error names each. Otherwise the run gets a copy of the project, with
-its modes, refused unless it has that fingerprint too, with its case's project laid over it, as `check-references`
-lays it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`. The copy is committed
-twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in the
-harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
+its modes, refused unless it has that fingerprint too, with its case's project laid over it, as `check-references` lays
+it, in `<work>/runs/<id>/`, and homes of its own, and a `TMPDIR` of its own, in `<work>/homes/<id>/`. The copy is
+committed twice: in a repository of its own, in it, as a user's project has, which the agent may use as it likes, and in
+the harness's, outside it, in `<work>/repositories/`. The agent's sandbox may let it write there, as it lets it write
 anywhere in `<work>`, so the harness refuses the run's diff when its repository changed during the run, as it does when
 the agent left a repository of its own in the working copy, which would hide its files, and refuses to start a run whose
 working copy has a `.git` already. The agent starts there with the case's prompt, the model `config.json` pins, and the
@@ -186,30 +186,34 @@ directories on `PATH` they're in, and the `bin` and `lib/node_modules` of the in
 `~/.nvm/versions/node/v24.11.0/bin` for its `bin/node`, and npm's own directory for `npm` and `npx`. A command that
 resolves to anything else, such as a version manager's shim, adds only the directory its executable is in. Kiro's
 sandbox runs with `fsMode` set to `"block"`, which closes your home directory to shell commands, so the run's Kiro
-settings allow reads of those directories, and nothing more. Copilot's sandbox lets them read the directories on your
-`PATH`, by default, but not where a link in one leads, such as npm's `bin/npm` to `lib/node_modules/npm`, so the run's
-Copilot settings name the same directories, as `sandbox.userPolicy.filesystem.readonlyPaths`. The tool directories never
-include `/`, nor your home directory itself, or a directory it's in, as `HOME` names it or as your account has it, nor a
-directory that resolves to one of them through links. Each agent gets your `PATH` without its other directories in your
-home, or its relative ones, and with the tools' directories as they resolve, where your `PATH` reaches them through a
-link, as fnm's does: Node.js gives up looking a command up, with `spawn EPERM`, at an entry the sandbox refuses, such as
-sdkman's `~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from
-where your `PATH` has them.
+settings allow reads of those directories, and writes only in the run's own `HOME`, `TMPDIR` and npm's cache, besides
+the working copy, so `/tmp` stays closed. Copilot's sandbox lets them read the directories on your `PATH`, by default,
+but not where a link in one leads, such as npm's `bin/npm` to `lib/node_modules/npm`, so the run's Copilot settings name
+the same directories, as `sandbox.userPolicy.filesystem.readonlyPaths`. The tool directories never include `/`, nor your
+home directory itself, or a directory it's in, as `HOME` names it or as your account has it, nor a directory that
+resolves to one of them through links. Each agent gets your `PATH` without its other directories in your home, or its
+relative ones, and with the tools' directories as they resolve, where your `PATH` reaches them through a link, as fnm's
+does: Node.js gives up looking a command up, with `spawn EPERM`, at an entry the sandbox refuses, such as sdkman's
+`~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from where your
+`PATH` has them.
 
-A run whose environment may have kept its agent from doing what it tried is still saved, but `run` names it once it has
-tried them all, and fails, as it does for a run that couldn't be run. That's a run whose case names an API, but which
-made no request of the local API server, which the project's tests call, perhaps because the agent didn't run them, or
-they couldn't reach it. And it's a run whose agent's sandbox refused its shell commands, as the lines of their output
-say, or the agent's stream marks them: a process that couldn't be started for want of permission, as Node.js says it,
-such as `Error: spawn EPERM`, a path outside the working copy that a command wasn't permitted, such as `npm error Cannot
-read package config …: operation not permitted`, and a command Copilot's telemetry says its sandbox denied, as its
-`shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed, whatever it says, or
-else by the command, unless every line it printed that says an operation wasn't permitted names only paths in the
-working copy.
+A run that couldn't run the project's tests is still saved, but `run` names it once it has tried them all, and fails, as
+it does for a run that couldn't be run: a run whose case names an API, but which made no request of the local API
+server, which the project's tests call, perhaps because the agent didn't run them, or they couldn't reach it, and a run
+whose agent's sandbox refused the project's tests or type check, in a command that runs `npm test`, or another package
+manager's, `tsc` or `mocha`, as itself or with `npx`, `cross-env` or a package manager's `run` or `exec`. Any other
+refusal, such as of a mock server the agent wrote to `/tmp`, is named once they've all been tried, and doesn't fail
+`run`. Every refusal is saved, with its command, in the run's `sandbox-denials.json`, for its scoring. A refusal is a
+line of a shell command's output that says so, or a command the agent's stream marks as refused: a process that couldn't
+be started for want of permission, as Node.js says it, such as `Error: spawn EPERM`, a path outside the working copy
+that a command wasn't permitted, such as `npm error Cannot read package config …: operation not permitted`, and a
+command Copilot's telemetry says its sandbox denied, as its `shell_error_category` of `sandbox_denied`, which `run`
+names by the last line the command printed, whatever it says, or else by the command, unless every line it printed that
+says an operation wasn't permitted names only paths in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
-log and each run's `stream.jsonl`, `agent.log` and `diff.patch`; scoring them comes next.
+log and each run's `stream.jsonl`, `agent.log`, `diff.patch` and `sandbox-denials.json`; scoring them comes next.
 
 ## The local API server
 
@@ -258,7 +262,7 @@ condition: one build of the packages, with or without their skills:
 ├── summary.json  summary.md
 └── runs/<id>/
     ├── result.json      the run
-    └── stream.jsonl  agent.log  diff.patch  reply.md  tsc.log  test.log  test.<n>.log
+    └── stream.jsonl  agent.log  diff.patch  sandbox-denials.json  reply.md  tsc.log  test.log  test.<n>.log
 ```
 
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
@@ -309,11 +313,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   credentials your environment holds, but they can read your files, such as the tokens in `~/.npmrc`. Another `HOME`
   wouldn't stop them: Node.js's `os.userInfo()` gives them yours. The commands that prepare a project should run in a
   sandbox that keeps them out of your home directory
-- **Kiro's shell commands can only write in the run's directory and `TMPDIR`.** Each run's `HOME` and npm's cache are
-  in `--work`, so a `--work` outside `TMPDIR`, which is where it is by default, may leave them closed, and npm adds the
-  `node_modules/.bin` of every directory above the project to `PATH`, which may be in your home directory, where one
-  reached through a link could stop node's lookup again. `run` should refuse such a `--work`, or allow it in the run's
-  Kiro settings
+- **npm adds the `node_modules/.bin` of every directory above the project to `PATH`.** With a `--work` in your home
+  directory, they're in it too, and one reached through a link could stop node's lookup with `spawn EPERM` again. Each
+  run's shell commands write in its working copy, and in its own `HOME`, `TMPDIR` and npm's cache, which the agents'
+  settings allow wherever `--work` is, but `run` should refuse a `--work` in your home directory
 - **Node.js from a version manager's shims, such as asdf's, mise's or Volta's, likely won't start in Kiro's runs.** A
   shim finds its installations through `HOME`, which is the run's own, in data directories in your home, which Kiro's
   sandbox closes. `run` lets shell commands read only the shim's own directory, and reports the runs that can't start

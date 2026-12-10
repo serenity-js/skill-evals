@@ -448,7 +448,7 @@ describe("what an agent's sandbox refused its shell commands", () => {
             update({ sessionUpdate: 'tool_call', toolCallId: id, kind, title, rawInput, status: 'pending' }),
             update({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed', ...output }),
         ];
-        const denials = (stream: string) => adapterOf('kiro').sandboxDenials(stream, workingCopy);
+        const denials = (stream: string) => adapterOf('kiro').sandboxDenials(stream, workingCopy).map(String);
 
         it("are the processes its shell commands' output says couldn't be spawned, once each, in order, whether in their content or in their raw output", () => {
             const stream = lines(
@@ -499,13 +499,27 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(denials(stream)).toEqual([]);
         });
 
+        it("are each said with the command that was refused, and whether it kept the project's tests or type check from running", () => {
+            // as in a run whose agent wrote a mock server to /tmp, to check its assertion fails, and whose tests then ran
+            const stream = lines(
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                ...call('1', 'execute', 'Run Command', { command: "cat > /tmp/mock.js <<'EOF'\nrequire('http').createServer().listen(4999)\nEOF" }, { rawOutput: 'zsh:1: operation not permitted: /tmp/mock.js' }),
+                ...call('2', 'execute', 'Run Command', { command: 'npm test 2>&1 | tail -5' }, { rawOutput: `> mocha\n\n${ mocha }` }),
+            );
+
+            expect(JSON.parse(JSON.stringify(adapterOf('kiro').sandboxDenials(stream, workingCopy)))).toEqual([
+                { command: "cat > /tmp/mock.js <<'EOF'\nrequire('http').createServer().listen(4999)\nEOF", line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
+                { command: 'npm test 2>&1 | tail -5', line: 'Error: spawn EPERM', keepsChecksFromRunning: true },
+            ]);
+        });
+
         it('are none of the refusals in a working copy whose path has a space in it', () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: [
                 "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e/notes.md'",
                 "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e-other/notes.md'",
             ].join('\n') }));
 
-            expect(adapterOf('kiro').sandboxDenials(stream, [ '/Users/user/My Runs/89f7d87e' ])).toEqual([
+            expect(adapterOf('kiro').sandboxDenials(stream, [ '/Users/user/My Runs/89f7d87e' ]).map(String)).toEqual([
                 "Error: EPERM: operation not permitted, open '/Users/user/My Runs/89f7d87e-other/notes.md'",
             ]);
         });
@@ -572,7 +586,7 @@ describe("what an agent's sandbox refused its shell commands", () => {
             } },
         ];
         const annotation = '<this failure may be caused by the active sandbox policy. Do not attempt workarounds. If you suspect the sandbox blocked this, ask the user to review their sandbox policy.>';
-        const denials = (stream: string) => adapterOf('copilot').sandboxDenials(stream, workingCopy);
+        const denials = (stream: string) => adapterOf('copilot').sandboxDenials(stream, workingCopy).map(String);
 
         it("are what its shell commands' output says the sandbox refused, whether they succeeded or failed", () => {
             const stream = lines(
@@ -634,7 +648,7 @@ describe("what an agent's sandbox refused its shell commands", () => {
         });
 
         it('are what a recorded stream says its sandbox denied', () => {
-            expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.smoke-e3c01675.jsonl'), [ '/home/user/skill-layouts-work/runs/e3c01675' ]))
+            expect(adapterOf('copilot').sandboxDenials(fixture('copilot-cli.smoke-e3c01675.jsonl'), [ '/home/user/skill-layouts-work/runs/e3c01675' ]).map(String))
                 .toEqual([ "fatal: unable to access '/home/user/.gitconfig': Operation not permitted" ]);
         });
     });

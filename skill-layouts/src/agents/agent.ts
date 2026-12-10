@@ -1,6 +1,7 @@
 // What the harness needs to know about an agent to run it, and to read what it did: one adapter per agent, in a module
 // of its own, registered in index.ts.
 import type { ToolDirectories } from '../agent-tools.ts';
+import type { SandboxDenial } from '../sandbox-denials.ts';
 import type { SkillDirectories } from '../skill-directories.ts';
 import type { Trace } from '../streams.ts';
 
@@ -23,8 +24,11 @@ export interface AgentAdapter<Id extends string = string> {
     readonly homeVariable: string;
     /** Constant variables every run gets for this agent, such as COPILOT_AUTO_UPDATE=false */
     readonly environment: Readonly<Record<string, string>>;
-    /** Writes the agent's settings, with its sandbox on, and letting its shell commands run `tools`, into its empty home */
-    prepareHome(home: string, tools: ToolDirectories): void;
+    /**
+     * Writes the agent's settings into its empty home, with its sandbox on, letting its shell commands read `tools`,
+     * and write in `writable`, the run's own HOME, TMPDIR and npm's cache, as well as in the working copy
+     */
+    prepareHome(home: string, tools: ToolDirectories, writable: readonly string[]): void;
     /** The variables the agent authenticates with, without the user's login */
     readonly credentials: readonly string[];
     /** The agent's credential in the user's environment, the only one its runs get */
@@ -42,7 +46,7 @@ export interface AgentAdapter<Id extends string = string> {
      * stream marks as refused. Lines that don't parse are skipped, so a stream cut off at its last line still says
      * what's in the rest.
      */
-    sandboxDenials(stream: string, workingCopy: readonly string[]): string[];
+    sandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[];
     /**
      * Where the agent finds skills, and how a user links their dependencies' skills for it with `npx skills`:
      * - reads: the project directories the agent reads skills from

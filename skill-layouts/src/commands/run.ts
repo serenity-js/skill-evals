@@ -19,6 +19,7 @@ import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirector
 import { ResultsDirectory } from '../results/results-directory.ts';
 import { RunRepository } from '../run-repository.ts';
 import { preflightProblems } from '../runs.ts';
+import type { SandboxDenial } from '../sandbox-denials.ts';
 import { copyTree, fingerprintOf } from '../tree.ts';
 import { Work } from '../work.ts';
 import { WorkingCopyPaths } from '../working-copy-paths.ts';
@@ -132,9 +133,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
-    // a run whose environment may have kept its agent from doing what it tried, such as from running the tests, is still
-    // saved, but named once they've all been tried, so that its results don't pass for what the agent can do
-    const troubled: Array<{ id: string, what: string, problems: string[] }> = [];
+    // a run that couldn't run the project's tests is still saved, but named, and run fails, once they've all been tried,
+    // so that its results don't pass for what the agent can do; a run whose sandbox refused only other commands is
+    // named, as its results save them, for its scoring
+    const untested: Array<{ id: string, what: string, problems: string[] }> = [];
+    const refused: Array<{ id: string, what: string, denials: readonly SandboxDenial[] }> = [];
     const agentRequests = (server: { requests(): ServerRequest[] }) => server.requests().filter(request => ! request.probe).length;
     await withServer(results.serverLog, async server => {
         for (const planned of plan) {
@@ -144,11 +147,16 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             try {
                 const before = agentRequests(server);
                 const performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-                const problems = environmentProblemsOf(performed, found.definition.apis.length > 0 ? agentRequests(server) - before : undefined);
+                const problems = untestedBecause(performed, found.definition.apis.length > 0 ? agentRequests(server) - before : undefined);
+                const others = performed.sandboxDenials.filter(denial => ! denial.keepsChecksFromRunning());
                 if (problems.length > 0) {
-                    troubled.push({ id: planned.id, what, problems });
+                    untested.push({ id: planned.id, what, problems });
                 }
-                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${ problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }`);
+                if (others.length > 0) {
+                    refused.push({ id: planned.id, what, denials: others });
+                }
+                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${
+                    problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }${ others.length > 0 ? `, and its sandbox refused other commands: ${ said(others) }` : '' }`);
             }
             catch (error) {
                 const why = whyOf(error as Error & { stderr?: unknown });
@@ -157,10 +165,14 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             }
         }
     });
+    if (refused.length > 0) {
+        log(`${ refused.length } of ${ counted(plan.length, 'run') }' sandboxes refused commands other than the project's tests and type check, as their results say: ${
+            refused.map(({ id, what, denials }) => `${ id } (${ what }: ${ said(denials) })`).join(', ') }`);
+    }
     const reports = [
         ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-        ...troubled.length === 0 ? [] : [ `${ troubled.length } of ${ counted(plan.length, 'run') } may have had problems with their environment, so their results may not show what the agents can do: ${
-            troubled.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
+        ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(plan.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
+            untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
     ];
     if (reports.length > 0) {
         throw new Error(reports.join('; '));
@@ -170,17 +182,20 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
 /** How many of what a run's sandbox refused its shell commands the harness names */
 const SAID_DENIALS = 3;
 
+/** The first SAID_DENIALS of `denials`, by their lines, and how many more there were */
+const said = (denials: readonly SandboxDenial[]) => `${ denials.slice(0, SAID_DENIALS).join(' | ') }${ denials.length > SAID_DENIALS ? `, and ${ denials.length - SAID_DENIALS } more` : '' }`;
+
 /**
- * What may have kept a run's agent from doing what it tried, which its results wouldn't show: it made none of the
- * `requests` of the local API server a case that names an API expects of the project's tests, whether the agent didn't
- * run them or they couldn't reach it, and its sandbox refused its shell commands, such as a read of node's
- * installation. `requests` is undefined for a case that names no API.
+ * Why a run couldn't run the project's tests, which its results wouldn't show: it made none of the `requests` of the
+ * local API server a case that names an API expects of them, whether the agent didn't run them or they couldn't reach
+ * it, and its sandbox refused its tests or type check, such as a read of node's installation. `requests` is undefined
+ * for a case that names no API.
  */
-function environmentProblemsOf(performed: PerformedRun, requests: number | undefined): string[] {
+function untestedBecause(performed: PerformedRun, requests: number | undefined): string[] {
+    const checks = performed.sandboxDenials.filter(denial => denial.keepsChecksFromRunning());
     return [
         ...requests === 0 ? [ "it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it" ] : [],
-        ...performed.sandboxDenials.length === 0 ? [] : [ `its sandbox refused its shell commands: ${ performed.sandboxDenials.slice(0, SAID_DENIALS).join(' | ') }${
-            performed.sandboxDenials.length > SAID_DENIALS ? `, and ${ performed.sandboxDenials.length - SAID_DENIALS } more` : '' }` ],
+        ...checks.length === 0 ? [] : [ `its sandbox refused the project's tests or type check: ${ said(checks) }` ],
     ];
 }
 

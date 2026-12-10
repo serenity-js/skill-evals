@@ -266,7 +266,8 @@ describe("an agent's run", () => {
         const performed = await perform(denying);
 
         expect(realpathSync(work)).not.toBe(work);
-        expect(performed.sandboxDenials).toEqual([
+        expect(JSON.parse(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').sandboxDenials, 'utf8')).map(({ line }: { line: string }) => line)).toEqual(performed.sandboxDenials.map(String));
+        expect(performed.sandboxDenials.map(String)).toEqual([
             'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
         ]);
     });

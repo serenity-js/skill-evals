@@ -26,6 +26,7 @@ describe('prepareAgentHomes', () => {
 
         expect(env).toEqual({
             HOME: join(homes, runId, 'home'),
+            TMPDIR: join(homes, runId, 'tmp'),
             KIRO_HOME: join(homes, runId, 'kiro'),
             COPILOT_HOME: join(homes, runId, 'copilot'),
             COPILOT_AUTO_UPDATE: 'false',
@@ -33,6 +34,7 @@ describe('prepareAgentHomes', () => {
         });
         expect(readdirSync(env.COPILOT_HOME)).toEqual([ 'settings.json' ]);
         expect(readdirSync(env.HOME)).toEqual([]);
+        expect(readdirSync(env.TMPDIR)).toEqual([]);
     });
 
     it("keeps npm's cache, which every run shares, so each run doesn't download every package again, while each HOME starts empty", () => {
@@ -55,7 +57,7 @@ describe('prepareAgentHomes', () => {
         });
     });
 
-    it("lets Kiro's sandboxed commands reach the local API server, and not the public APIs it stands in for, and read the tools they run, and nothing more", () => {
+    it("lets Kiro's sandboxed commands reach the local API server, and not the public APIs it stands in for, read the tools they run, and write only in the run's own HOME, TMPDIR and npm's cache", () => {
         const { KIRO_HOME } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), tools);
 
         expect(ALLOWED_HOSTS).toEqual([ '127.0.0.1', 'localhost' ]);
@@ -67,14 +69,22 @@ describe('prepareAgentHomes', () => {
             '  - capability: fs_read',
             '    match: ["/home/user/.nvm/versions/node/v24.11.0/**", "/home/user/.local/state/fnm_multishells/1/bin/**"]',
             '    effect: allow',
+            // the run's own HOME, TMPDIR and npm's cache, where its commands write, instead of /tmp, which stays closed
+            '  - capability: fs_read',
+            `    match: [${ [ 'home', 'tmp' ].map(directory => JSON.stringify(`${ join(homes, runId, directory) }/**`)).join(', ') }, ${ JSON.stringify(`${ join(homes, 'npm-cache') }/**`) }]`,
+            '    effect: allow',
+            '  - capability: fs_write',
+            `    match: [${ [ 'home', 'tmp' ].map(directory => JSON.stringify(`${ join(homes, runId, directory) }/**`)).join(', ') }, ${ JSON.stringify(`${ join(homes, 'npm-cache') }/**`) }]`,
+            '    effect: allow',
             '',
         ].join('\n'));
     });
 
-    it("gives Kiro's sandboxed commands no rule to read with when no tool was found", () => {
+    it("gives Kiro's sandboxed commands no rule to read tools with when no tool was found", () => {
         const { KIRO_HOME } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), ToolDirectories.of([], '/home/user'));
 
-        expect(readFileSync(join(KIRO_HOME, 'settings', 'permissions.yaml'), 'utf8')).not.toContain('fs_read');
+        expect(readFileSync(join(KIRO_HOME, 'settings', 'permissions.yaml'), 'utf8')).not.toContain('nvm');
+        expect(readFileSync(join(KIRO_HOME, 'settings', 'permissions.yaml'), 'utf8').match(/fs_read/g)).toHaveLength(1);
     });
 
     it("turns on Copilot's sandbox, without bypass or the user's credentials, lets it reach only the local API server and the npm registry, and read the tools its shell commands run", () => {
@@ -94,16 +104,19 @@ describe('prepareAgentHomes', () => {
                     // the tools the shell commands run, which Copilot's sandbox grants only as far as PATH names them
                     filesystem: {
                         readonlyPaths: [ '/home/user/.nvm/versions/node/v24.11.0', '/home/user/.local/state/fnm_multishells/1/bin' ],
+                        // the run's own HOME, TMPDIR and npm's cache
+                        readwritePaths: [ join(homes, runId, 'home'), join(homes, runId, 'tmp'), join(homes, 'npm-cache') ],
                     },
                 },
             },
         });
     });
 
-    it("gives Copilot's sandboxed commands no paths to read when no tool was found", () => {
+    it("gives Copilot's sandboxed commands no paths to read when no tool was found, but the run's own to write", () => {
         const { COPILOT_HOME } = prepareAgentHomes(join(homes, runId), join(homes, 'npm-cache'), ToolDirectories.of([], '/home/user'));
 
-        expect(JSON.parse(readFileSync(join(COPILOT_HOME, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem).toBeUndefined();
+        expect(JSON.parse(readFileSync(join(COPILOT_HOME, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem)
+            .toEqual({ readwritePaths: [ join(homes, runId, 'home'), join(homes, runId, 'tmp'), join(homes, 'npm-cache') ] });
     });
 
     it('starts each run from empty homes, whatever an earlier attempt left there', () => {

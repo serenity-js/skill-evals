@@ -27,6 +27,19 @@ describe('ResultsDirectory', () => {
 
     const filesystem = () => new MemoryFilesystem();
 
+    it("reads back what a run's sandbox refused its shell commands, as a run saves it, and refuses a malformed entry by its path", () => {
+        const files = filesystem();
+        const results = new ResultsDirectory('/out/b', files);
+        const denials = [ { command: 'cat > /tmp/mock.js', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false } ];
+        files.writeFile(results.run('aaaa0001').sandboxDenials, json(denials));
+
+        expect(results.sandboxDenials('aaaa0001')).toEqual(denials);
+        expect(results.sandboxDenials('aaaa0002')).toEqual([]);
+
+        files.writeFile(results.run('aaaa0001').sandboxDenials, json([ { ...denials[0], keepsChecksFromRunning: 'no' } ]));
+        expect(() => results.sandboxDenials('aaaa0001')).toThrow(/\[0\]\.keepsChecksFromRunning/);
+    });
+
     it('has no plan or conditions before they are saved', () => {
         const results = new ResultsDirectory('/out/b', filesystem());
 
