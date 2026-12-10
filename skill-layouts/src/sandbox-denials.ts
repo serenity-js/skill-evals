@@ -127,11 +127,15 @@ export const pathsIn = (line: string) => [ ...withoutUrls(line).matchAll(/(?:^|[
  */
 const refusedPathsIn = (line: string) => {
     const rest = withoutUrls(line);
-    // a path starts after a delimiter, as in pathsIn, so that a long run of slashes takes no longer than reading it
-    return [
-        ...rest.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)['"]?:\s*(?:E[A-Z]+:\s*)?operation not permitted/gi),
-        ...rest.matchAll(/operation not permitted(?::|,\s*\w+)\s*['"]?(\/[^\s'"`:,)]+)/gi),
-    ].map(([ , path ]) => path);
+    // each path pathsIn finds, whose matches don't overlap, followed by the reason, looked for where the path ends, so
+    // that a long line of paths takes no longer than reading it, as one pattern for both, retried at each, would
+    const before = [ ...rest.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].flatMap(match => {
+        const reason = /['"]?:\s*(?:E[A-Z]+:\s*)?operation not permitted/iy;
+        reason.lastIndex = match.index + match[0].length;
+        return reason.test(rest) ? [ match[1] ] : [];
+    });
+    const after = [ ...rest.matchAll(/operation not permitted(?::|,\s*\w+)\s*['"]?(\/[^\s'"`:,)]+)/gi) ].map(([ , path ]) => path);
+    return [ ...before, ...after ];
 };
 
 /**

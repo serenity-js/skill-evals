@@ -266,7 +266,7 @@ const HARMLESS = [
     /\bkill -?\d+ failed: operation not permitted/i,
     /\bkill: \(?-?\d+\)?(?: -)?:? operation not permitted/i,
     /\bsetpriority: operation not permitted/i,
-    /\bulimit: .*: cannot modify limit: operation not permitted/i,
+    /\bulimit: [^:]*: cannot modify limit: operation not permitted/i,
 ];
 
 /**

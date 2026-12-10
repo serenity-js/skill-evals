@@ -149,6 +149,8 @@ describe('a refusal of the sandbox', () => {
         const started = performance.now();
 
         SandboxDenial.of('npx tsc --noEmit', `${ '/'.repeat(100_000) } operation not permitted`);
+        SandboxDenial.of('npx tsc --noEmit', `${ '=/'.repeat(50_000) } operation not permitted`);
+        SandboxDenial.of('npx tsc --noEmit', `${ '(/'.repeat(50_000) } operation not permitted`);
         expect(performance.now() - started).toBeLessThan(2_000);
     });
 

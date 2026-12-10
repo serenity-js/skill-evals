@@ -592,7 +592,7 @@ describe("what an agent's sandbox refused its shell commands", () => {
         });
 
         it('read a long line that mentions spawn, or operation not permitted, many times in time proportional to its length', () => {
-            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat log.json' }, { rawOutput: `${ 'spawn '.repeat(100_000) }\n${ 'operation not permitted /x '.repeat(30_000) }` }));
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'cat log.json' }, { rawOutput: `${ 'spawn '.repeat(100_000) }\n${ 'operation not permitted /x '.repeat(30_000) }\n${ 'ulimit: '.repeat(40_000) } operation not permitted` }));
             const started = performance.now();
 
             denials(stream);
