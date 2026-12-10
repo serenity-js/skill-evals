@@ -184,6 +184,27 @@ describe('addedLinesOf', () => {
         expect(addedLinesOf(diff)).toEqual(new Map([ [ 'spec/a.spec.ts', new Set([ 4, 5 ]) ] ]));
     });
 
+    it("takes an added line that reads as a file's header, as one whose text is '++ b/<path>' does, for the line it is, by the hunk's count of its lines", () => {
+        const diff = [
+            'diff --git a/src/a.ts b/src/a.ts',
+            '--- a/src/a.ts',
+            '+++ b/src/a.ts',
+            '@@ -1,2 +1,5 @@',
+            ' context',
+            '+++ b/src/other.ts',
+            '+@@ -0,0 +1,9 @@',
+            '+--- a/src',
+            ' context',
+            'diff --git a/src/b.ts b/src/b.ts',
+            '--- a/src/b.ts',
+            '+++ b/src/b.ts',
+            '@@ -0,0 +1 @@',
+            '++++ b/src/c.ts',
+        ].join('\n');
+
+        expect(addedLinesOf(diff)).toEqual(new Map([ [ 'src/a.ts', new Set([ 2, 3, 4 ]) ], [ 'src/b.ts', new Set([ 1 ]) ] ]));
+    });
+
     it("reads the paths git quotes, such as one with a non-ASCII character or a quote, and those with a space, as they're named", () => {
         const diff = [
             '+++ "b/src/caf\\303\\251.ts"',

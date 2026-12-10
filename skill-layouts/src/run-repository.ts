@@ -135,7 +135,8 @@ export class RunRepository {
         const added = addedLinesOf(diff);
         const changed = added.size === 0 ? [] : this.filesIn(directory, this.git(directory, 'ls-files', '--stage', '-z', '--', ...[ ...added.keys() ].map(path => `:(top,literal)${ path }`)));
         return Change.of(
-            changed.map(file => ({ ...file, addedLines: added.get(file.path)! })),
+            // a path's pathspec lists only that path, but for a directory, whose files the diff names each on its own
+            changed.flatMap(file => added.has(file.path) ? [ { ...file, addedLines: added.get(file.path)! } ] : []),
             this.filesIn(directory, this.git(directory, 'ls-tree', '-r', '-z', start.commit)),
         );
     }
@@ -149,9 +150,9 @@ export class RunRepository {
             .map(entry => {
                 const [ fields, path ] = [ entry.slice(0, entry.indexOf('\t')), entry.slice(entry.indexOf('\t') + 1) ];
                 const [ mode, ...rest ] = fields.split(' ');
-                return { mode, object: rest.find(field => /^[\da-f]{40,64}$/.test(field))!, path };
+                return { mode, object: rest.find(field => /^[\da-f]{40,64}$/.test(field)), path };
             })
-            .filter(({ mode, path }) => REGULAR_FILES.has(mode) && path.endsWith('.ts'))
+            .filter((entry): entry is { mode: string, object: string, path: string } => REGULAR_FILES.has(entry.mode) && entry.path.endsWith('.ts') && entry.object !== undefined)
             .sort((one, other) => one.path < other.path ? -1 : one.path > other.path ? 1 : 0)
             .map(({ object, path }) => ({ path, content: this.git(directory, 'cat-file', 'blob', object) }));
     }

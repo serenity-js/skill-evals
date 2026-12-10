@@ -261,13 +261,16 @@ the APIs the case names, on the local API server, and when one doesn't answer, t
 run's tests would fail with it.
 
 A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-failure`, a run whose agent exited with
-an error before its time was up, or made no tool calls, whatever the checks say, since its project is then the one it
-started from. Its loading passes when it read every skill file its case needs, which a stream names by the skill's
-directory and the file's path in it, whichever package ships the skill, and, for a case that needs none, when it read
-none. Each pattern rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to,
-with those lines, and the project's TypeScript files as the run started, each as the harness's repository of the run
-has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without patterns
-isn't scored. `run` refuses to start where the harness can't sandbox its checks, as on Linux.
+an error before its time was up, or made no tool calls, whatever the checks say: one that made no tool calls left the
+project as it started, which passes both, and one that exited with an error may have stopped before its work was done.
+Its loading passes when it read every skill file its case needs, which a stream names by the skill's directory and the
+file's path in it, whichever package ships the skill, and, for a case that needs none, when it read none. Each pattern
+rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines,
+as the diff's hunks count them, and the project's TypeScript files as the run started, each as the harness's repository
+of the run has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without
+patterns isn't scored. A run whose agent replaced its working copy with a link, or made one of the project's
+`directories` a link out of it, couldn't be scored: the harness neither empties nor checks what the link leads to.
+`run` refuses to start where the harness can't sandbox its checks, as on Linux.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
@@ -327,7 +330,8 @@ condition: one build of the packages, with or without their skills:
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
 is a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has
 its outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read;
-its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills; and
+its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills, which
+`run` doesn't evaluate yet; and
 its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the scenarios' APIs are the local API
 server's, which stops the evaluation when it doesn't answer, so every run's `testAttempts` is 1 and its `unreachable`
 empty. A file that doesn't pass its schema is refused, with each problem named by its path and

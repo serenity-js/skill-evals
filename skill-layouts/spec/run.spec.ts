@@ -181,6 +181,20 @@ describe('the run command', () => {
         expect(started).toHaveLength(1);
     });
 
+    it('says, when it stops, what went wrong with the runs before the one it stopped at', async () => {
+        const troubled: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, options.cwd.endsWith('aaaa0001')
+                ? `${ testedStream.split('\n')[0] }\n{"type":\n${ testedStream.split('\n').slice(1).join('\n') }`
+                : testedStream.replace('claude-sonnet-5.5', 'claude-haiku-4.5'));
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ startAgent: troubled }))).rejects.toThrow(
+            "run aaaa0002: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5; and before it stopped, 1 of 2 runs couldn't be scored: aaaa0001 (line 2 of the stream",
+        );
+    });
+
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {
         await expect(runCases(args, dependencies({ checksSandboxProblems: () => [ 'sandbox-exec is macOS\'s, and this is linux' ] }))).rejects.toThrow(
             "nothing run: sandbox-exec is macOS's, and this is linux",

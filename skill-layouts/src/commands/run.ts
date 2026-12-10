@@ -173,80 +173,95 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // a run whose agent sent its tests to another host than the local API server, which its sandbox blocked, as it should
     const sentElsewhere: Array<{ id: string, what: string, hosts: readonly string[] }> = [];
     const agentRequests = (server: { requests(): ServerRequest[] }) => server.requests().filter(request => ! request.probe).length;
-    await withServer(results.serverLog, async server => {
-        for (const planned of plan) {
-            const found = specs.cases.get(planned.case)!;
-            const what = `${ planned.agent } on ${ planned.case }`;
-            const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ what }`;
-            let performed: PerformedRun;
-            let requested: number;
-            try {
-                const before = agentRequests(server);
-                performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
-                requested = agentRequests(server) - before;
-                const problems = untestedBecause(performed, found.definition.apis.length > 0 ? requested : undefined);
-                const others = performed.sandboxDenials.filter(denial => ! denial.keepsChecksFromRunning());
-                if (problems.length > 0) {
-                    untested.push({ id: planned.id, what, problems });
-                }
-                if (others.length > 0) {
-                    refused.push({ id: planned.id, what, denials: others });
-                }
-                const tested = performed.testCommands.length > 0;
-                if (! tested) {
-                    notTested.push({ id: planned.id, what });
-                }
-                const elsewhere = performed.testsSentTo;
-                if (elsewhere.length > 0) {
-                    sentElsewhere.push({ id: planned.id, what, hosts: elsewhere });
-                }
-                log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${
-                    problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }${ tested ? '' : ", and it didn't run the project's tests" }${
-                    elsewhere.length > 0 ? `, and it sent its tests to ${ elsewhere.join(', ') }, which its sandbox blocked` : '' }${
-                    others.length > 0 ? `, and its sandbox refused other commands: ${ said(others) }` : '' }`);
-            }
-            catch (error) {
-                const why = whyOf(error as Error & { stderr?: unknown });
-                failed.push({ id: planned.id, why });
-                log(`${ ran }, couldn't be run: ${ why }`);
-                continue;
-            }
-            try {
-                const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
-                const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
-                log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed`);
-            }
-            catch (error) {
-                if (error instanceof StopsTheEvaluation) {
-                    throw error;
-                }
-                const why = whyOf(error as Error & { stderr?: unknown });
-                unscored.push({ id: planned.id, why });
-                log(`${ ran }, couldn't be scored: ${ why }`);
-            }
+    // what to say of the runs that were tried, once they all have been, or the evaluation stopped: it logs those it
+    // names, and returns what it fails for
+    const concluded = (): string[] => {
+        if (notTested.length > 0) {
+            const one = notTested.length === 1;
+            log(`${ notTested.length } of ${ counted(plan.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
+                notTested.map(({ id, what }) => `${ id } (${ what })`).join(', ') }`);
         }
-    });
-    if (notTested.length > 0) {
-        const one = notTested.length === 1;
-        log(`${ notTested.length } of ${ counted(plan.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
-            notTested.map(({ id, what }) => `${ id } (${ what })`).join(', ') }`);
+        if (sentElsewhere.length > 0) {
+            const one = sentElsewhere.length === 1;
+            log(`${ sentElsewhere.length } of ${ counted(plan.length, 'run') } sent ${ one ? 'its' : 'their' } tests to another host than the local API server, which the sandbox blocked, as ${ one ? 'its' : 'their' } results say: ${
+                sentElsewhere.map(({ id, what, hosts }) => `${ id } (${ what }: ${ hosts.join(', ') })`).join(', ') }`);
+        }
+        if (refused.length > 0) {
+            const one = refused.length === 1;
+            log(`${ refused.length } of ${ counted(plan.length, 'run') } ${ one ? 'was' : 'were' } refused commands other than the project's tests and type check, as ${ one ? 'its' : 'their' } results say: ${
+                refused.map(({ id, what, denials }) => `${ id } (${ what }: ${ said(denials) })`).join(', ') }`);
+        }
+        return [
+            ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+            ...unscored.length === 0 ? [] : [ `${ unscored.length } of ${ counted(plan.length, 'run') } couldn't be scored: ${ unscored.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+            ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(plan.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
+                untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
+        ];
+    };
+    try {
+        await withServer(results.serverLog, async server => {
+            for (const planned of plan) {
+                const found = specs.cases.get(planned.case)!;
+                const what = `${ planned.agent } on ${ planned.case }`;
+                const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ what }`;
+                let performed: PerformedRun;
+                let requested: number;
+                try {
+                    const before = agentRequests(server);
+                    performed = await runs.perform(planned, found, specs.projects.get(found.definition.project)!, project, server.urls);
+                    requested = agentRequests(server) - before;
+                    const problems = untestedBecause(performed, found.definition.apis.length > 0 ? requested : undefined);
+                    const others = performed.sandboxDenials.filter(denial => ! denial.keepsChecksFromRunning());
+                    if (problems.length > 0) {
+                        untested.push({ id: planned.id, what, problems });
+                    }
+                    if (others.length > 0) {
+                        refused.push({ id: planned.id, what, denials: others });
+                    }
+                    const tested = performed.testCommands.length > 0;
+                    if (! tested) {
+                        notTested.push({ id: planned.id, what });
+                    }
+                    const elsewhere = performed.testsSentTo;
+                    if (elsewhere.length > 0) {
+                        sentElsewhere.push({ id: planned.id, what, hosts: elsewhere });
+                    }
+                    log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${
+                        problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }${ tested ? '' : ", and it didn't run the project's tests" }${
+                        elsewhere.length > 0 ? `, and it sent its tests to ${ elsewhere.join(', ') }, which its sandbox blocked` : '' }${
+                        others.length > 0 ? `, and its sandbox refused other commands: ${ said(others) }` : '' }`);
+                }
+                catch (error) {
+                    const why = whyOf(error as Error & { stderr?: unknown });
+                    failed.push({ id: planned.id, why });
+                    log(`${ ran }, couldn't be run: ${ why }`);
+                    continue;
+                }
+                try {
+                    const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
+                    const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
+                    log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed`);
+                }
+                catch (error) {
+                    if (error instanceof StopsTheEvaluation) {
+                        log(`${ ran }, stopped the evaluation: ${ error.message }`);
+                        throw error;
+                    }
+                    const why = whyOf(error as Error & { stderr?: unknown });
+                    unscored.push({ id: planned.id, why });
+                    log(`${ ran }, couldn't be scored: ${ why }`);
+                }
+            }
+        });
     }
-    if (sentElsewhere.length > 0) {
-        const one = sentElsewhere.length === 1;
-        log(`${ sentElsewhere.length } of ${ counted(plan.length, 'run') } sent ${ one ? 'its' : 'their' } tests to another host than the local API server, which the sandbox blocked, as ${ one ? 'its' : 'their' } results say: ${
-            sentElsewhere.map(({ id, what, hosts }) => `${ id } (${ what }: ${ hosts.join(', ') })`).join(', ') }`);
+    catch (error) {
+        if (error instanceof StopsTheEvaluation) {
+            const reports = concluded();
+            throw new StopsTheEvaluation(`${ error.message }${ reports.length > 0 ? `; and before it stopped, ${ reports.join('; ') }` : '' }`, { cause: error });
+        }
+        throw error;
     }
-    if (refused.length > 0) {
-        const one = refused.length === 1;
-        log(`${ refused.length } of ${ counted(plan.length, 'run') } ${ one ? 'was' : 'were' } refused commands other than the project's tests and type check, as ${ one ? 'its' : 'their' } results say: ${
-            refused.map(({ id, what, denials }) => `${ id } (${ what }: ${ said(denials) })`).join(', ') }`);
-    }
-    const reports = [
-        ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-        ...unscored.length === 0 ? [] : [ `${ unscored.length } of ${ counted(plan.length, 'run') } couldn't be scored: ${ unscored.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-        ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(plan.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
-            untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
-    ];
+    const reports = concluded();
     if (reports.length > 0) {
         throw new Error(reports.join('; '));
     }

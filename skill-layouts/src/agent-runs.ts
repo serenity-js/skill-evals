@@ -14,6 +14,7 @@ import { exclusionsOf, type RunRepository, type RunStart } from './run-repositor
 import { hostsBlockedIn, runsTheTests, type SandboxDenial } from './sandbox-denials.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
+import type { WorkingCopy } from './working-copy-paths.ts';
 
 /** Starts an agent's command, with its output in files, and stops it when it runs out of time, as spawnWithTimeout does */
 export type StartAgent = (
@@ -60,6 +61,8 @@ export interface PerformedRun extends Finished {
     readonly testsSentTo: readonly string[];
     /** The run's working copy, as the agent left it */
     readonly directory: string;
+    /** The run's working copy, with its real path as it was before the agent ran */
+    readonly workingCopy: WorkingCopy;
     /** Where the run started, in the harness's repository of the working copy */
     readonly start: RunStart;
     /** What the agent changed since then, as the run's diff.patch has it */
@@ -135,7 +138,9 @@ export class AgentRuns {
         if (fingerprint(directory) !== prepared.fingerprint) {
             throw new Error(`the copy of the prepared project in ${ directory } isn't as the project, in ${ prepared.directory }, is: it may have a named pipe or a socket, which aren't copied, or something changed one of them while it was copied`);
         }
-        projects.layOver(projects.at(directory), project, urls);
+        // its real path resolved now, before the agent runs, so the run's scoring can refuse one the agent moved
+        const workingCopy = projects.at(directory);
+        projects.layOver(workingCopy, project, urls);
         const start = repository.start(directory, exclusionsOf(project.definition));
 
         const homes = prepareHomes(work.homes(planned.id), work.npmCache, tools, temporaryDirectory(planned.id));
@@ -174,14 +179,14 @@ export class AgentRuns {
         if (finished instanceof Error) {
             throw finished;
         }
-        const workingCopy = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
+        const spellings = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
         const stream = filesystem.readFile(files.stream) ?? '';
-        const sandboxDenials = adapterOf(planned.agent).sandboxDenials(stream, workingCopy);
+        const sandboxDenials = adapterOf(planned.agent).sandboxDenials(stream, spellings);
         const testCalls = adapterOf(planned.agent).shellCalls(stream).filter(call => runsTheTests(call.command));
         const testCommands = testCalls.map(({ command }) => command);
         // the hosts the tests were sent to, rather than the local API server, which the sandbox blocked
         const testsSentTo = hostsBlockedIn(testCalls.flatMap(({ output }) => output));
         writeJsonTo(filesystem, files.shell, { testCommands, testsSentTo, sandboxDenials });
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, directory, start, diff };
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, directory, workingCopy, start, diff };
     }
 }

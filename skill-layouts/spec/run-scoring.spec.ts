@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ import type { PlannedRun } from '../src/results/schemas.ts';
 import { Change, gitDirectoryDiff } from '../src/rules.ts';
 import { RunScoring, type RunScoringDependencies, StopsTheEvaluation } from '../src/run-scoring.ts';
 import { Specs } from '../src/specs.ts';
-import { WorkingCopyPaths } from '../src/working-copy-paths.ts';
+import { type WorkingCopy, WorkingCopyPaths } from '../src/working-copy-paths.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'specs');
 const specs = Specs.read(FIXTURE, gitDirectoryDiff(run));
@@ -41,6 +41,8 @@ describe("a run's scoring", () => {
 
     let root: string;
     let directory: string;
+    /** The run's working copy, as the harness made it before the agent ran */
+    let workingCopy: WorkingCopy;
     let results: ResultsDirectory;
     let requests: ServerRequest[];
     let ran: Array<{ command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string>, visitorsLeft: boolean }>;
@@ -85,7 +87,7 @@ describe("a run's scoring", () => {
     const performed = (overrides: Partial<PerformedRun> = {}): PerformedRun => ({
         id: planned.id, exitCode: 0, durationMs: 60_000, timedOut: false,
         environment: [ 'HOME', 'KIRO_API_KEY', 'PATH' ], sandboxDenials: [], testCommands: [ 'npm test' ], testsSentTo: [],
-        directory, start: { commit: '1'.repeat(40), exclusions: [], repository: '' }, diff: '',
+        directory, workingCopy, start: { commit: '1'.repeat(40), exclusions: [], repository: '' }, diff: '',
         ...overrides,
     });
 
@@ -100,6 +102,7 @@ describe("a run's scoring", () => {
         directory = join(root, 'work', 'runs', planned.id);
         mkdirSync(join(directory, 'visitors'), { recursive: true });
         writeFileSync(join(directory, 'visitors', 'left-by-the-agent.json'), '{}\n');
+        workingCopy = new WorkingCopyPaths(nodeFilesystem()).of(directory);
         results = new ResultsDirectory(join(root, 'out'), nodeFilesystem());
         mkdirSync(results.run(planned.id).directory, { recursive: true });
         requests = [ request() ];
@@ -142,6 +145,26 @@ describe("a run's scoring", () => {
         expect(readFileSync(results.run(planned.id).testLog, 'utf8')).toBe('npm test\n');
     });
 
+    it('refuses a run whose agent replaced its working copy with a link, rather than empty, or check, what the link leads to', async () => {
+        const outside = join(root, 'outside');
+        renameSync(directory, outside);
+        symlinkSync(outside, directory);
+
+        await expect(score(kiroStream())).rejects.toThrow(`the working copy, ${ directory }, isn't where it was when the run started: it leads to ${ realpathSync(outside) } now`);
+        expect([ ran, existsSync(join(outside, 'visitors', 'left-by-the-agent.json')) ]).toEqual([ [], true ]);
+    });
+
+    it("refuses a run whose agent made one of its project's directories a link out of the working copy, rather than empty what it leads to", async () => {
+        const outside = join(root, 'outside');
+        mkdirSync(outside);
+        writeFileSync(join(outside, 'keep.json'), '{}\n');
+        rmSync(join(directory, 'visitors'), { recursive: true });
+        symlinkSync(outside, join(directory, 'visitors'));
+
+        await expect(score(kiroStream())).rejects.toThrow(/directories\.VISITORS_DIR is visitors, which leads outside the working copy/);
+        expect([ ran, existsSync(join(outside, 'keep.json')) ]).toEqual([ [], true ]);
+    });
+
     it("saves the agent's reply", async () => {
         await score(kiroStream({ reply: 'I greeted every visitor.' }));
 
@@ -166,7 +189,7 @@ describe("a run's scoring", () => {
         const scored = score(kiroStream());
 
         await expect(scored).rejects.toThrow(StopsTheEvaluation);
-        await expect(scored).rejects.toThrow("the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1");
+        await expect(scored).rejects.toThrow("run aaaa0001: the local API server doesn't answer: http://127.0.0.1:4170/v4/?expr=1");
         expect(results.hasResult(planned.id)).toBe(false);
     });
 
@@ -225,8 +248,9 @@ describe("a run's scoring", () => {
         await expect(scored).rejects.not.toThrow(StopsTheEvaluation);
     });
 
-    it('stops the evaluation when the stream says another model answered than the one config.json pins, and flags a stream that names none', async () => {
+    it('stops the evaluation when the stream says another model answered than the one config.json pins, before it runs any check, and flags a stream that names none', async () => {
         await expect(score(kiroStream({ model: 'claude-haiku-4.5' }))).rejects.toThrow(new StopsTheEvaluation('run aaaa0001: the run used claude-haiku-4.5, but config.json pins claude-sonnet-5.5'));
+        expect([ ran, results.hasResult(planned.id), existsSync(results.run(planned.id).reply) ]).toEqual([ [], false, false ]);
 
         const unnamed = kiroStream().split('\n').filter(line => ! line.includes('config_option_update')).join('\n');
         expect((await score(unnamed)).trace.modelUnreported).toBe(true);

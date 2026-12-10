@@ -15,6 +15,7 @@ import type { RunRepository } from './run-repository.ts';
 import { modelProblem } from './runs.ts';
 import type { SkillDirectories } from './skill-directories.ts';
 import type { Case, Project } from './specs.ts';
+import type { WorkingCopy } from './working-copy-paths.ts';
 
 /**
  * What stops every run, not only the one being scored: the local API server no longer answering, which every later
@@ -26,7 +27,7 @@ export class StopsTheEvaluation extends Error {
 
 export interface RunScoringDependencies {
     /** Finds the project's directories in a working copy, to empty before the checks */
-    projects: Pick<CaseProjects, 'at' | 'directoriesIn'>;
+    projects: Pick<CaseProjects, 'directoriesIn'>;
     filesystem: Pick<Filesystem, 'readFile' | 'writeFile' | 'remove'>;
     /** What the run changed, as the harness's repository of it has it */
     repository: Pick<RunRepository, 'changeSince'>;
@@ -71,7 +72,11 @@ export class RunScoring {
         const files = results.run(planned.id);
 
         // the stream first: one the adapter doesn't read, or another model, stops the scoring before the checks run
-        const trace = adapterOf(planned.agent).parseStream(filesystem.readFile(files.stream) ?? '', { timedOut: performed.timedOut, skills });
+        const stream = filesystem.readFile(files.stream);
+        if (stream === undefined) {
+            throw new Error(`the agent left no stream, in ${ files.stream }`);
+        }
+        const trace = adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills });
         const model = modelProblem(models[planned.agent], trace.models);
         if (model.stop) {
             throw new StopsTheEvaluation(`run ${ planned.id }: ${ model.stop }`);
@@ -79,7 +84,7 @@ export class RunScoring {
         filesystem.writeFile(files.reply, trace.reply ? `${ trace.reply }\n` : '');
 
         const before = server.requests().length;
-        const { tsc, test } = await this.checked(found, project, performed.directory, files, server.urls);
+        const { tsc, test } = await this.checked(planned, found, project, performed.workingCopy, files, server.urls);
         const checks = server.requests().slice(before).filter(request => ! request.probe).length;
 
         const agentFailure = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls });
@@ -124,22 +129,25 @@ export class RunScoring {
     }
 
     /**
-     * tsc, then npm test, in the run's working copy, `directory`, with the project's directories emptied first, so that
-     * nothing the agent's own test runs left there can make a scenario pass. When npm test fails, the harness probes
-     * the APIs the case calls on the local API server, which stops the evaluation when one doesn't answer.
+     * tsc, then npm test, in the run's working copy, with the project's directories emptied first, so that nothing the
+     * agent's own test runs left there can make a scenario pass. It refuses a working copy the agent moved, and a
+     * directory of the project's that leads out of it. When npm test fails, the harness probes the APIs the case calls
+     * on the local API server, which stops the evaluation when one doesn't answer.
      */
-    private async checked(found: Case, project: Project, directory: string, files: { tscLog: string, testLog: string }, urls: ApiServerUrls): Promise<{ tsc: CheckResult, test: CheckResult }> {
+    private async checked(planned: PlannedRun, found: Case, project: Project, workingCopy: WorkingCopy, files: { tscLog: string, testLog: string }, urls: ApiServerUrls): Promise<{ tsc: CheckResult, test: CheckResult }> {
         const { projects, filesystem, checks, probe, testTimeoutMinutes } = this.dependencies;
         const directories = project.definition.directories ?? {};
-        for (const each of projects.directoriesIn(projects.at(directory), project)) {
+        workingCopy.refuseMoved();
+        for (const each of projects.directoriesIn(workingCopy, project)) {
             each.emptyWith(path => filesystem.remove(path));
         }
+        const directory = workingCopy.root;
         const options = (logFile: string) => ({ cwd: directory, logFile, timeoutMinutes: testTimeoutMinutes, directories });
         const tsc = checks('npx', [ 'tsc', '--noEmit' ], options(files.tscLog));
         const test = checks('npm', [ 'test' ], options(files.testLog));
         const down = test.exitCode === 0 ? [] : await probe(probesFor(found.definition.apis, urls));
         if (down.length > 0) {
-            throw new StopsTheEvaluation(`the local API server doesn't answer: ${ down.join(', ') }`);
+            throw new StopsTheEvaluation(`run ${ planned.id }: the local API server doesn't answer: ${ down.join(', ') }`);
         }
         return { tsc, test };
     }

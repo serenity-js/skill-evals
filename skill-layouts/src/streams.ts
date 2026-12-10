@@ -108,9 +108,10 @@ function skillReadsOf(call: ToolCall, tools: { read: string[], shell: string[], 
 }
 
 /**
- * The events of a stream, and whether its final line was cut off: one that doesn't parse, without the newline that
- * ends every event the agent wrote whole, as an agent stopped while it wrote leaves it. That line is left out; any
- * other that doesn't parse stops the scoring, since the stream isn't what it says the agent did.
+ * The events of a stream, its lines that start with `{`, and whether its final line was cut off: one that doesn't
+ * parse, without the newline that ends every event the agent wrote whole, as an agent stopped while it wrote leaves
+ * it. That line is left out; any other event that doesn't parse stops the scoring, since the stream isn't what it says
+ * the agent did. A line that doesn't start with `{`, such as a warning an agent's CLI printed, is no event.
  */
 function eventsOf(stream: string): { events: Record<string, unknown>[], cutOff: boolean } {
     const lines = stream.split('\n');

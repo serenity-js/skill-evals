@@ -172,31 +172,47 @@ function unquoted(path: string): string {
     return Buffer.from(bytes).toString('utf8');
 }
 
-/** The lines each file gained, from `git diff`, with or without context, by the 1-based line numbers of the new file. */
+/**
+ * The lines each file gained, from `git diff`, with or without context, by the 1-based line numbers of the new file. A
+ * hunk's lines are as many as its header counts, so a line of a file's, such as one whose text is `++ b/<path>`, which
+ * the diff shows as `+++ b/<path>`, is taken for the added line it is, not for another file's header: what a run's
+ * agent wrote doesn't decide which file the lines after it are in.
+ */
 export function addedLinesOf(diff: string): Map<string, Set<number>> {
     const added = new Map<string, Set<number>>();
     let file: string | undefined;
     let line = 0;
+    // the lines of the hunk still to come, of the old file and of the new; a header is read only outside a hunk
+    let old = 0;
+    let gained = 0;
     for (const text of diff.split('\n')) {
-        if (text.startsWith('+++ ')) {
-            // git ends the line with a tab when the path has a space
-            file = text === '+++ /dev/null' ? undefined : unquoted(text.slice(4).replace(/\t$/, '')).replace(/^b\//, '');
-            continue;
-        }
-        const hunk = /^@@ -\S+ \+(\d+)(?:,\d+)? @@/.exec(text);
-        if (hunk) {
-            line = Number(hunk[1]);
-            continue;
-        }
-        if (file && text.startsWith('+')) {
-            if (! added.has(file)) {
-                added.set(file, new Set());
+        if (old === 0 && gained === 0) {
+            if (text.startsWith('+++ ')) {
+                // git ends the line with a tab when the path has a space
+                file = text === '+++ /dev/null' ? undefined : unquoted(text.slice(4).replace(/\t$/, '')).replace(/^b\//, '');
+                continue;
             }
-            added.get(file)!.add(line++);
+            const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+            if (hunk) {
+                [ old, line, gained ] = [ Number(hunk[1] ?? 1), Number(hunk[2]), Number(hunk[3] ?? 1) ];
+            }
+            continue;
         }
-        // a line of context, in a diff with context, as a run's diff.patch has, is in the new file too
-        else if (file && text.startsWith(' ')) {
+        if (text.startsWith('+')) {
+            if (file) {
+                added.set(file, (added.get(file) ?? new Set()).add(line));
+            }
             line++;
+            gained--;
+        }
+        else if (text.startsWith('-')) {
+            old--;
+        }
+        // a line of context, in a diff with context, as a run's diff.patch has, is in both files
+        else if (text.startsWith(' ')) {
+            line++;
+            old--;
+            gained--;
         }
     }
     return added;

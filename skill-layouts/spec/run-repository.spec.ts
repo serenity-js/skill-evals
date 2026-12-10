@@ -257,6 +257,17 @@ describe("a run's repository", () => {
             ]);
         });
 
+        it("with the lines it added as its diff counts them, though a line the agent wrote reads as another file's header", () => {
+            write('src/other.ts', 'export const other = 1;\n');
+            const start = repository().start(directory, []);
+            write('src/greeting.ts', 'export const greeting = "Hello";\n++ b/src/other.ts\n++ b/src\nlet loose = 1;\n');
+            const diff = repository().diffSince(directory, start);
+
+            const change = repository().changeSince(directory, start, diff);
+
+            expect(change.files.map(({ path, addedLines }) => `${ path } ${ [ ...addedLines ].join(',') }`)).toEqual([ 'src/greeting.ts 2,3,4' ]);
+        });
+
         it("as git has them, not through a link the agent left, whose target isn't the run's", () => {
             const start = repository().start(directory, []);
             writeFileSync(join(root, 'secret.ts'), 'export const token = "gho_secret";\n');

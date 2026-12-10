@@ -70,6 +70,24 @@ export class WorkingCopy {
     }
 
     /**
+     * Throws when the working copy no longer leads to its real path, as when a sandboxed command replaced it with a
+     * link, so nothing the harness does after the command, such as emptying a directory in it or running a check
+     * there, follows that link out of it
+     */
+    refuseMoved(): void {
+        let now: string;
+        try {
+            now = this.filesystem.resolve(this.root);
+        }
+        catch (error) {
+            throw new RefusedPath(`the working copy, ${ this.root }, isn't where it was when the run started: ${ (error as Error).message }`);
+        }
+        if (now !== this.base) {
+            throw new RefusedPath(`the working copy, ${ this.root }, isn't where it was when the run started: it leads to ${ now } now`);
+        }
+    }
+
+    /**
      * `path` in the working copy, with every link along it resolved, to write or delete. It throws, with `problem`
      * given why, when the path leads outside the working copy's real path, or to it, or through a link to nothing,
      * which a write would create outside it.
