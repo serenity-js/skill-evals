@@ -38,6 +38,7 @@ describe('a refusal of the sandbox', () => {
         'bash -lc "npm test"',
         'yarn workspace greeter test',
         'node --import tsx node_modules/mocha/bin/mocha.js',
+        'node node_modules/typescript/bin/tsc --noEmit',
         'pnpm dlx cross-env GREETINGS_API=http://127.0.0.1:4170/v4/ mocha',
     ])('keeps the project\'s tests or type check from running when the command %s is refused', command => {
         expect(SandboxDenial.of(command, npm).keepsChecksFromRunning()).toBe(true);
@@ -54,6 +55,8 @@ describe('a refusal of the sandbox', () => {
         'pnpm --filter test build',
         'npx tsx src/index.ts',
         'git commit -m "npm test"',
+        'node test/mocha/server.js',
+        'node -e mocha',
     ])("doesn't keep the project's tests or type check from running when the command %s is refused", command => {
         expect(SandboxDenial.of(command, 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });
@@ -76,6 +79,18 @@ describe('a refusal of the sandbox', () => {
         expect(refused('export TMPDIR=/tmp/foo && npm test', "Error: EPERM: operation not permitted, mkdir '/tmp/foo'")).toBe(true);
         expect(refused('npm test 2>&1 | tee /tmp/test.log', "Error: EPERM: operation not permitted, mkdtemp '/tmp/'")).toBe(true);
         expect(refused('cat coverage/tmp/x.json; npm test', "Error: EPERM: operation not permitted, open '/tmp/x.json'")).toBe(true);
+        expect(refused('ls /tmp; npm test', "Error: EPERM: operation not permitted, open '/tmp/foo/x'")).toBe(true);
+        expect(refused('find / -name x; npm test', "Error: EPERM: operation not permitted, open '/tmp/y'")).toBe(true);
+        expect(refused('rm -rf /Users/me/p/coverage && npm test', "Error: EPERM: operation not permitted, open '/Users/me/p/coverage/tmp/c.json'")).toBe(true);
+        expect(refused('mkdir -p /tmp/foo && TMPDIR=/tmp/foo npm test', "Error: EPERM: operation not permitted, mkdtemp '/tmp/foo/abc'")).toBe(true);
+    });
+
+    it("isn't the tests' when another command writes the path that was refused from a script or an option's value", () => {
+        const refused = (command: string, line: string) => SandboxDenial.of(command, line).keepsChecksFromRunning();
+
+        expect(refused(`node -e "require('fs').writeFileSync('/tmp/mock.js','')" && npm test`, "Error: EPERM: operation not permitted, open '/tmp/mock.js'")).toBe(false);
+        expect(refused(`python3 -c "open('/tmp/mock.js','w')"; npm test`, "PermissionError: [Errno 1] Operation not permitted: '/tmp/mock.js'")).toBe(false);
+        expect(refused('node gen.js --out=/tmp/x.json && npm test', "Error: EPERM: operation not permitted, open '/tmp/x.json'")).toBe(false);
     });
 
     it("isn't the tests' when another command in a shell's -c names what was refused, as at the top", () => {

@@ -79,8 +79,8 @@ describe("an agent's run", () => {
         return { exitCode, durationMs: 1234, timedOut };
     };
 
-    const runsWith = (startAgent: StartAgent) => {
-        const filesystem = nodeFilesystem();
+    const runsWith = (startAgent: StartAgent, overrides: Partial<ReturnType<typeof nodeFilesystem>> = {}) => {
+        const filesystem = { ...nodeFilesystem(), ...overrides };
         return new AgentRuns({
             projects: new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) }),
             filesystem,
@@ -267,13 +267,32 @@ describe("an agent's run", () => {
             return finished;
         };
 
-        const performed = await perform(denying);
+        // the work directory reached through a link, as the system's temporary directory is on macOS
+        symlinkSync(root, `${ root }-linked`);
+        work = join(`${ root }-linked`, 'work');
+        const performed = await perform(denying).finally(() => rmSync(`${ root }-linked`));
 
-        expect(realpathSync(work)).not.toBe(work);
+        expect(realpathSync(join(root, 'work'))).not.toBe(work);
         expect(JSON.parse(readFileSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').sandboxDenials, 'utf8')).map(({ line }: { line: string }) => line)).toEqual(performed.sandboxDenials.map(String));
         expect(performed.sandboxDenials.map(String)).toEqual([
             'npm error Cannot read package config /Users/user/.nvm/versions/node/v24.22.2/lib/node_modules/npm/package.json: operation not permitted',
         ]);
+    });
+
+    it("saves the run's diff, and says why the agent's run failed, even when its TMPDIR can't be removed", async () => {
+        const runs = runsWith(agent(), { remove: path => {
+            if (path === join(root, 'tmp', 'aaaa0001')) {
+                throw new Error('ENOTEMPTY: directory not empty');
+            }
+            nodeFilesystem().remove(path);
+        } });
+        const read = specs();
+        const found = read.cases.get('greet-a-visitor')!;
+
+        const performed = await runs.perform(planned(), found, read.projects.get(found.definition.project)!, runs.prepared(prepared), urls);
+
+        expect(performed.exitCode).toBe(0);
+        expect(existsSync(new ResultsDirectory(out, nodeFilesystem()).run('aaaa0001').diff)).toBe(true);
     });
 
     it('starts each run from the prepared project afresh, whatever an earlier run of the same ID left behind', async () => {

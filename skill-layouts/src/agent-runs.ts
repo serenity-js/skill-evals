@@ -139,8 +139,6 @@ export class AgentRuns {
         // started from where the host's PATH has it, since the PATH it's given may not have it
         const finished = await startAgent(locate(command) ?? command, args, { cwd: directory, env, stdout: files.stream, stderr: files.agentLog, timeoutMs: runTimeoutMinutes * 60_000 })
             .catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
-        // the run's TMPDIR is outside --work, in the system's, and nothing of it is part of the run's results
-        filesystem.remove(homes.TMPDIR);
         try {
             filesystem.writeFile(files.diff, repository.diffSince(directory, start));
         }
@@ -149,6 +147,17 @@ export class AgentRuns {
                 throw new Error(`${ (error as Error).message }; and the agent's run failed: ${ finished.message }`, { cause: finished });
             }
             throw error;
+        }
+        finally {
+            // the run's TMPDIR is outside --work, in the system's, and nothing of it is part of the run's results. One the
+            // agent left something in that can't be removed, such as a directory no one can read, is left as it is,
+            // rather than lose the run's diff, or why it failed
+            try {
+                filesystem.remove(homes.TMPDIR);
+            }
+            catch {
+                // left in the system's temporary directory
+            }
         }
         if (finished instanceof Error) {
             throw finished;

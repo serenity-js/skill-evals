@@ -4,8 +4,8 @@
 // is only named, and saved with the run's results, for its scoring.
 import { ShellCommand } from './shell-command.ts';
 
-/** One command of a shell call: its name, its arguments, and the files its redirections name */
-type Command = { name: string, args: readonly string[], targets: readonly string[] };
+/** One command of a shell call: its name, its arguments, the files its redirections name, and all its words */
+type Command = { name: string, args: readonly string[], targets: readonly string[], words: readonly string[] };
 
 /** The project's type checker and test runner, as its scripts and the harness's checks run them */
 const CHECKERS = new Set([ 'tsc', 'mocha' ]);
@@ -41,7 +41,7 @@ function operands(name: string, args: readonly string[]): Array<{ word: string, 
 }
 
 /** A command, by the name of its executable, a path's last part, and its arguments */
-const commandOf = (name: string, args: readonly string[]): Command => ({ name: name.split('/').at(-1)!, args, targets: [] });
+const commandOf = (name: string, args: readonly string[]): Command => ({ name: name.split('/').at(-1)!, args, targets: [], words: [ name, ...args ] });
 
 /** The command the words from `at` in `args` run, as a runner, such as npx, runs it */
 const runFrom = (args: readonly string[], at: number) => commandOf(args[at], args.slice(at + 1));
@@ -72,10 +72,12 @@ const RUNNERS: ReadonlyArray<{ names: ReadonlySet<string>, runsChecks(name: stri
         const [ first ] = operands(name, args);
         return first !== undefined && runsChecks(runFrom(args, first.at));
     } },
-    // a script node runs, as node node_modules/.bin/mocha, or node_modules/mocha/bin/mocha.js, does
+    // a script node runs, as node node_modules/.bin/mocha, or node_modules/mocha/bin/mocha.js, does, but not code it's
+    // given with -e or -p, whose arguments are the code's
     { names: new Set([ 'node' ]), runsChecks: (name, args) => {
         const [ script ] = operands(name, args);
-        return script !== undefined && script.word.split('/').some(part => CHECKERS.has(part.replace(/\.[cm]?js$/, '')));
+        return ! args.some(arg => [ '-e', '--eval', '-p', '--print' ].includes(arg))
+            && script !== undefined && CHECKERS.has(script.word.split('/').at(-1)!.replace(/\.[cm]?js$/, ''));
     } },
     // a package manager's test script, or another that tests or type checks, or its run of a package's command
     { names: new Set([ 'npm', 'pnpm', 'yarn', 'bun' ]), runsChecks: (name, args) => {
@@ -105,18 +107,44 @@ function commandsOf(text: string): Command[] {
 /** The absolute paths a line of output names, as a shell's or node's message quotes them, or puts them after a space or a colon */
 const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
 
-/** The commands that only move to a directory, whose arguments say where the tests ran, not what was refused */
-const MOVES = new Set([ 'cd', 'pushd', 'popd' ]);
+/**
+ * The commands that only say where, or with what, the commands after them work, such as cd and export, whose words
+ * name what the tests use, not what was refused of them
+ */
+const SETTINGS = new Set([ 'cd', 'pushd', 'popd', 'export', 'declare', 'typeset', 'set', 'unset', 'source', '.' ]);
+
+/** The commands that make the directories or files they name, so that a refusal of something in one is theirs */
+const WRITERS = new Set([ 'mkdir', 'cp', 'mv', 'touch', 'tee', 'install', 'ln', 'rsync' ]);
+
+/** Whether `path` is `directory`, or is in it */
+const isIn = (path: string, directory: string) => path === directory || path.startsWith(directory.endsWith('/') ? directory : `${ directory }/`);
+
+/** The absolute paths a command's words name, wherever a path starts in them, as in a script it's given, or an option's value */
+const pathsNamedBy = (words: readonly string[]) => words.flatMap(word => pathsIn(word));
 
 /**
- * Whether a command other than the tests' names what one of `paths` is, or is in: an argument that's the path, or a
- * directory it's in, or a redirection to the path itself, as `cat > /tmp/mock.js` names the file the sandbox refused
+ * Whether a command other than the tests' names what one of `paths` is: the path itself, wherever it starts a word, as
+ * in `cat > /tmp/mock.js`, `node -e "…writeFileSync('/tmp/mock.js')"` or `--out=/tmp/x.json`, or, for a command that
+ * makes what it names, such as mkdir or cp, a directory the path is in. A command that only says where, or with what,
+ * the others work, such as cd or export, names none
  */
-const namesExactly = (command: Command, paths: readonly string[]) => ! MOVES.has(command.name) && paths.some(path =>
-    command.targets.includes(path) || command.args.some(arg => arg.startsWith('/') && (path === arg || path.startsWith(arg.endsWith('/') ? arg : `${ arg }/`))));
+const namesExactly = (command: Command, paths: readonly string[]) => {
+    if (SETTINGS.has(command.name)) {
+        return false;
+    }
+    const named = pathsNamedBy([ ...command.args, ...command.targets ]);
+    return paths.some(path => named.some(word => path === word || (WRITERS.has(command.name) && isIn(path, word))));
+};
 
-/** Whether a command of the tests' mentions one of `paths` anywhere in its words, as an option's value may */
-const mentions = (command: Command, paths: readonly string[]) => [ ...command.args, ...command.targets ].some(word => paths.some(path => word.includes(path)));
+/**
+ * Whether a command of the tests' mentions one of `paths`: anywhere in its words, its variable assignments included,
+ * as an option's value may, or as a directory the path is in, as TMPDIR=/tmp/foo names /tmp/foo/abc
+ */
+const mentions = (command: Command, paths: readonly string[]) => {
+    const words = [ ...command.words, ...command.targets ];
+    const named = pathsNamedBy(words);
+    return paths.some(path => words.some(word => word.includes(path)) || named.some(word => isIn(path, word)));
+};
 
 /** A line of a shell command's output that says the agent's sandbox refused it something, with the command */
 export class SandboxDenial {
