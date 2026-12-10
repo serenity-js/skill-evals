@@ -91,8 +91,9 @@ export const RunRecord = z.strictObject({
         streamCutOff: aBoolean,                         // the stream's final line was cut off, and left out
     }, { error: 'an object' }).nullable(),
     usage: Usage,
-    // n/a where the packages ship none of the skills, or not every file the case needs, which `unshipped` names, as
-    // <package>/<skill>/<path>, so the run couldn't have read them; and where the run's stream couldn't be read
+    // over the skill files the case needs that the packages ship, `needed`, with those they don't in `unshipped`, as
+    // <package>/<skill>/<path>, which the run couldn't have read; n/a where they ship none of the files the case
+    // needs, and where the run's stream couldn't be read
     loading: z.strictObject({ verdict, why: aString, needed: strings, read: strings, missing: strings, unshipped: strings }, { error: 'an object' }),
     verdicts: Verdicts,
     environment: z.strictObject({

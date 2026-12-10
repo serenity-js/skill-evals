@@ -157,22 +157,25 @@ export class RunScoring {
     }
 
     /**
-     * Whether the run read the skill files its case needs: n/a when the packages don't ship one of them, which it
-     * couldn't have read, and when its stream couldn't be read, which says nothing of what it read
+     * Whether the run read the skill files its case needs that the packages ship, which are all it could have read, with
+     * those they don't ship next to the verdict. n/a when the packages ship none of the files the case needs, and when
+     * the run's stream couldn't be read, which says nothing of what it read. A case that needs none passes only when
+     * the run read no skill file.
      */
     private loadingOf(found: Case, trace: Trace | null): RunRecord['loading'] {
-        const loading = scoreReads(found.skillFiles(), trace?.skillReads ?? []);
         const unshipped = [ ...this.dependencies.unshippedOf(found) ];
-        const { needed, read, missing } = loading;
+        const shipped = found.skillFiles().filter((_, index) => ! unshipped.includes(found.definition.skills[index]));
+        const { needed, read, missing, right } = scoreReads(shipped, trace?.skillReads ?? []);
         if (! trace) {
             return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };
         }
-        if (unshipped.length > 0) {
-            return { verdict: 'n/a', why: `the packages don't ship ${ unshipped.join(', ') }, which the case needs`, needed, read, missing, unshipped };
+        if (found.definition.skills.length > 0 && shipped.length === 0) {
+            return { verdict: 'n/a', why: `the packages ship none of the skill files the case needs: ${ unshipped.join(', ') }`, needed, read, missing, unshipped };
         }
+        const shippedOnly = unshipped.length > 0 ? ' that the packages ship' : '';
         return {
-            verdict: loading.right ? 'pass' : 'fail',
-            why: missing.length > 0 ? `didn't read ${ missing.join(', ') }` : loading.right ? 'read every skill file the case needs' : 'read a skill file, though the case needs none',
+            verdict: right ? 'pass' : 'fail',
+            why: missing.length > 0 ? `didn't read ${ missing.join(', ') }` : right ? `read every skill file the case needs${ shippedOnly }` : 'read a skill file, though the case needs none',
             needed, read, missing, unshipped,
         };
     }

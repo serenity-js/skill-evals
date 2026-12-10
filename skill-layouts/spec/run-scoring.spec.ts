@@ -342,12 +342,52 @@ describe("a run's scoring", () => {
             .rejects.toThrow(`the agent left no stream, in ${ results.run(planned.id).stream }`);
     });
 
-    it("gives a run's loading n/a when the packages don't ship a skill file its case needs, which it names, rather than fail it for not reading it", async () => {
-        const record = await score(kiroStream(), { with: { unshippedOf: unshippedCase => [ ...unshippedCase.definition.skills ] } });
+    describe("when the packages don't ship every skill file its case needs, as in two recorded runs, whose packages shipped core's skill but not mocha's", () => {
+
+        // a case that needs two of core's skill files, which the packages shipped, and one of mocha's, which they didn't
+        const needing = Specs.read(FIXTURE, gitDirectoryDiff(run)).cases.get('greet-a-visitor')!;
+        needing.definition.skills = [
+            '@serenity-js/core/serenity-js-screenplay/references/changing-existing-code.md',
+            '@serenity-js/core/serenity-js-screenplay/references/questions.md',
+            '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md',
+        ];
+        const unshipped = { unshippedOf: () => [ '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md' ] };
+        const recorded = async (agent: PlannedRun['agent'], fixture: string) => {
+            writeFileSync(results.run(planned.id).stream, readFileSync(join(import.meta.dirname, 'fixtures', fixture), 'utf8'));
+            return new RunScoring(dependencies(unshipped)).score({ ...planned, agent }, needing, project, performed(), { urls, requests: () => [ ...requests ] }, 1);
+        };
+
+        it("passes a run that read every file of theirs the packages ship, and lists the rest next to the verdict, as a62b8ce2's Kiro did", async () => {
+            const record = await recorded('kiro', 'kiro-v3.run-a62b8ce2.jsonl');
+
+            expect(record.loading).toEqual({
+                verdict: 'pass', why: 'read every skill file the case needs that the packages ship',
+                needed: [ 'serenity-js-screenplay/references/changing-existing-code.md', 'serenity-js-screenplay/references/questions.md' ],
+                read: [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/changing-existing-code.md', 'serenity-js-screenplay/references/questions.md' ],
+                missing: [],
+                unshipped: [ '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md' ],
+            });
+        });
+
+        it("fails a run that didn't read one the packages ship, as 5103bfa1's Copilot didn't read questions.md", async () => {
+            const record = await recorded('copilot', 'copilot-cli.run-5103bfa1.jsonl');
+
+            expect(record.loading).toEqual({
+                verdict: 'fail', why: "didn't read serenity-js-screenplay/references/questions.md",
+                needed: [ 'serenity-js-screenplay/references/changing-existing-code.md', 'serenity-js-screenplay/references/questions.md' ],
+                read: [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/changing-existing-code.md' ],
+                missing: [ 'serenity-js-screenplay/references/questions.md' ],
+                unshipped: [ '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md' ],
+            });
+        });
+    });
+
+    it("gives a run's loading n/a when the packages ship none of the skill files its case needs, which it names", async () => {
+        const record = await score(kiroStream({ calls: [ readsTheSkill ] }), { with: { unshippedOf: unshippedCase => [ ...unshippedCase.definition.skills ] } });
 
         expect(record.loading).toEqual({
-            verdict: 'n/a', why: "the packages don't ship @example/greetings/writing-greetings/SKILL.md, which the case needs",
-            needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ], unshipped: [ '@example/greetings/writing-greetings/SKILL.md' ],
+            verdict: 'n/a', why: 'the packages ship none of the skill files the case needs: @example/greetings/writing-greetings/SKILL.md',
+            needed: [], read: [ 'writing-greetings/SKILL.md' ], missing: [], unshipped: [ '@example/greetings/writing-greetings/SKILL.md' ],
         });
     });
 

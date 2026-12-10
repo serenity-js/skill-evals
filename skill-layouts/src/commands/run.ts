@@ -179,7 +179,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
-    // a run whose loading is n/a since the packages don't ship skill files its case needs, by the files
+    // a run whose loading leaves out skill files its case needs that the packages don't ship, by the files
     const unshipped: Array<{ id: string, case: string, files: readonly string[] }> = [];
     // a run whose agent finished, but whose stream its adapter can't read, so there's nothing to score it by
     const unscored: Array<{ id: string, why: string }> = [];
@@ -198,7 +198,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const concluded = (): string[] => {
         if (unshipped.length > 0) {
             const byCase = Map.groupBy(unshipped, ({ case: name, files }) => `${ name } (${ files.join(', ') })`);
-            log(`the loading of ${ unshipped.length } of ${ counted(plan.length, 'run') } is n/a, since the packages don't ship skill files their cases need: ${
+            const one = unshipped.length === 1;
+            log(`the loading of ${ unshipped.length } of ${ counted(plan.length, 'run') } leaves out skill files ${ one ? 'its case needs' : 'their cases need' }, which the packages don't ship: ${
                 [ ...byCase ].map(([ files, runs ]) => `${ files }: ${ runs.map(({ id }) => id).join(', ') }`).join('; ') }`);
         }
         if (notTested.length > 0) {
