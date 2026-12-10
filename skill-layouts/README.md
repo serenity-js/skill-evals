@@ -273,19 +273,19 @@ an error before its time was up, or made no tool calls, or left a stream that co
 timeout, whatever the checks say: one that made no tool calls left the project as it started, which passes both, one
 that exited with an error may have stopped before its work was done, and one whose stream can't be read says nothing of
 what it did.
-Its loading passes when it read every skill file its case needs that the packages the project installed ship, which a
-stream names by the skill's directory and the file's path in it, whichever package ships the skill, and, for a case that
-needs none, when it read none. A file the packages don't ship, as a clone from before a skill was written doesn't, is
-one the run couldn't have read: the verdict leaves it out, and `result.json` names it next to the verdict, as
-`loading.unshipped`. The loading is n/a when the packages ship none of the files the case needs. Before the runs start,
-`run` says which cases need skill files none of which the packages ship, and once they're done, which runs' loading left
-out files the packages don't ship, and which files. Each pattern rule of the specs gets its verdict on what the run
-changed: the TypeScript files it added lines to, with those lines, as the diff's hunks count them, and the project's
-TypeScript files as the run started, each as the harness's repository of the run has it, so a link the agent left is no
-file of the run's, and nothing it points to is read. A rule without patterns isn't scored. A run whose agent made one of
-the project's `directories` a link out of the working copy, or whose agent, or whose code in one of the checks, replaced
-the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link leads to. `run`
-refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
+Its loading passes when it read every skill file its case needs that the packages the project installed ship, and, for a
+case that needs none, when it read none. A stream names the files it read by the skill's directory and the file's path
+in it, whichever package ships the skill. A file the packages don't ship, as a clone from before a skill was written
+doesn't, is one the run couldn't have read: the verdict leaves it out, and `result.json` names it next to the verdict,
+as `loading.unshipped`. The loading is n/a when the packages ship none of the files the case needs. Before the runs
+start, `run` says which cases need skill files none of which the packages ship, and once they're done, which runs were
+scored without files the packages don't ship, and which files. Each pattern rule of the specs gets its verdict on what
+the run changed: the TypeScript files it added lines to, with those lines, as the diff's hunks count them, and the
+project's TypeScript files as the run started, each as the harness's repository of the run has it, so a link the agent
+left is no file of the run's, and nothing it points to is read. A rule without patterns isn't scored. A run whose agent
+made one of the project's `directories` a link out of the working copy, or whose agent, or whose code in one of the
+checks, replaced the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link
+leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

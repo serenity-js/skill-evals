@@ -153,6 +153,12 @@ export class Case {
         return this.definition.skills.map(file => file.replace(/^(@[\w.-]+\/)?[\w.-]+\//, ''));
     }
 
+    /** skillFiles, but for those of `unshipped`, as the case names them, by their package, which the packages don't ship */
+    skillFilesExcept(unshipped: readonly string[]): string[] {
+        const files = this.skillFiles();
+        return this.definition.skills.flatMap((file, index) => unshipped.includes(file) ? [] : [ files[index] ]);
+    }
+
     /** What the case names that the specs don't have: its project, and its rules, by the names of their directories */
     referenceProblems(projects: ReadonlySet<string>, rules: ReadonlySet<string>): string[] {
         const file = `${ this.shown }/case.json`;

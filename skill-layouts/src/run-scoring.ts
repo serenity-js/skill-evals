@@ -49,8 +49,8 @@ export interface RunScoringDependencies {
     /** What an agent's CLI says its version is, for a stream that doesn't say */
     versionOf: (agent: Agent) => string;
     /**
-     * The skill files a case needs that the prepared project's packages don't ship, as the case names them, which
-     * makes its loading n/a, worked out once for each case, as InstalledSkills says
+     * The skill files a case needs that the prepared project's packages don't ship, as the case names them, which the
+     * loading leaves out, and names next to its verdict, worked out once for each case, as InstalledSkills says
      */
     unshippedOf: (found: Case) => readonly string[];
 }
@@ -164,7 +164,7 @@ export class RunScoring {
      */
     private loadingOf(found: Case, trace: Trace | null): RunRecord['loading'] {
         const unshipped = [ ...this.dependencies.unshippedOf(found) ];
-        const shipped = found.skillFiles().filter((_, index) => ! unshipped.includes(found.definition.skills[index]));
+        const shipped = found.skillFilesExcept(unshipped);
         const { needed, read, missing, right } = scoreReads(shipped, trace?.skillReads ?? []);
         if (! trace) {
             return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };
