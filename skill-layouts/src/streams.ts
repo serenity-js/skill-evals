@@ -274,10 +274,17 @@ const isDenialInside = (line: string, workingCopy: readonly string[]) => /operat
     && pathsIn(line).length > 0 && ! isDenialOutside(line, workingCopy);
 
 /**
- * The refusals that keep nothing from running, such as zsh's of the lower priority it gives a background job, with
- * nice(5), which the sandbox doesn't let it set, though the job starts all the same
+ * The refusals that keep nothing from running: zsh's of the lower priority it gives a background job, with nice(5),
+ * which the sandbox doesn't let it set, though the job starts all the same, and a kill, renice or ulimit of what the
+ * sandbox doesn't let a command change, such as the harness's own server, which the command after it doesn't need
  */
-const HARMLESS = [ /\bnice\(5\) failed: operation not permitted/i ];
+const HARMLESS = [
+    /\bnice\(5\) failed: operation not permitted/i,
+    /\bkill \d+ failed: operation not permitted/i,
+    /\bkill: \(?\d+\)?(?: -)?:? operation not permitted/i,
+    /\bsetpriority: operation not permitted/i,
+    /\bulimit: .*: cannot modify limit: operation not permitted/i,
+];
 
 /**
  * Whether a line says the sandbox refused something that isn't only the run's own business: "operation not permitted",

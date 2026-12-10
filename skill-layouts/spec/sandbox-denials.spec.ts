@@ -122,6 +122,17 @@ describe('a refusal of the sandbox', () => {
         expect(SandboxDenial.of("sh -c 'cat > /tmp/mock.js <<EOF\nEOF\nnpm test'", 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });
 
+    it("is the tests' when it says no path, or a relative one, only when it's one of the refusals that stop a shell call", () => {
+        const refused = (line: string) => SandboxDenial.of("cat > src/greeting.ts <<'EOF'\nEOF\nnpx tsc --noEmit", line).keepsChecksFromRunning();
+
+        expect(refused("zsh:1: can't create temp file for here document: operation not permitted")).toBe(true);
+        expect(refused('zsh:1: process substitution failed: operation not permitted')).toBe(true);
+        expect(refused('Error: spawn EPERM')).toBe(true);
+        expect(refused('zsh:kill:1: kill 4170 failed: operation not permitted')).toBe(false);
+        expect(refused('✔ reports operation not permitted errors as the API does')).toBe(false);
+        expect(refused("Error: EPERM: operation not permitted, open 'notes.md'")).toBe(false);
+    });
+
     it("is the tests' when its command isn't known, so that a refusal in them isn't missed", () => {
         expect(SandboxDenial.of('', npm).keepsChecksFromRunning()).toBe(true);
     });

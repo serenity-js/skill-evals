@@ -153,6 +153,13 @@ const mentions = (command: Command, paths: readonly string[]) => {
     return paths.some(path => words.some(word => word.includes(path)) || named.some(word => isIn(path, word)));
 };
 
+/**
+ * The refusals without an absolute path that stop the shell call they're in, whatever else it runs: a shell's that
+ * couldn't write a here-document's or a process substitution's file, and a process that couldn't be started. Any
+ * other without one, such as of a relative path, which is most likely the working copy's, is only named
+ */
+const STOPS_THE_CALL = [ /can't create temp file for here document/i, /process substitution failed/i, /\bspawn(?:Sync)?\b.*\b(?:EPERM|EACCES)\b/ ];
+
 /** A line of a shell command's output that says the agent's sandbox refused it something, with the command */
 export class SandboxDenial {
 
@@ -179,7 +186,9 @@ export class SandboxDenial {
             }, undefined);
         const theirs = checks.some(check => mentions(check, paths)) || (ranIn !== undefined && paths.some(path => isIn(path, ranIn)));
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
-        return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && ! elsewhere));
+        // a refusal that says no absolute path is the tests' only when it stops the call, as one of a here-document does
+        const stops = paths.length > 0 || STOPS_THE_CALL.some(stopping => stopping.test(line));
+        return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && stops && ! elsewhere));
     }
 
     /** The shell command, as the agent ran it */

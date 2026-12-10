@@ -169,20 +169,21 @@ Once one has, every later run is refused, and the error names each. Otherwise th
 its modes, refused unless it has that fingerprint too, with its case's project laid over it, as `check-references` lays
 it, in `<work>/runs/<id>/`, and homes of its own, in `<work>/homes/<id>/`, with a `TMPDIR` of its own,
 `skill-layouts-<id>` in the system's temporary directory, whose path is short enough for a socket's, which macOS limits
-to 104 bytes, and which is removed once the agent is done. Its `TMPPREFIX` is in it too: zsh writes its here-documents
-and `=(…)` process substitutions under `TMPPREFIX`, `/tmp/zsh` unless it's set, while bash, sh, dash and ksh write
-theirs in `TMPDIR`, or use a pipe. The copy is committed twice: in a repository of its own, in it, as a user's project
-has, which the agent may use as it likes, and in the harness's, outside it, in `<work>/repositories/`. An agent's
-sandbox may let it write there, as Copilot's defaults may, and as Kiro's did while each run's `TMPDIR` was the system's,
-which holds the default `<work>`, so the harness refuses the run's diff when its repository changed during the run, as
-it does when the agent left a repository of its own in the working copy, which would hide its files, and refuses to
-start a run whose working copy has a `.git` already. The agent starts there with the case's prompt, the model
-`config.json` pins, and the environment the checks get too: the project's `directories`, each in the working copy. When
-it's done, or its time is up, the run saves the agent's stream and log, and `diff.patch`: what changed since the
-harness's commit, what the agent committed itself included, and none of what the harness installed or the project's code
-and tests write. The harness's git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the agent
-exits, whatever it left in its process group is stopped. A run that can't be run, such as an agent that won't start,
-doesn't stop the others; `run` names the runs that couldn't be run once it has tried them all.
+to 104 bytes, and which is removed once the agent is done. Its `TMPPREFIX` is `<TMPDIR>/zsh`: zsh names the files of its
+here-documents and `=(…)` process substitutions with the prefix `TMPPREFIX`, `/tmp/zsh` unless it's set, so they're
+`<TMPDIR>/zsh…`, in a directory that's there. bash, sh, dash and ksh don't need either for a here-document, and tcsh
+writes its in `TMPDIR`. The copy is committed twice: in a repository of its own, in it, as a user's project has, which
+the agent may use as it likes, and in the harness's, outside it, in `<work>/repositories/`. An agent's sandbox may let
+it write there, as Copilot's defaults may, and as Kiro's did while each run's `TMPDIR` was the system's, which holds the
+default `<work>`, so the harness refuses the run's diff when its repository changed during the run, as it does when the
+agent left a repository of its own in the working copy, which would hide its files, and refuses to start a run whose
+working copy has a `.git` already. The agent starts there with the case's prompt, the model `config.json` pins, and the
+environment the checks get too: the project's `directories`, each in the working copy. When it's done, or its time is
+up, the run saves the agent's stream and log, and `diff.patch`: what changed since the harness's commit, what the agent
+committed itself included, and none of what the harness installed or the project's code and tests write. The harness's
+git reads none of the agent's `.git`, `.gitignore` or `.gitattributes`. When the agent exits, whatever it left in its
+process group is stopped. A run that can't be run, such as an agent that won't start, doesn't stop the others; `run`
+names the runs that couldn't be run once it has tried them all.
 
 The agents' shell commands need the tools the project's scripts run, such as `node` for `npm test` and `tsc`, which are
 often in your home directory, as nvm installs them. `run` finds `node`, `npm` and `npx` on your `PATH`, and takes the
@@ -222,10 +223,13 @@ permission, as Node.js says it, such as `Error: spawn EPERM`, a line that says a
 the order of the reason and what was refused, such as `npm error Cannot read package config …: operation not permitted`,
 `zsh:1: operation not permitted: /tmp/mock.js` and `zsh:1: can't create temp file for here document: operation not
 permitted`, with a path or without, but not one whose paths are all in the working copy, nor zsh's `nice(5) failed:
-operation not permitted`, which it says of a background job it starts all the same, and a command Copilot's telemetry
-says its sandbox denied, as its `shell_error_category` of `sandbox_denied`, which `run` names by the last line the
-command printed, whatever it says, or else by the command, unless every line it printed that says an operation wasn't
-permitted names only paths in the working copy.
+operation not permitted`, which it says of a background job it starts all the same, nor a `kill`, `renice` or `ulimit`
+of what the sandbox doesn't let a command change, such as the harness's own server. A refusal that names no absolute
+path is the tests' only when it stops the shell call it's in, as a here-document's or a process substitution's does, or
+a process that couldn't be started; any other, such as of a relative path, is only named, and a command Copilot's
+telemetry says its sandbox denied, as its `shell_error_category` of `sandbox_denied`, which `run` names by the last line
+the command printed, whatever it says, or else by the command, unless every line it printed that says an operation
+wasn't permitted names only paths in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

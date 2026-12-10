@@ -34,7 +34,7 @@ describe('prepareAgentHomes', () => {
         expect(env).toEqual({
             HOME: join(homes, runId, 'home'),
             TMPDIR: join(homes, 'tmp', runId),
-            // zsh writes its here-documents and =(…) process substitutions under TMPPREFIX, /tmp/zsh unless it's set
+            // zsh names the files of its here-documents and =(…) process substitutions with this prefix, /tmp/zsh unless it's set
             TMPPREFIX: join(homes, 'tmp', runId, 'zsh'),
             KIRO_HOME: join(homes, runId, 'kiro'),
             COPILOT_HOME: join(homes, runId, 'copilot'),

@@ -68,8 +68,9 @@ export function prepareAgentHomes(directory: string, npmCache: string, tools: To
 
 /** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
 function agentHomesIn(directory: string, npmCache: string, temporary: string): AgentHomes {
-    // zsh writes its here-documents and =(…) process substitutions under TMPPREFIX, /tmp/zsh unless it's set, rather
-    // than in TMPDIR, as bash, sh, dash and ksh do, so without it, they fail in a sandbox that keeps /tmp closed
+    // zsh names the files of its here-documents and =(…) process substitutions with the prefix TMPPREFIX, /tmp/zsh
+    // unless it's set, rather than in TMPDIR, so without it they fail in a sandbox that keeps /tmp closed. A prefix in
+    // the run's TMPDIR, which is there, names files in it, as <TMPDIR>/zshXXXXXX
     const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: temporary, TMPPREFIX: join(temporary, 'zsh'), npm_config_cache: npmCache };
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);

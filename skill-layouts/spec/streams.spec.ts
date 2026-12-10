@@ -527,8 +527,17 @@ describe("what an agent's sandbox refused its shell commands", () => {
             const stream = lines(
                 { type: 'runStarted', data: { payloadSchema: 'acp' } },
                 ...call('1', 'execute', 'Run Command', { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit" }, { rawOutput: heredoc }),
-                // zsh's background job, whose lower priority the sandbox doesn't let it set, starts all the same
-                ...call('2', 'execute', 'Run Command', { command: 'node mock.js &\nnpm test' }, { rawOutput: 'zsh:1: nice(5) failed: operation not permitted\n\n  1 passing' }),
+                // zsh's background job, whose lower priority the sandbox doesn't let it set, starts all the same, as do the
+                // commands whose kill, renice or ulimit of something the harness's isn't let change
+                ...call('2', 'execute', 'Run Command', { command: 'node mock.js &\nkill $(lsof -ti:4170); renice 10 $$; ulimit -n 99999; npm test' }, { rawOutput: [
+                    'zsh:1: nice(5) failed: operation not permitted',
+                    'zsh:kill:1: kill 4170 failed: operation not permitted',
+                    'bash: line 1: kill: (4170) - Operation not permitted',
+                    'renice: 93738: setpriority: Operation not permitted',
+                    'bash: line 1: ulimit: open files: cannot modify limit: Operation not permitted',
+                    '',
+                    '  1 passing',
+                ].join('\n') }),
                 ...call('3', 'execute', 'Run Command', { command: 'cat =(echo hi) && ls /Users/user/Library' }, { rawOutput: 'zsh:1: process substitution failed: operation not permitted\nls: /Users/user/Library: Operation not permitted\nzsh:1: operation not permitted: /tmp/mock.js' }),
             );
 
