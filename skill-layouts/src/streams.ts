@@ -332,7 +332,7 @@ function denialsIn(outputs: string[], workingCopy: readonly string[]): string[] 
 const distinct = (denials: SandboxDenial[]) => [ ...new Map(denials.map(denial => [ `${ denial.command }\n${ denial.line }`, denial ])).values() ];
 
 /** Kiro's shell calls, its calls of kind "execute", each by its updates, in the order they started, skipping lines that don't parse */
-function kiroShellCalls(stream: string): Update[][] {
+function kiroCallsOf(stream: string): Update[][] {
     const calls = new Map<string, Update[]>();
     for (const event of parsedLines(stream).filter(event => event.type === 'sessionUpdate')) {
         const update = (((event.data ?? {}) as Update).update ?? {}) as Update;
@@ -346,23 +346,42 @@ function kiroShellCalls(stream: string): Update[][] {
 /** The command of a Kiro shell call, as its last update with one has it */
 const kiroCommandOf = (updates: Update[]) => text(updates.map(update => ((update.rawInput ?? {}) as Record<string, unknown>).command).findLast(command => typeof command === 'string'));
 
-/** The shell commands Kiro ran, or tried to, in order, as its agent wrote them */
-export function kiroShellCommands(stream: string): string[] {
-    return kiroShellCalls(stream).map(kiroCommandOf).filter(Boolean);
+/** A shell call an agent made: its command, as it wrote it, and the lines it printed, cleaned */
+export interface ShellCall {
+    readonly command: string;
+    readonly output: readonly string[];
 }
 
-/** The shell commands Copilot ran, or tried to, in order, as its agent wrote them */
-export function copilotShellCommands(stream: string): string[] {
+/** The shell calls Kiro made, run or not, in order */
+export function kiroShellCalls(stream: string): ShellCall[] {
+    return kiroCallsOf(stream)
+        .map(updates => ({ command: kiroCommandOf(updates), output: cleanedLines(updates.flatMap(update => stringsIn([ update.content, update.rawOutput ]))) }))
+        .filter(({ command }) => command !== '');
+}
+
+/** The shell calls Copilot made, run or not, in order */
+export function copilotShellCalls(stream: string): ShellCall[] {
+    const events = parsedLines(stream);
     const data = (event: Record<string, unknown>) => (event.data ?? {}) as Record<string, unknown>;
-    return parsedLines(stream)
+    const outputs = new Map(events
+        .filter(event => event.type === 'tool.execution_complete')
+        .map(event => [ text(data(event).toolCallId), cleanedLines(copilotOutputOf(data(event))) ]));
+    return events
         .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
-        .map(event => text(((data(event).arguments ?? {}) as Record<string, unknown>).command))
-        .filter(Boolean);
+        .map(event => ({ command: text(((data(event).arguments ?? {}) as Record<string, unknown>).command), output: outputs.get(text(data(event).toolCallId)) ?? [] }))
+        .filter(({ command }) => command !== '');
+}
+
+/** What a Copilot command printed, a result's text or its content, and its error, not the result's structuredContent, such as its shellId */
+function copilotOutputOf(completed: Record<string, unknown>): string[] {
+    const result = completed.result;
+    const printed = typeof result === 'string' ? [ result ] : [ ((result ?? {}) as Record<string, unknown>).content, ((result ?? {}) as Record<string, unknown>).detailedContent ];
+    return stringsIn([ ...printed, completed.error ]);
 }
 
 /** What Kiro's sandbox refused its shell commands, its calls of kind "execute", by what their content and raw output say */
 export function kiroSandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[] {
-    return distinct(kiroShellCalls(stream).flatMap(updates =>
+    return distinct(kiroCallsOf(stream).flatMap(updates =>
         denialsIn(updates.flatMap(update => stringsIn([ update.content, update.rawOutput ])), workingCopy).map(line => SandboxDenial.of(kiroCommandOf(updates), line))));
 }
 
@@ -379,12 +398,7 @@ export function copilotSandboxDenials(stream: string, workingCopy: readonly stri
     const commands = new Map(events
         .filter(event => event.type === 'tool.execution_start' && COPILOT_TOOLS.shell.includes(text(data(event).toolName)))
         .map(event => [ text(data(event).toolCallId), text(((data(event).arguments ?? {}) as Record<string, unknown>).command) ]));
-    // what a command printed, a result's text or its content, and its error, not the result's structuredContent, such as its shellId
-    const outputOf = (event: Record<string, unknown>) => {
-        const result = data(event).result;
-        const printed = typeof result === 'string' ? [ result ] : [ ((result ?? {}) as Record<string, unknown>).content, ((result ?? {}) as Record<string, unknown>).detailedContent ];
-        return stringsIn([ ...printed, data(event).error ]);
-    };
+    const outputOf = (event: Record<string, unknown>) => copilotOutputOf(data(event));
     const denials = events
         .filter(event => event.type === 'tool.execution_complete' && commands.has(text(data(event).toolCallId)))
         .flatMap(event => {

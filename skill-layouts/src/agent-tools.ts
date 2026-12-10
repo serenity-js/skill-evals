@@ -10,6 +10,12 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'no
 /** The commands the projects' scripts and checks run, whose installations the agents' shell commands need */
 export const TOOL_COMMANDS = [ 'node', 'npm', 'npx' ] as const;
 
+/**
+ * The system's directories of commands, as macOS's /etc/paths and Linux's default PATH name them, which the agents'
+ * sandboxes let shell commands read, as Kiro's "block" mode opens the system's tool folders
+ */
+const SYSTEM_DIRECTORIES = [ '/usr/local/bin', '/usr/local/sbin', '/System/Cryptexes/App/usr/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin' ];
+
 /** Whether `path` is `directory` or inside it, both absolute, as they resolve, so that `//` or a trailing `/` doesn't count */
 const isWithin = (path: string, directory: string) => {
     const [ inner, outer ] = [ resolve(path), resolve(directory) ];
@@ -53,18 +59,16 @@ export class ToolDirectories {
     }
 
     /**
-     * `path`, a PATH, with the tools' directories as they resolve, where they're reached through a link, and without
-     * its other directories in the user's home directory, however it's spelled, and
-     * without its relative ones, so that node, looking a command up on it, reaches no directory the agent's sandbox
-     * closes. A home directory of `/`, which every directory would be in, doesn't count.
+     * `path`, a PATH, with only the directories the agents' sandboxes let shell commands read: the system's, and the
+     * tools', as they resolve, where they're reached through a link. node gives up looking a command up at a directory
+     * a sandbox closes, with EPERM, and zsh says a command it can't find there is "operation not permitted", rather
+     * than "command not found", as with /pkg/env/global/bin, which macOS's /etc/paths.d puts on PATH
      */
     pathFrom(path: string): string {
-        const homes = this.homes.filter(home => resolve(home) !== sep);
         return path.split(delimiter)
             .filter(entry => isAbsolute(entry))
             .map(entry => this.resolved[resolve(entry)] ?? entry)
-            .filter(entry => ! homes.some(home => isWithin(entry, home))
-                || this.directories.some(directory => isWithin(entry, directory)))
+            .filter(entry => SYSTEM_DIRECTORIES.includes(resolve(entry)) || this.directories.some(directory => isWithin(entry, directory)))
             .join(delimiter);
     }
 

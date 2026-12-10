@@ -709,15 +709,25 @@ describe('the shell commands an agent ran', () => {
 
     it("are every shell call of a Kiro stream, as its agent ran it, though it didn't complete", () => {
         // 364288ba tried a here-document, which Kiro refused to run, as it couldn't parse it, and then ran the project's tests
-        expect(adapterOf('kiro').shellCommands(fixture('kiro-v3.run-364288ba.jsonl')).map(command => command.split('\n')[0])).toEqual([
+        expect(adapterOf('kiro').shellCalls(fixture('kiro-v3.run-364288ba.jsonl')).map(({ command }) => command.split('\n')[0])).toEqual([
             "python3 - <<'E'",
             'npm test 2>&1 | tail -30',
         ]);
     });
 
+    it("are each said with what it printed, as 7f0d7fcf's mocha said Kiro's network policy blocked api.mathjs.org", () => {
+        const calls = adapterOf('kiro').shellCalls(fixture('kiro-v3.run-7f0d7fcf.jsonl'));
+
+        expect(calls.map(({ command }) => command)).toEqual([
+            'npx tsc --noEmit -p . 2>&1 | grep -v "trust settings"; echo tsc=$?; timeout 50 npx cross-env BASE_API_URL=http://api.mathjs.org/v4/ mocha 2>&1 | grep -v "trust settings" | tail -20; git status --short',
+            'npx cross-env BASE_API_URL=http://api.mathjs.org/v4/ mocha 2>&1 | grep -v "trust settings" | tail -20; git status --short',
+        ]);
+        expect(calls[1].output.join('\n')).toContain('Received string: Blocked by Kiro sandbox network policy: api.mathjs.org');
+    });
+
     it('are every shell call of a Copilot stream, as its agent ran it', () => {
         // ab6d7150 linted and type checked, and stopped, without running the project's tests
-        expect(adapterOf('copilot').shellCommands(fixture('copilot-cli.run-ab6d7150.jsonl'))).toEqual([
+        expect(adapterOf('copilot').shellCalls(fixture('copilot-cli.run-ab6d7150.jsonl')).map(({ command }) => command)).toEqual([
             'git status --short && cat package.json',
             'npx eslint --config .eslintrc.js spec/math-js_api.spec.ts',
             'npx tsc --noEmit',
@@ -726,6 +736,6 @@ describe('the shell commands an agent ran', () => {
     });
 
     it('are found in a stream whose last line was cut off', () => {
-        expect(adapterOf('copilot').shellCommands(`${ fixture('copilot-cli.run-ab6d7150.jsonl') }{"type":"tool.exec`)).toHaveLength(4);
+        expect(adapterOf('copilot').shellCalls(`${ fixture('copilot-cli.run-ab6d7150.jsonl') }{"type":"tool.exec`)).toHaveLength(4);
     });
 });

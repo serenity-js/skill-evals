@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { runsTheTests, SandboxDenial } from '../src/sandbox-denials.ts';
+import { hostsBlockedIn, runsTheTests, SandboxDenial } from '../src/sandbox-denials.ts';
 
 describe('a refusal of the sandbox', () => {
 
@@ -194,5 +194,21 @@ describe("a shell call that runs the project's tests", () => {
         'echo npm test',
     ])("isn't %s", command => {
         expect(runsTheTests(command)).toBe(false);
+    });
+});
+
+describe('the hosts a sandbox blocked', () => {
+
+    it("are those Kiro's network policy says it blocked, once each, as its tests said them in 7f0d7fcf", () => {
+        expect(hostsBlockedIn([
+            '      Received string: Blocked by Kiro sandbox network policy: api.mathjs.org',
+            '  Error: Blocked by Kiro sandbox network policy: api.mathjs.org',
+            'Blocked by Kiro sandbox network policy',
+            '  1 passing',
+        ])).toEqual([ 'api.mathjs.org' ]);
+    });
+
+    it('are none of a run whose tests reached only the local API server', () => {
+        expect(hostsBlockedIn([ '  ✔ supports calculating a single expression', '  2 passing' ])).toEqual([]);
     });
 });

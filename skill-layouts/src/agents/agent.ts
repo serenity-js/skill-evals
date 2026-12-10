@@ -3,6 +3,7 @@
 import type { ToolDirectories } from '../agent-tools.ts';
 import type { SandboxDenial } from '../sandbox-denials.ts';
 import type { SkillDirectories } from '../skill-directories.ts';
+import type { ShellCall } from '../streams.ts';
 import type { Trace } from '../streams.ts';
 
 /**
@@ -47,8 +48,8 @@ export interface AgentAdapter<Id extends string = string> {
      * what's in the rest.
      */
     sandboxDenials(stream: string, workingCopy: readonly string[]): SandboxDenial[];
-    /** The shell commands it ran, or tried to, in its event stream, in order, as it wrote them, skipping lines that don't parse */
-    shellCommands(stream: string): string[];
+    /** The shell calls it made, run or not, in its event stream, in order, each with what it printed, skipping lines that don't parse */
+    shellCalls(stream: string): ShellCall[];
     /**
      * Where the agent finds skills, and how a user links their dependencies' skills for it with `npx skills`:
      * - reads: the project directories the agent reads skills from

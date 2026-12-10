@@ -230,7 +230,7 @@ describe('the run command', () => {
             'BASE_API_URL=http://api.mathjs.org/v4/ timeout 50 npx mocha 2>&1 | grep -v "trust settings" | tail -25',
             "cat > /tmp/mock.js <<'E'",
         ]);
-        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [ 'npm test' ], sandboxDenials: [] });
+        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [ 'npm test' ], testsSentTo: [], sandboxDenials: [] });
     });
 
     it("names, but doesn't fail on, a run that never ran the project's tests, and so made no request, and records it didn't", async () => {
@@ -247,7 +247,26 @@ describe('the run command', () => {
 
         expect(logged).toContain("1/1 aaaa0001: copilot on greet-a-visitor, exit 0, 0 s, and it didn't run the project's tests");
         expect(logged.at(-1)).toBe("1 of 1 run didn't run the project's tests, as its results say: aaaa0001 (copilot on greet-a-visitor)");
-        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [], sandboxDenials: [] });
+        expect(JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'))).toEqual({ testCommands: [], testsSentTo: [], sandboxDenials: [] });
+    });
+
+    it("names, but doesn't fail on, a run that sent its tests to another host, which its sandbox blocked, and records where", async () => {
+        // 7f0d7fcf ran mocha with BASE_API_URL=http://api.mathjs.org/v4/, which Kiro's network policy blocked, as it should
+        const elsewhere: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, fixture('kiro-v3.run-7f0d7fcf.jsonl'));
+            requests.pop();
+            return finished;
+        };
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: elsewhere, log: message => logged.push(message) }));
+
+        expect(logged).toContainEqual(expect.stringMatching(/^1\/1 aaaa0001: kiro on greet-a-visitor, exit 0, 0 s, and it sent its tests to api\.mathjs\.org, which its sandbox blocked/));
+        expect(logged).toContain('1 of 1 run sent its tests to another host than the local API server, which the sandbox blocked, as its results say: aaaa0001 (kiro on greet-a-visitor: api.mathjs.org)');
+        const shell = JSON.parse(readFileSync(new ResultsDirectory(args.out, nodeFilesystem()).run('aaaa0001').shell, 'utf8'));
+        expect(shell.testsSentTo).toEqual([ 'api.mathjs.org' ]);
+        expect(shell.testCommands).toHaveLength(2);
     });
 
     it("fails on a run that ran the project's tests, but made no request of the local API server", async () => {

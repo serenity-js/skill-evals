@@ -143,6 +143,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const refused: Array<{ id: string, what: string, denials: readonly SandboxDenial[] }> = [];
     // a run whose agent chose not to run the project's tests, which isn't its environment's doing, as its results say
     const notTested: Array<{ id: string, what: string }> = [];
+    // a run whose agent sent its tests to another host than the local API server, which its sandbox blocked, as it should
+    const sentElsewhere: Array<{ id: string, what: string, hosts: readonly string[] }> = [];
     const agentRequests = (server: { requests(): ServerRequest[] }) => server.requests().filter(request => ! request.probe).length;
     await withServer(results.serverLog, async server => {
         for (const planned of plan) {
@@ -164,8 +166,13 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 if (! tested) {
                     notTested.push({ id: planned.id, what });
                 }
+                const elsewhere = performed.testsSentTo;
+                if (elsewhere.length > 0) {
+                    sentElsewhere.push({ id: planned.id, what, hosts: elsewhere });
+                }
                 log(`${ ran }, exit ${ performed.exitCode }${ performed.timedOut ? ', timed out' : '' }, ${ Math.round(performed.durationMs / 1000) } s${
                     problems.length > 0 ? `, but ${ problems.join(', and ') }` : '' }${ tested ? '' : ", and it didn't run the project's tests" }${
+                    elsewhere.length > 0 ? `, and it sent its tests to ${ elsewhere.join(', ') }, which its sandbox blocked` : '' }${
                     others.length > 0 ? `, and its sandbox refused other commands: ${ said(others) }` : '' }`);
             }
             catch (error) {
@@ -179,6 +186,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         const one = notTested.length === 1;
         log(`${ notTested.length } of ${ counted(plan.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
             notTested.map(({ id, what }) => `${ id } (${ what })`).join(', ') }`);
+    }
+    if (sentElsewhere.length > 0) {
+        const one = sentElsewhere.length === 1;
+        log(`${ sentElsewhere.length } of ${ counted(plan.length, 'run') } sent ${ one ? 'its' : 'their' } tests to another host than the local API server, which the sandbox blocked, as ${ one ? 'its' : 'their' } results say: ${
+            sentElsewhere.map(({ id, what, hosts }) => `${ id } (${ what }: ${ hosts.join(', ') })`).join(', ') }`);
     }
     if (refused.length > 0) {
         const one = refused.length === 1;
@@ -205,13 +217,14 @@ const said = (denials: readonly SandboxDenial[]) => `${ denials.slice(0, SAID_DE
  * Why a run couldn't run the project's tests, which its results wouldn't show: it ran them, but none of them made any
  * of the `requests` of the local API server a case that names an API expects of them, so its environment kept them
  * from reaching it, and its sandbox refused its tests or type check, such as a read of node's installation. A run
- * whose agent didn't run the tests isn't one: it's the agent's choice. `requests` is undefined for a case that names no
+ * whose agent didn't run the tests isn't one: it's the agent's choice. Nor is one whose agent sent its tests to another
+ * host, which the sandbox blocked, as it should. `requests` is undefined for a case that names no
  * API.
  */
 function untestedBecause(performed: PerformedRun, requests: number | undefined): string[] {
     const checks = performed.sandboxDenials.filter(denial => denial.keepsChecksFromRunning());
     return [
-        ...requests === 0 && performed.testCommands.length > 0 ? [ "it ran, or tried to run, the project's tests, and they made no request of the local API server" ] : [],
+        ...requests === 0 && performed.testCommands.length > 0 && performed.testsSentTo.length === 0 ? [ "it ran, or tried to run, the project's tests, and they made no request of the local API server" ] : [],
         ...checks.length === 0 ? [] : [ `its sandbox refused the project's tests or type check: ${ said(checks) }` ],
     ];
 }

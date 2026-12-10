@@ -62,7 +62,7 @@ describe("the tools the agents' shell commands run", () => {
         const tools = new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(shell, join(root, 'usr', 'bin')), HOME: home });
 
         expect(tools.directories).toEqual([ shell, join(nvm(), 'bin'), join(nvm(), 'lib', 'node_modules') ]);
-        expect(tools.pathFrom(pathOf(shell, join(home, '.cargo', 'bin'), join(root, 'usr', 'bin')))).toBe(pathOf(join(nvm(), 'bin'), join(root, 'usr', 'bin')));
+        expect(tools.pathFrom(pathOf(shell, join(home, '.cargo', 'bin'), '/usr/bin'))).toBe(pathOf(join(nvm(), 'bin'), '/usr/bin'));
     });
 
     it("locate a command where the first of PATH's directories that has it has it, without resolving its links", () => {
@@ -80,11 +80,11 @@ describe("the tools the agents' shell commands run", () => {
         const tools = ToolDirectories.of([ nvm() ], home);
         const path = pathOf(join(home, '.sdkman', 'candidates', 'java', 'current', 'bin'), join(nvm(), 'bin'), 'node_modules/.bin', join(root, 'usr', 'bin'), home, '/bin');
 
-        expect(tools.pathFrom(path)).toBe(pathOf(join(nvm(), 'bin'), join(root, 'usr', 'bin'), '/bin'));
+        expect(tools.pathFrom(path)).toBe(pathOf(join(nvm(), 'bin'), '/bin'));
     });
 
-    it("keep the whole of an agent's PATH, but its relative directories, when the host names no home directory", () => {
-        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), 'bin', '/bin') }).pathFrom(pathOf(join(home, 'bin'), 'bin', '/bin'))).toBe(pathOf(join(home, 'bin'), '/bin'));
+    it("keep only the system's directories of an agent's PATH, when the host names no home directory, and no tool is found", () => {
+        expect(new ToolFinder(nodeToolLookup()).find({ PATH: pathOf(join(home, 'bin'), 'bin', '/bin') }).pathFrom(pathOf(join(home, 'bin'), 'bin', '/bin'))).toBe('/bin');
     });
 
     it("never take in the user's home directory, a directory it's in, or /, but the parts of an installation in it that the tools need", () => {
@@ -168,12 +168,21 @@ describe("the tools the agents' shell commands run", () => {
         expect(tools.pathFrom(pathOf(`${ root }//home/.sdkman/candidates/java/current/bin`, `${ home }/.local/bin/`, `${ nvm() }/bin/`, '/usr/bin'))).toBe(pathOf(`${ nvm() }/bin/`, '/usr/bin'));
     });
 
-    it("keep the whole of an agent's PATH, but its relative directories, when the home directory is /", () => {
-        expect(ToolDirectories.of([], '/').pathFrom(pathOf('/opt/node/bin', 'bin', '/usr/bin', '/bin'))).toBe(pathOf('/opt/node/bin', '/usr/bin', '/bin'));
+    it("keep only the system's directories of an agent's PATH, and the tools', when the home directory is /", () => {
+        expect(ToolDirectories.of([ '/opt/node' ], '/').pathFrom(pathOf('/opt/node/bin', 'bin', '/opt/other/bin', '/usr/bin', '/bin'))).toBe(pathOf('/opt/node/bin', '/usr/bin', '/bin'));
         expect(ToolDirectories.of([], [ '/', '/home/user' ]).pathFrom(pathOf('/home/user/bin', '/usr/bin'))).toBe('/usr/bin');
     });
 
-    it('keep a directory beside the home directory whose name starts with it', () => {
-        expect(ToolDirectories.of([], home).pathFrom(pathOf(`${ home }-tools/bin`, join(home, 'bin')))).toBe(`${ home }-tools/bin`);
+    it("give an agent only the system's directories and the tools', as PATH has them, so that a command it lacks reads as missing", () => {
+        // zsh says "operation not permitted: timeout" for a command it can't find, when a directory on PATH is closed,
+        // as macOS's /etc/paths.d names /pkg/env/global/bin, and as Ghostty puts its own on PATH
+        const tools = ToolDirectories.of([ nvm() ], home);
+        const path = pathOf('/pkg/env/global/bin', join(nvm(), 'bin'), '/usr/local/bin', '/System/Cryptexes/App/usr/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', '/opt/homebrew/bin', '/Applications/Ghostty.app/Contents/MacOS');
+
+        expect(tools.pathFrom(path)).toBe(pathOf(join(nvm(), 'bin'), '/usr/local/bin', '/System/Cryptexes/App/usr/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'));
+    });
+
+    it("keep a tool's directory beside the home directory whose name starts with it", () => {
+        expect(ToolDirectories.of([ `${ home }-tools` ], home).pathFrom(pathOf(`${ home }-tools/bin`, join(home, 'bin')))).toBe(`${ home }-tools/bin`);
     });
 });

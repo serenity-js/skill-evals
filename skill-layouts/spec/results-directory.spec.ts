@@ -31,19 +31,22 @@ describe('ResultsDirectory', () => {
         const files = filesystem();
         const results = new ResultsDirectory('/out/b', files);
         const denial = { command: 'cat > /tmp/mock.js', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false };
-        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [ 'npm test' ], sandboxDenials: [ denial ] }));
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [ 'npm test' ], testsSentTo: [ 'api.mathjs.org' ], sandboxDenials: [ denial ] }));
 
-        expect(results.shell('aaaa0001')).toEqual({ testCommands: [ 'npm test' ], sandboxDenials: [ denial ] });
+        expect(results.shell('aaaa0001')).toEqual({ testCommands: [ 'npm test' ], testsSentTo: [ 'api.mathjs.org' ], sandboxDenials: [ denial ] });
         expect(results.shell('aaaa0002')).toBeUndefined();
 
-        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], sandboxDenials: [ { ...denial, keepsChecksFromRunning: 'no' } ] }));
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], testsSentTo: [], sandboxDenials: [ { ...denial, keepsChecksFromRunning: 'no' } ] }));
         expect(() => results.shell('aaaa0001')).toThrow(/sandboxDenials\[0\]\.keepsChecksFromRunning/);
 
-        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], sandboxDenials: [ 'zsh:1: operation not permitted: /tmp/mock.js' ] }));
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], testsSentTo: [], sandboxDenials: [ 'zsh:1: operation not permitted: /tmp/mock.js' ] }));
         expect(() => results.shell('aaaa0001')).toThrow('sandboxDenials[0] is "zsh:1: operation not permitted: /tmp/mock.js", not an object');
 
         files.writeFile(results.run('aaaa0001').shell, json({ sandboxDenials: [] }));
         expect(() => results.shell('aaaa0001')).toThrow(/testCommands/);
+
+        files.writeFile(results.run('aaaa0001').shell, json({ testCommands: [], sandboxDenials: [] }));
+        expect(() => results.shell('aaaa0001')).toThrow(/testsSentTo/);
     });
 
     it('has no plan or conditions before they are saved', () => {

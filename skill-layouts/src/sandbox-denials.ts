@@ -297,3 +297,13 @@ export class SandboxDenial {
         return { command: this.command, line: this.line, keepsChecksFromRunning: this.checks };
     }
 }
+
+/**
+ * The hosts an agent's sandbox blocked, by the lines its tests printed, once each, in order, as Kiro's network policy
+ * says it: `Blocked by Kiro sandbox network policy: api.mathjs.org`, which mocha's test prints when its request is
+ * answered with it. Such a run sent its tests to another host than the local API server, as the sandbox kept it from
+ * doing, which isn't an environment problem
+ */
+export function hostsBlockedIn(lines: readonly string[]): string[] {
+    return [ ...new Set(lines.flatMap(line => [ ...line.matchAll(/Blocked by Kiro sandbox network policy: ([\w.-]+)/g) ].map(([ , host ]) => host))) ];
+}

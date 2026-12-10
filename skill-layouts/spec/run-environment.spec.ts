@@ -117,13 +117,13 @@ describe('a run\'s environment', () => {
         expect(RunEnvironment.of(directory, directories).forChecks(env).TMPDIR).toBe('/var/folders/x/T/');
     });
 
-    it("gives every agent the user's PATH without the directories in the user's home its sandbox closes, but the tools'", () => {
+    it("gives every agent only the system's directories of the user's PATH, and the tools', which its sandbox lets it read", () => {
         const nvm = '/home/user/.nvm/versions/node/v24.11.0';
         const user = { ...env, PATH: `/home/user/.sdkman/candidates/java/current/bin:${ nvm }/bin:/home/user/bin:/opt/homebrew/bin:/usr/bin:/bin` };
 
         for (const agent of [ 'kiro', 'copilot' ] as const) {
             expect(RunEnvironment.of(directory, directories).forAgent(agent, homes, user, ToolDirectories.of([ nvm ], '/home/user')).PATH, agent)
-                .toBe(`${ nvm }/bin:/opt/homebrew/bin:/usr/bin:/bin`);
+                .toBe(`${ nvm }/bin:/usr/bin:/bin`);
         }
     });
 

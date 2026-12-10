@@ -11,7 +11,7 @@ import type { ResultsDirectory } from './results/results-directory.ts';
 import type { PlannedRun } from './results/schemas.ts';
 import { RunEnvironment } from './run-environment.ts';
 import { exclusionsOf, type RunRepository } from './run-repository.ts';
-import { runsTheTests, type SandboxDenial } from './sandbox-denials.ts';
+import { hostsBlockedIn, runsTheTests, type SandboxDenial } from './sandbox-denials.ts';
 import type { Case, Project } from './specs.ts';
 import type { Work } from './work.ts';
 
@@ -56,6 +56,8 @@ export interface PerformedRun extends Finished {
     readonly sandboxDenials: readonly SandboxDenial[];
     /** The shell calls that ran, or tried to run, the project's tests, none when the agent didn't, as its results save them */
     readonly testCommands: readonly string[];
+    /** The hosts other than the local API server the tests were sent to, which the sandbox blocked, as its results save them */
+    readonly testsSentTo: readonly string[];
 }
 
 export interface AgentRunsDependencies {
@@ -167,8 +169,11 @@ export class AgentRuns {
         const workingCopy = [ ...new Set([ directory, filesystem.resolve(directory) ]) ];
         const stream = filesystem.readFile(files.stream) ?? '';
         const sandboxDenials = adapterOf(planned.agent).sandboxDenials(stream, workingCopy);
-        const testCommands = adapterOf(planned.agent).shellCommands(stream).filter(runsTheTests);
-        writeJsonTo(filesystem, files.shell, { testCommands, sandboxDenials });
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands };
+        const testCalls = adapterOf(planned.agent).shellCalls(stream).filter(call => runsTheTests(call.command));
+        const testCommands = testCalls.map(({ command }) => command);
+        // the hosts the tests were sent to, rather than the local API server, which the sandbox blocked
+        const testsSentTo = hostsBlockedIn(testCalls.flatMap(({ output }) => output));
+        writeJsonTo(filesystem, files.shell, { testCommands, testsSentTo, sandboxDenials });
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo };
     }
 }

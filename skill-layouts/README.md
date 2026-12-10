@@ -197,11 +197,13 @@ sandbox lets them read the directories on your `PATH`, by default, but not where
 `bin/npm` to `lib/node_modules/npm`, so the run's Copilot settings name the same directories, as
 `sandbox.userPolicy.filesystem.readonlyPaths`. The tool directories never include `/`, nor your home directory itself,
 or a directory it's in, as `HOME` names it or as your account has it, nor a directory that resolves to one of them
-through links. Each agent gets your `PATH` without its other directories in your home, or its relative ones, and with
-the tools' directories as they resolve, where your `PATH` reaches them through a link, as fnm's does: Node.js gives up
-looking a command up, with `spawn EPERM`, at an entry the sandbox refuses, such as sdkman's
-`~/.sdkman/candidates/java/current/bin`, whose `current` is a link. The agents themselves are started from where your
-`PATH` has them.
+through links. Each agent gets only the directories of your `PATH` its sandbox lets it read: the system's,
+`/usr/local/bin`, `/usr/local/sbin`, `/System/Cryptexes/App/usr/bin`, `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`, and
+the tools', as they resolve, where your `PATH` reaches them through a link, as fnm's does. Node.js gives up looking a
+command up, with `spawn EPERM`, at an entry the sandbox refuses, such as sdkman's
+`~/.sdkman/candidates/java/current/bin`, whose `current` is a link, and zsh says a command it can't find is `operation
+not permitted`, rather than `command not found`, when one is closed, as `/pkg/env/global/bin`, which macOS's
+`/etc/paths.d` may name, is. The agents themselves are started from where your `PATH` has them.
 
 A run that couldn't run the project's tests is still saved, but `run` names it once it has tried them all, and fails, as
 it does for a run that couldn't be run: a run whose case names an API, which ran, or tried to run, the project's tests,
@@ -238,6 +240,12 @@ checked and linted, isn't its environment's doing: it's the agent's choice, whic
 it once it has tried them all, and doesn't fail, and the run's `shell.json` saves the shell calls that ran the tests,
 none for such a run. Its tests are the shell calls that run them, as the refusals of the tests or type check are told,
 but not those that only type check.
+
+A run whose agent sent its tests to another host than the local API server, which the sandbox blocked, as it should,
+isn't its environment's doing either, such as one that ran mocha with `BASE_API_URL=http://api.mathjs.org/v4/`, rather
+than the project's test script, whose tests then say `Blocked by Kiro sandbox network policy: api.mathjs.org`. `run`
+names it once it has tried them all, and doesn't fail, and the run's `shell.json` saves the hosts, as `testsSentTo`.
+Only Kiro's wording of the block is known; how Copilot's sandbox says it hasn't been seen.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
@@ -352,9 +360,10 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
 - **Paths are compared as they're spelled, letter for letter,** though macOS's filesystem doesn't tell `/Users` from
   `/users`. A `PATH` directory in your home directory spelled in another case is kept, and a tool directory spelled
   that way could name your home directory itself
-- **Only the directories in your home are left out of the agents' `PATH`.** The others are taken to be open to the
-  agents' sandboxes, as the system's are. One that Kiro's sandbox closes, before the one `node` is in, would make
-  `npm test` fail with `spawn EPERM` again, which `run` would then report
+- **The system's directories the agents' `PATH` keeps are a fixed list.** They're taken to be open to the agents'
+  sandboxes, as Kiro's "block" mode opens the system's tool folders, though which those are hasn't been checked
+  directory by directory. A command in another directory, such as Homebrew's `/opt/homebrew/bin`, isn't on the agents'
+  `PATH`, unless it's one of the tools
 - **Each run's `HOME` keeps the agents' own installs.** Kiro unpacks about 300 MB into it, and Copilot about 250 MB,
   and the homes stay in `<work>` after the runs
 - **A refusal in a shell call that runs the tests counts as theirs unless another command in it names what was

@@ -70,6 +70,7 @@ export type SandboxDenials = z.infer<typeof SandboxDenials>;
 /** What a run's agent did in its shell that its results are told by, in runs/<id>/shell.json */
 export const ShellRecord = z.strictObject({
     testCommands: strings,                              // the shell calls that ran, or tried to run, the project's tests, none when the agent didn't
+    testsSentTo: strings,                               // the hosts other than the local API server the tests were sent to, which the sandbox blocked
     sandboxDenials: SandboxDenials,                     // what the agent's sandbox refused its shell commands
 }, { error: 'an object' });
 export type ShellRecord = z.infer<typeof ShellRecord>;
