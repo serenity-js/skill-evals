@@ -533,6 +533,8 @@ describe("what an agent's sandbox refused its shell commands", () => {
                     'zsh:1: nice(5) failed: operation not permitted',
                     'zsh:kill:1: kill 4170 failed: operation not permitted',
                     'bash: line 1: kill: (4170) - Operation not permitted',
+                    'zsh:kill:1: kill -4170 failed: operation not permitted',
+                    'bash: line 1: kill: (-4170) - Operation not permitted',
                     'renice: 93738: setpriority: Operation not permitted',
                     'bash: line 1: ulimit: open files: cannot modify limit: Operation not permitted',
                     '',

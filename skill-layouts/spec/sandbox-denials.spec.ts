@@ -126,6 +126,16 @@ describe('a refusal of the sandbox', () => {
         const refused = (line: string) => SandboxDenial.of("cat > src/greeting.ts <<'EOF'\nEOF\nnpx tsc --noEmit", line).keepsChecksFromRunning();
 
         expect(refused("zsh:1: can't create temp file for here document: operation not permitted")).toBe(true);
+        // as macOS's bash 3.2, and newer bash, say it
+        expect(refused('bash: cannot create temp file for here document: Operation not permitted')).toBe(true);
+        expect(refused('bash: line 1: cannot create temp file for here-document: Operation not permitted')).toBe(true);
+        // a test's own title, or a refused connection, whose slashes are a route's or a URL's, not a path refused
+        expect(refused('  ✔ answers 403 operation not permitted for /api/users')).toBe(false);
+        expect(refused('Error: EPERM: operation not permitted, connect http://localhost:4170/x')).toBe(false);
+        // the paths the shell, node, npm, git and python say were refused
+        expect(refused('zsh:1: operation not permitted: /Users/me/.npmrc')).toBe(true);
+        expect(refused("PermissionError: [Errno 1] Operation not permitted: '/Users/me/.npmrc'")).toBe(true);
+        expect(refused("fatal: unable to access '/Users/me/.gitconfig': Operation not permitted")).toBe(true);
         expect(refused('zsh:1: process substitution failed: operation not permitted')).toBe(true);
         expect(refused('Error: spawn EPERM')).toBe(true);
         expect(refused('zsh:kill:1: kill 4170 failed: operation not permitted')).toBe(false);

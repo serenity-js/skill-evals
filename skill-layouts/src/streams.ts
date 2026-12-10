@@ -13,7 +13,7 @@
 // by hand, in the recorded events' shapes, and keeps what 1.0.114 doesn't send but its documentation does:
 // assistant.usage events, with their tokens. 1.0.114 names the model in model.call_start and
 // session.auto_mode_resolved instead, and reports no tokens.
-import { SandboxDenial } from './sandbox-denials.ts';
+import { isSpawnFailure, pathsIn, SandboxDenial } from './sandbox-denials.ts';
 import { ShellCommand } from './shell-command.ts';
 import { escaped, type SkillDirectories } from './skill-directories.ts';
 
@@ -237,23 +237,6 @@ export function parseKiroStream(stream: string, skills: SkillDirectories): Trace
 // What the agents' sandboxes refused their shell commands
 
 /**
- * Whether a line says a process couldn't be started for want of permission, as node's spawn and spawnSync say it: a
- * spawn, then EPERM or EACCES after it. Looked for one after the other, so that a long line of many spawns takes no
- * longer than reading it, as one pattern for both, backtracking from each spawn, would
- */
-const isSpawnFailure = (line: string) => {
-    const spawn = /\bspawn(?:Sync)?\b/.exec(line);
-    return spawn !== null && /\b(?:EPERM|EACCES)\b/.test(line.slice(spawn.index + spawn[0].length));
-};
-
-/**
- * The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon,
- * leaving out URLs, such as the local API server's, whose slashes aren't a path's, but a file's. A URL's scheme is
- * looked for only at the start of a word, so that a long line of words joined by dots takes no longer than reading it
- */
-const pathsIn = (line: string) => [ ...line.replaceAll(/(?<![\w+.-])(?!file:)[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
-
-/**
  * Whether a line says the sandbox refused a path outside the run's working copy, `workingCopy`, as each of its
  * spellings has it: "operation not permitted", in any case, and an absolute path outside it, as npm, git and node say
  * it. A refusal inside the working copy, such as of a file the agent was to leave alone, is the run's own business
@@ -280,8 +263,8 @@ const isDenialInside = (line: string, workingCopy: readonly string[]) => /operat
  */
 const HARMLESS = [
     /\bnice\(5\) failed: operation not permitted/i,
-    /\bkill \d+ failed: operation not permitted/i,
-    /\bkill: \(?\d+\)?(?: -)?:? operation not permitted/i,
+    /\bkill -?\d+ failed: operation not permitted/i,
+    /\bkill: \(?-?\d+\)?(?: -)?:? operation not permitted/i,
     /\bsetpriority: operation not permitted/i,
     /\bulimit: .*: cannot modify limit: operation not permitted/i,
 ];

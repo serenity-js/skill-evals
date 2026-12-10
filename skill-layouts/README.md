@@ -224,12 +224,13 @@ the order of the reason and what was refused, such as `npm error Cannot read pac
 `zsh:1: operation not permitted: /tmp/mock.js` and `zsh:1: can't create temp file for here document: operation not
 permitted`, with a path or without, but not one whose paths are all in the working copy, nor zsh's `nice(5) failed:
 operation not permitted`, which it says of a background job it starts all the same, nor a `kill`, `renice` or `ulimit`
-of what the sandbox doesn't let a command change, such as the harness's own server. A refusal that names no absolute
-path is the tests' only when it stops the shell call it's in, as a here-document's or a process substitution's does, or
-a process that couldn't be started; any other, such as of a relative path, is only named, and a command Copilot's
-telemetry says its sandbox denied, as its `shell_error_category` of `sandbox_denied`, which `run` names by the last line
-the command printed, whatever it says, or else by the command, unless every line it printed that says an operation
-wasn't permitted names only paths in the working copy.
+of what the sandbox doesn't let a command change, such as the harness's own server. A refusal that says no path was
+refused, as the shell, node, npm, git and python say one, is the tests' only when it stops the shell call it's in, as a
+here-document's or a process substitution's does, or a process that couldn't be started; any other, such as of a
+relative path, or a test's title that names a route, is only named, and a command Copilot's telemetry says its sandbox
+denied, as its `shell_error_category` of `sandbox_denied`, which `run` names by the last line the command printed,
+whatever it says, or else by the command, unless every line it printed that says an operation wasn't permitted names
+only paths in the working copy.
 
 The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
 [results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's

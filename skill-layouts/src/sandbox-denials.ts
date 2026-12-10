@@ -108,8 +108,25 @@ function commandsOf(text: string): Command[] {
     });
 }
 
-/** The absolute paths a line of output names, as a shell's or node's message quotes them, or puts them after a space or a colon */
-const pathsIn = (line: string) => [ ...line.matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+/**
+ * The absolute paths a line names, as a shell's or node's message quotes them, or puts them after a space or a colon,
+ * leaving out URLs, such as the local API server's, whose slashes aren't a path's, but a file's. A URL's scheme is
+ * looked for only at the start of a word, so that a long line of words joined by dots takes no longer than reading it
+ */
+export const pathsIn = (line: string) => [ ...line.replaceAll(/(?<![\w+.-])(?!file:)[a-z][\w+.-]*:\/\/[^\s'"`]*/gi, ' ').matchAll(/(?:^|[\s'"`(=:])(\/[^\s'"`:,)]+)/g) ].map(([ , path ]) => path);
+
+/**
+ * The paths a line says were refused, as the shell, node, npm, git and python say it: the path before
+ * `: operation not permitted`, quoted or not, and with an error code or not, as ls's `/x: Operation not permitted` and
+ * tsc's `'/x': EPERM: operation not permitted` have it, or after it, as zsh's
+ * `operation not permitted: /x`, python's `Operation not permitted: '/x'` and node's
+ * `EPERM: operation not permitted, open '/x'` have it, rather than any path the line happens to name, such as a test's
+ * route in its title
+ */
+const refusedPathsIn = (line: string) => [
+    ...line.matchAll(/['"]?(\/[^\s'"`:,)]+)['"]?:\s*(?:E[A-Z]+:\s*)?operation not permitted/gi),
+    ...line.matchAll(/operation not permitted(?::|,\s*\w+)\s*['"]?(\/[^\s'"`:,)]+)/gi),
+].map(([ , path ]) => path).filter(path => pathsIn(` ${ path }`).length > 0);
 
 /**
  * The commands that only say where, or with what, the commands after them work, such as cd and export, whose words
@@ -154,11 +171,26 @@ const mentions = (command: Command, paths: readonly string[]) => {
 };
 
 /**
+ * Whether a line says a process couldn't be started for want of permission, as node's spawn and spawnSync say it: a
+ * spawn, then EPERM or EACCES after it. Looked for one after the other, so that a long line of many spawns takes no
+ * longer than reading it, as one pattern for both, backtracking from each spawn, would
+ */
+export const isSpawnFailure = (line: string) => {
+    const spawn = /\bspawn(?:Sync)?\b/.exec(line);
+    return spawn !== null && /\b(?:EPERM|EACCES)\b/.test(line.slice(spawn.index + spawn[0].length));
+};
+
+/**
  * The refusals without an absolute path that stop the shell call they're in, whatever else it runs: a shell's that
  * couldn't write a here-document's or a process substitution's file, and a process that couldn't be started. Any
  * other without one, such as of a relative path, which is most likely the working copy's, is only named
  */
-const STOPS_THE_CALL = [ /can't create temp file for here document/i, /process substitution failed/i, /\bspawn(?:Sync)?\b.*\b(?:EPERM|EACCES)\b/ ];
+const STOPS_THE_CALL: ReadonlyArray<(line: string) => boolean> = [
+    // as zsh says it, and bash: can't, or cannot, here document, or here-document
+    line => /(?:can't|cannot) create temp file for here[- ]document/i.test(line),
+    line => /process substitution failed/i.test(line),
+    line => isSpawnFailure(line),
+];
 
 /** A line of a shell command's output that says the agent's sandbox refused it something, with the command */
 export class SandboxDenial {
@@ -186,8 +218,8 @@ export class SandboxDenial {
             }, undefined);
         const theirs = checks.some(check => mentions(check, paths)) || (ranIn !== undefined && paths.some(path => isIn(path, ranIn)));
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
-        // a refusal that says no absolute path is the tests' only when it stops the call, as one of a here-document does
-        const stops = paths.length > 0 || STOPS_THE_CALL.some(stopping => stopping.test(line));
+        // a refusal that says no path was refused is the tests' only when it stops the call, as one of a here-document does
+        const stops = refusedPathsIn(line).length > 0 || STOPS_THE_CALL.some(stopping => stopping(line));
         return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && stops && ! elsewhere));
     }
 
