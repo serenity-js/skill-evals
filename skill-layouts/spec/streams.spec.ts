@@ -462,7 +462,7 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(denials(stream)).toEqual([ 'Error: spawn EPERM', 'Error: spawn /bin/sh EACCES' ]);
         });
 
-        it('are the paths outside the working copy its shell commands were not permitted, however the command says so', () => {
+        it("are the paths outside the working copy its shell commands were not permitted, however the command says so, and those whose place can't be told", () => {
             const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: [
                 npm,
                 "fatal: unable to access '/Users/user/.gitconfig': Operation not permitted",
@@ -476,6 +476,8 @@ describe("what an agent's sandbox refused its shell commands", () => {
                 npm,
                 "fatal: unable to access '/Users/user/.gitconfig': Operation not permitted",
                 "Error: EPERM: operation not permitted, open '/Users/user/Library/Caches/tool/index'",
+                // a relative path, which may be outside the working copy
+                'rm: notes.md: Operation not permitted',
             ]);
         });
 
@@ -493,10 +495,16 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(denials(stream)).toEqual([ "Error: open 'file:///Users/user/.npmrc': operation not permitted" ]);
         });
 
-        it("are none of a refusal whose only slashes are a URL's", () => {
-            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'curl http://127.0.0.1:4170/v4/' }, { rawOutput: 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' }));
+        it("are none of a refusal in the working copy that a URL follows, whose slashes aren't a path", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'npm test' }, { rawOutput: "Error: EPERM: operation not permitted, open '/work/runs/89f7d87e/reports/index.html' (see https://docs.example.com/errors/eperm)" }));
 
             expect(denials(stream)).toEqual([]);
+        });
+
+        it("are a refused connection, whose URL's slashes aren't a path in the working copy", () => {
+            const stream = lines(...call('1', 'execute', 'Run Command', { command: 'curl http://127.0.0.1:4170/v4/' }, { rawOutput: 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' }));
+
+            expect(denials(stream)).toEqual([ 'curl: (7) Failed to connect to http://127.0.0.1:4170/v4/: Operation not permitted' ]);
         });
 
         it("are each said with the command that was refused, and whether it kept the project's tests or type check from running", () => {
@@ -510,6 +518,25 @@ describe("what an agent's sandbox refused its shell commands", () => {
             expect(JSON.parse(JSON.stringify(adapterOf('kiro').sandboxDenials(stream, workingCopy)))).toEqual([
                 { command: "cat > /tmp/mock.js <<'EOF'\nrequire('http').createServer().listen(4999)\nEOF", line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
                 { command: 'npm test 2>&1 | tail -5', line: 'Error: spawn EPERM', keepsChecksFromRunning: true },
+            ]);
+        });
+
+        it("are the refusals whatever the order of their reason and path, and those without a path, as zsh's of a here-document, but not of nice(5)", () => {
+            // as in a run whose zsh couldn't write its here-document to /tmp, in the same call as its type check
+            const heredoc = 'zsh:1: can\'t create temp file for here document: operation not permitted';
+            const stream = lines(
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                ...call('1', 'execute', 'Run Command', { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit" }, { rawOutput: heredoc }),
+                // zsh's background job, whose lower priority the sandbox doesn't let it set, starts all the same
+                ...call('2', 'execute', 'Run Command', { command: 'node mock.js &\nnpm test' }, { rawOutput: 'zsh:1: nice(5) failed: operation not permitted\n\n  1 passing' }),
+                ...call('3', 'execute', 'Run Command', { command: 'cat =(echo hi) && ls /Users/user/Library' }, { rawOutput: 'zsh:1: process substitution failed: operation not permitted\nls: /Users/user/Library: Operation not permitted\nzsh:1: operation not permitted: /tmp/mock.js' }),
+            );
+
+            expect(JSON.parse(JSON.stringify(adapterOf('kiro').sandboxDenials(stream, workingCopy)))).toEqual([
+                { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit", line: heredoc, keepsChecksFromRunning: true },
+                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'zsh:1: process substitution failed: operation not permitted', keepsChecksFromRunning: false },
+                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'ls: /Users/user/Library: Operation not permitted', keepsChecksFromRunning: false },
+                { command: 'cat =(echo hi) && ls /Users/user/Library', line: 'zsh:1: operation not permitted: /tmp/mock.js', keepsChecksFromRunning: false },
             ]);
         });
 

@@ -18,7 +18,7 @@ describe('a run\'s environment', () => {
         AWS_SECRET_ACCESS_KEY: 'aws-secret', NPM_TOKEN: 'npm-token', CLAUDE_CODE_OAUTH_TOKEN: 'claude-token',
     };
     const homes = {
-        HOME: '/work/homes/x/home', TMPDIR: '/work/homes/x/tmp', KIRO_HOME: '/work/homes/x/kiro', COPILOT_HOME: '/work/homes/x/copilot', COPILOT_AUTO_UPDATE: 'false' as const,
+        HOME: '/work/homes/x/home', TMPDIR: '/work/homes/x/tmp', TMPPREFIX: '/work/homes/x/tmp/zsh', KIRO_HOME: '/work/homes/x/kiro', COPILOT_HOME: '/work/homes/x/copilot', COPILOT_AUTO_UPDATE: 'false' as const,
         npm_config_cache: '/work/npm-cache',
     };
     const basics = {
@@ -112,6 +112,7 @@ describe('a run\'s environment', () => {
     it("gives every agent the run's own TMPDIR, not the host's, so that its shell commands write there, and not in /tmp", () => {
         for (const agent of [ 'kiro', 'copilot' ] as const) {
             expect(RunEnvironment.of(directory, directories).forAgent(agent, homes, env, tools).TMPDIR, agent).toBe('/work/homes/x/tmp');
+            expect(RunEnvironment.of(directory, directories).forAgent(agent, homes, env, tools).TMPPREFIX, agent).toBe('/work/homes/x/tmp/zsh');
         }
         expect(RunEnvironment.of(directory, directories).forChecks(env).TMPDIR).toBe('/var/folders/x/T/');
     });

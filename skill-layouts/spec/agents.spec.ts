@@ -49,6 +49,7 @@ describe('the agents', () => {
             expect(homes).toEqual({
                 HOME: join(directory, '3f9c2a1e', 'home'),
                 TMPDIR: join(directory, 'tmp-3f9c2a1e'),
+                TMPPREFIX: join(directory, 'tmp-3f9c2a1e', 'zsh'),
                 npm_config_cache: join(directory, 'npm-cache'),
                 ...Object.fromEntries(AGENTS.flatMap(agent => [
                     [ adapterOf(agent).homeVariable, join(directory, '3f9c2a1e', agent) ],
@@ -59,7 +60,7 @@ describe('the agents', () => {
         });
 
         it('are named, for the smoke run, by every variable they set, but HOME', () => {
-            expect(homeVariables()).toEqual([ 'KIRO_HOME', 'COPILOT_HOME', 'COPILOT_AUTO_UPDATE', 'npm_config_cache' ]);
+            expect(homeVariables()).toEqual([ 'KIRO_HOME', 'COPILOT_HOME', 'COPILOT_AUTO_UPDATE', 'npm_config_cache', 'TMPPREFIX' ]);
         });
     });
 

@@ -273,8 +273,23 @@ const withoutWorkingCopy = (line: string, workingCopy: readonly string[]) => [ .
 const isDenialInside = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line)
     && pathsIn(line).length > 0 && ! isDenialOutside(line, workingCopy);
 
+/**
+ * The refusals that keep nothing from running, such as zsh's of the lower priority it gives a background job, with
+ * nice(5), which the sandbox doesn't let it set, though the job starts all the same
+ */
+const HARMLESS = [ /\bnice\(5\) failed: operation not permitted/i ];
+
+/**
+ * Whether a line says the sandbox refused something that isn't only the run's own business: "operation not permitted",
+ * in any case, whatever the order of the reason and what was refused, as zsh's `operation not permitted: /tmp/mock.js`
+ * and ls's `/Users/user/Library: Operation not permitted` have them, with a path or without, as zsh's of a
+ * here-document has it, but not one whose paths are all in the working copy, nor a harmless one
+ */
+const isRefusal = (line: string, workingCopy: readonly string[]) => /operation not permitted/i.test(line)
+    && ! isDenialInside(line, workingCopy) && ! HARMLESS.some(harmless => harmless.test(line));
+
 /** Whether a line is one of the sandbox's refusals that keep an agent from working, whatever its agent */
-const isDenial = (line: string, workingCopy: readonly string[]) => isSpawnFailure(line) || isDenialOutside(line, workingCopy);
+const isDenial = (line: string, workingCopy: readonly string[]) => isSpawnFailure(line) || isRefusal(line, workingCopy);
 
 /** The events of a stream, skipping lines that don't parse, such as one cut off at the end */
 function parsedLines(stream: string): Record<string, unknown>[] {

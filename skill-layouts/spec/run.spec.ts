@@ -218,6 +218,23 @@ describe('the run command', () => {
         expect(JSON.parse(readFileSync(results.run('aaaa0001').sandboxDenials, 'utf8'))).toEqual([]);
     });
 
+    it("fails on a run whose zsh couldn't write a here-document in the same call as the type check, which says no path", async () => {
+        const heredoc = "zsh:1: can't create temp file for here document: operation not permitted";
+        const refusing: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, `${ [
+                { type: 'runStarted', data: { payloadSchema: 'acp' } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call', toolCallId: '1', kind: 'execute', rawInput: { command: "cat > src/greeting.ts <<'EOF'\nexport const greeting = 'Hi';\nEOF\nnpx tsc --noEmit" } } } },
+                { type: 'sessionUpdate', data: { update: { sessionUpdate: 'tool_call_update', toolCallId: '1', status: 'completed', rawOutput: heredoc } } },
+            ].map(event => JSON.stringify(event)).join('\n') }\n`);
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: refusing }))).rejects.toThrow(
+            `1 of 1 run couldn't run the project's tests, so their results don't show what the agents can do: aaaa0001 (kiro on greet-a-visitor: its sandbox refused the project's tests or type check: ${ heredoc })`,
+        );
+    });
+
     it('expects no request of the local API server of a run whose case names no API', async () => {
         const definition = join(specs, 'cases', 'greet-a-visitor', 'case.json');
         writeFileSync(definition, readFileSync(definition, 'utf8').replace('"apis": [ "mathjs" ]', '"apis": []'));

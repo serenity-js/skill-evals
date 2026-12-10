@@ -34,10 +34,10 @@ export function versionOf(adapter: Pick<AgentAdapter, 'executable'>, runCommand:
 }
 
 /**
- * A run's homes: its HOME, instead of the user's, its TMPDIR, instead of the system's, npm's cache, which every run shares, and each agent's home, keyed by
+ * A run's homes: its HOME, instead of the user's, its TMPDIR, instead of the system's, and zsh's TMPPREFIX in it, npm's cache, which every run shares, and each agent's home, keyed by
  * its home variable, such as KIRO_HOME, with the agent's constant variables, such as COPILOT_AUTO_UPDATE.
  */
-export type AgentHomes = { HOME: string, TMPDIR: string, npm_config_cache: string } & Record<string, string>;
+export type AgentHomes = { HOME: string, TMPDIR: string, TMPPREFIX: string, npm_config_cache: string } & Record<string, string>;
 
 /**
  * Empty homes for a run, in `directory`, and npm's cache in `npmCache`, which is kept, since every run shares it. Every
@@ -68,7 +68,9 @@ export function prepareAgentHomes(directory: string, npmCache: string, tools: To
 
 /** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
 function agentHomesIn(directory: string, npmCache: string, temporary: string): AgentHomes {
-    const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: temporary, npm_config_cache: npmCache };
+    // zsh writes its here-documents and =(…) process substitutions under TMPPREFIX, /tmp/zsh unless it's set, rather
+    // than in TMPDIR, as bash, sh, dash and ksh do, so without it, they fail in a sandbox that keeps /tmp closed
+    const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: temporary, TMPPREFIX: join(temporary, 'zsh'), npm_config_cache: npmCache };
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         Object.assign(homes, { [adapter.homeVariable]: join(directory, adapter.id) }, adapter.environment);
@@ -76,9 +78,9 @@ function agentHomesIn(directory: string, npmCache: string, temporary: string): A
     return homes;
 }
 
-/** The variables prepareAgentHomes sets, but HOME and TMPDIR, which are among the basics every environment has. */
+/** The variables prepareAgentHomes sets, but HOME and TMPDIR, which are among the basics every environment has, so a project's directory can't be named one. */
 export function homeVariables(): string[] {
-    return [ ...AGENTS.flatMap(agent => [ adapterOf(agent).homeVariable, ...Object.keys(adapterOf(agent).environment) ]), 'npm_config_cache' ];
+    return [ ...AGENTS.flatMap(agent => [ adapterOf(agent).homeVariable, ...Object.keys(adapterOf(agent).environment) ]), 'npm_config_cache', 'TMPPREFIX' ];
 }
 
 /** What's missing for the given agents to authenticate with empty homes, in the order of AGENTS. */
