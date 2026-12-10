@@ -453,25 +453,25 @@ export class ShellCommand {
     }
 
     /**
-     * The commands it runs, each by its name, a path's last part, and its arguments, as SimpleCommand reads them, in
-     * order, with what a redirection names left out, and the empty ones between operators too
+     * The commands it runs, each by its name, a path's last part, its arguments, and the files its redirections name,
+     * as SimpleCommand reads them, in order, leaving out the empty ones between operators
      */
-    commands(): Array<{ name: string, args: readonly string[] }> {
-        const commands: Array<{ name: string, args: readonly string[] }> = [];
+    commands(): Array<{ name: string, args: readonly string[], targets: readonly string[] }> {
+        const commands: Array<{ name: string, args: readonly string[], targets: readonly string[] }> = [];
         let words: string[] = [];
+        let targets: string[] = [];
         let redirected = false;
         const endOfCommand = () => {
             const command = SimpleCommand.of(words, []);
             if (command.name !== undefined) {
-                commands.push({ name: command.name, args: command.args });
+                commands.push({ name: command.name, args: command.args, targets });
             }
             words = [];
+            targets = [];
         };
         for (const token of this.tokens) {
             if ('word' in token) {
-                if (! redirected) {
-                    words.push(token.word);
-                }
+                (redirected ? targets : words).push(token.word);
                 redirected = false;
             }
             else if ('redirect' in token) {

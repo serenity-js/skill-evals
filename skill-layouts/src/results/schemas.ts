@@ -64,7 +64,7 @@ export const SandboxDenials = z.array(z.strictObject({
     command: aString,                                   // the shell command, as the agent ran it
     line: aString,                                      // the line of its output that says what was refused
     keepsChecksFromRunning: aBoolean,                   // it was refused in the project's tests or type check
-}), { error: 'a list' });
+}, { error: 'an object' }), { error: 'a list' });
 export type SandboxDenials = z.infer<typeof SandboxDenials>;
 
 export const RunRecord = z.strictObject({

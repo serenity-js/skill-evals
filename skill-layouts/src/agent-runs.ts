@@ -63,7 +63,9 @@ export interface AgentRunsDependencies {
     copyProject: (from: string, to: string) => void;
     repository: RunRepository;
     /** Empty homes for a run, in `directory`, with npm's cache, which every run shares, in `npmCache`, and settings that let the agent's shell commands run `tools` */
-    prepareHomes: (directory: string, npmCache: string, tools: ToolDirectories) => AgentHomes;
+    prepareHomes: (directory: string, npmCache: string, tools: ToolDirectories, temporary: string) => AgentHomes;
+    /** The TMPDIR of the run with ID `id`, its own, short enough for a socket's path in it */
+    temporaryDirectory: (id: string) => string;
     /** The tools the agents' shell commands run, such as node, which their sandboxes are to let them read */
     tools: ToolDirectories;
     /** Where the host's PATH has a command, such as an agent's CLI, which the agent's own PATH may not have, or `undefined` */
@@ -101,7 +103,7 @@ export class AgentRuns {
      * that isn't as the project is.
      */
     async perform(planned: PlannedRun, found: Case, project: Project, prepared: PreparedProject, urls: ApiServerUrls): Promise<PerformedRun> {
-        const { projects, filesystem, copyProject, repository, prepareHomes, tools, locate, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
+        const { projects, filesystem, copyProject, repository, prepareHomes, temporaryDirectory, tools, locate, startAgent, work, results, models, runTimeoutMinutes, host, fingerprint } = this.dependencies;
 
         // the project is checked before it's copied, since copying one an agent changed, such as to a link, or with a
         // directory no one can read, could change files elsewhere, or stop the harness, and its copy is checked after
@@ -126,7 +128,7 @@ export class AgentRuns {
         projects.layOver(projects.at(directory), project, urls);
         const start = repository.start(directory, exclusionsOf(project.definition));
 
-        const homes = prepareHomes(work.homes(planned.id), work.npmCache, tools);
+        const homes = prepareHomes(work.homes(planned.id), work.npmCache, tools, temporaryDirectory(planned.id));
         const env = RunEnvironment.of(directory, project.definition.directories ?? {}).forAgent(planned.agent, homes, host, tools);
         const { command, args } = adapterOf(planned.agent).command(models[planned.agent], fillInUrls(found.prompt, urls));
 

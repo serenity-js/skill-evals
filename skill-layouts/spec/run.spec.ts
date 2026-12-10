@@ -8,7 +8,7 @@ import type { StartAgent } from '../src/agent-runs.ts';
 import { ToolDirectories } from '../src/agent-tools.ts';
 import { NOT_INSTALLED } from '../src/agents/index.ts';
 import type { ServerRequest } from '../src/api-server.ts';
-import { type RunArguments, runCases, type RunCasesDependencies } from '../src/commands/run.ts';
+import { type RunArguments, runCases, type RunCasesDependencies, runTemporaryDirectory } from '../src/commands/run.ts';
 import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
 import type { Randomness } from '../src/plan.ts';
@@ -23,6 +23,18 @@ const scripted = (ids: string[]): Randomness => {
     let next = 0;
     return { id: () => ids[next++], shuffled: items => [ ...items ].reverse() };
 };
+
+describe("a run's temporary directory", () => {
+
+    it("is in the system's, named by the run, short enough that a socket in it is too, as macOS needs its 104 bytes at most", () => {
+        const system = '/var/folders/rp/93prf52n7hg86t938y7sr_f00000gn/T/';
+        const directory = runTemporaryDirectory(system, 'aaaa0001');
+
+        expect(directory).toBe('/var/folders/rp/93prf52n7hg86t938y7sr_f00000gn/T/skill-layouts-aaaa0001');
+        // as tsx names its pipe, in <TMPDIR>/tsx-<uid>/<pid>.pipe
+        expect(`${ directory }/tsx-501/12345.pipe`.length).toBeLessThanOrEqual(104);
+    });
+});
 
 describe('the run command', () => {
 
@@ -60,6 +72,7 @@ describe('the run command', () => {
         },
         withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' }, requests: () => [ ...requests ] })),
         tools: ToolDirectories.of([ '/home/user/.nvm/versions/node/v24.11.0' ], '/home/user'),
+        temporaryDirectory: id => join(root, 'tmp', id),
         startAgent: agent,
         versionOf: agent => `${ agent } 1.0.0`,
         locate: () => undefined,
@@ -252,6 +265,7 @@ describe('the run command', () => {
         await runCases(args, dependencies({ host }));
 
         expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin'));
+        expect(started.map(({ env }) => env.TMPDIR)).toEqual([ 'aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004' ].map(id => join(root, 'tmp', id)));
         const kiroHome = started.find(({ command }) => command === 'kiro-cli')!.env.KIRO_HOME!;
         expect(readFileSync(join(kiroHome, 'settings', 'permissions.yaml'), 'utf8')).toContain('match: ["/home/user/.nvm/versions/node/v24.11.0/**"]');
         const copilotHome = started.find(({ command }) => command === 'copilot')!.env.COPILOT_HOME!;

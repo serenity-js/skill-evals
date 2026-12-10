@@ -56,6 +56,8 @@ export interface RunCasesDependencies {
     withServer: <T>(log: string, use: (server: { urls: ApiServerUrls, requests(): ServerRequest[] }) => Promise<T>) => Promise<T>;
     /** The tools the agents' shell commands run, as the host's PATH has them, such as node */
     tools: ToolDirectories;
+    /** The TMPDIR of the run with ID `id`, its own, as runTemporaryDirectory has it */
+    temporaryDirectory: (id: string) => string;
     /** Where the host's PATH has a command, such as an agent's CLI, or `undefined` */
     locate: (command: string) => string | undefined;
     startAgent: StartAgent;
@@ -85,7 +87,7 @@ const templateNameOf = (repository: string) => basename(repository.replace(/\/+$
  * use.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
-    const { config, host, userHome, prepare, withServer, tools, locate, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
+    const { config, host, userHome, prepare, withServer, tools, temporaryDirectory, locate, startAgent, versionOf, checkPort, randomness, filesystem, log } = dependencies;
 
     const specs = validSpecs(args.specs);
     const names = [ ...specs.cases.keys() ];
@@ -118,6 +120,7 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         copyProject: copyTree,
         repository: new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories }),
         prepareHomes: prepareAgentHomes,
+        temporaryDirectory,
         tools,
         locate,
         startAgent,
@@ -197,6 +200,14 @@ function untestedBecause(performed: PerformedRun, requests: number | undefined):
         ...requests === 0 ? [ "it made no request of the local API server, perhaps because the project's tests didn't run, or couldn't reach it" ] : [],
         ...checks.length === 0 ? [] : [ `its sandbox refused the project's tests or type check: ${ said(checks) }` ],
     ];
+}
+
+/**
+ * The TMPDIR of the run with ID `id`, in the system's temporary directory, `system`, rather than in --work, whose path
+ * is long enough that a socket's in it would be longer than the 104 bytes macOS allows
+ */
+export function runTemporaryDirectory(system: string, id: string): string {
+    return join(system, `skill-layouts-${ id }`);
 }
 
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */

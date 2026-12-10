@@ -86,7 +86,8 @@ describe("an agent's run", () => {
             filesystem,
             copyProject: copyTree,
             repository: new RunRepository({ run, filesystem, host, repositories: new Work(work).repositories }),
-            prepareHomes: (directory, npmCache, tools): AgentHomes => prepareAgentHomes(directory, npmCache, tools),
+            prepareHomes: (directory, npmCache, tools, temporary): AgentHomes => prepareAgentHomes(directory, npmCache, tools, temporary),
+            temporaryDirectory: id => join(root, 'tmp', id),
             tools: ToolDirectories.of([], '/home/user'),
             locate: () => undefined,
             startAgent,
@@ -142,6 +143,7 @@ describe("an agent's run", () => {
         const { env, cwd } = started[0];
         expect(env.VISITORS_DIR).toBe(join(cwd, 'visitors'));
         expect(env.HOME).toBe(join(new Work(work).homes('aaaa0001'), 'home'));
+        expect(env.TMPDIR).toBe(join(root, 'tmp', 'aaaa0001'));
         expect(env.KIRO_API_KEY).toBe('kiro-key');
         expect(Object.keys(env)).not.toContain('COPILOT_GITHUB_TOKEN');
         expect(Object.keys(env)).not.toContain('GH_TOKEN');

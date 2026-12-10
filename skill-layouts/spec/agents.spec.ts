@@ -44,18 +44,18 @@ describe('the agents', () => {
         afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
         it("have every agent's home, keyed by its home variable, with its constant variables, whichever agent the run is of", () => {
-            const homes = prepareAgentHomes(join(directory, '3f9c2a1e'), join(directory, 'npm-cache'), ToolDirectories.of([], '/home/user'));
+            const homes = prepareAgentHomes(join(directory, '3f9c2a1e'), join(directory, 'npm-cache'), ToolDirectories.of([], '/home/user'), join(directory, 'tmp-3f9c2a1e'));
 
             expect(homes).toEqual({
                 HOME: join(directory, '3f9c2a1e', 'home'),
-                TMPDIR: join(directory, '3f9c2a1e', 'tmp'),
+                TMPDIR: join(directory, 'tmp-3f9c2a1e'),
                 npm_config_cache: join(directory, 'npm-cache'),
                 ...Object.fromEntries(AGENTS.flatMap(agent => [
                     [ adapterOf(agent).homeVariable, join(directory, '3f9c2a1e', agent) ],
                     ...Object.entries(adapterOf(agent).environment),
                 ])),
             });
-            expect(readdirSync(join(directory, '3f9c2a1e')).sort()).toEqual([ 'copilot', 'home', 'kiro', 'tmp' ]);
+            expect(readdirSync(join(directory, '3f9c2a1e')).sort()).toEqual([ 'copilot', 'home', 'kiro' ]);
         });
 
         it('are named, for the smoke run, by every variable they set, but HOME', () => {

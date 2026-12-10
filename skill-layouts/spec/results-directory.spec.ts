@@ -38,6 +38,9 @@ describe('ResultsDirectory', () => {
 
         files.writeFile(results.run('aaaa0001').sandboxDenials, json([ { ...denials[0], keepsChecksFromRunning: 'no' } ]));
         expect(() => results.sandboxDenials('aaaa0001')).toThrow(/\[0\]\.keepsChecksFromRunning/);
+
+        files.writeFile(results.run('aaaa0001').sandboxDenials, json([ 'zsh:1: operation not permitted: /tmp/mock.js' ]));
+        expect(() => results.sandboxDenials('aaaa0001')).toThrow('[0] is "zsh:1: operation not permitted: /tmp/mock.js", not an object');
     });
 
     it('has no plan or conditions before they are saved', () => {

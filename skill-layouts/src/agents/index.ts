@@ -1,6 +1,6 @@
 // The agents the evaluation runs, in the order compare.md shows their runs. A third agent is a module of its own, like
 // kiro.ts, and two lines here: its id in AGENTS, and its adapter in ADAPTERS.
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { ToolDirectories } from '../agent-tools.ts';
@@ -43,16 +43,21 @@ export type AgentHomes = { HOME: string, TMPDIR: string, npm_config_cache: strin
  * Empty homes for a run, in `directory`, and npm's cache in `npmCache`, which is kept, since every run shares it. Every
  * run gets every agent's home, in `<directory>/<agent>`, whichever agent it runs, with that agent's settings in it.
  * Each run's Kiro unpacks its runtime into its HOME's Library/Application Support/kiro-cli, and Copilot its package
- * into Library/Caches/copilot. Kiro's settings let its shell commands read `tools`, which its sandbox would close.
+ * into Library/Caches/copilot. Its TMPDIR is `temporary`, emptied too, which is to be short, since a socket's path
+ * can't be longer than 104 bytes on macOS. Both agents' settings let its shell commands read `tools`, which their
+ * sandboxes would close, and write in its HOME, its TMPDIR and npm's cache, as they're spelled and as they resolve.
  */
-export function prepareAgentHomes(directory: string, npmCache: string, tools: ToolDirectories): AgentHomes {
+export function prepareAgentHomes(directory: string, npmCache: string, tools: ToolDirectories, temporary: string): AgentHomes {
     rmSync(directory, { recursive: true, force: true });
-    const homes = agentHomesIn(directory, npmCache);
+    rmSync(temporary, { recursive: true, force: true });
+    const homes = agentHomesIn(directory, npmCache, temporary);
     mkdirSync(homes.HOME, { recursive: true });
     mkdirSync(homes.TMPDIR, { recursive: true });
     mkdirSync(homes.npm_config_cache, { recursive: true });
-    // where the run's shell commands write, but its working copy: its own HOME and TMPDIR, so that /tmp stays closed
-    const writable = [ homes.HOME, homes.TMPDIR, homes.npm_config_cache ];
+    // where the run's shell commands write, but its working copy: its own HOME and TMPDIR, so that /tmp stays closed,
+    // and npm's cache. The sandboxes may match a path as it resolves, such as /var/folders as /private/var/folders
+    const given = [ homes.HOME, homes.TMPDIR, homes.npm_config_cache ];
+    const writable = [ ...new Set([ ...given, ...given.map(path => realpathSync(path)) ]) ];
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         mkdirSync(homes[adapter.homeVariable], { recursive: true });
@@ -62,8 +67,8 @@ export function prepareAgentHomes(directory: string, npmCache: string, tools: To
 }
 
 /** Where prepareAgentHomes puts a run's homes, in `directory`, with each agent's constant variables, without making any of them */
-function agentHomesIn(directory: string, npmCache: string): AgentHomes {
-    const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: join(directory, 'tmp'), npm_config_cache: npmCache };
+function agentHomesIn(directory: string, npmCache: string, temporary: string): AgentHomes {
+    const homes: AgentHomes = { HOME: join(directory, 'home'), TMPDIR: temporary, npm_config_cache: npmCache };
     for (const agent of AGENTS) {
         const adapter = adapterOf(agent);
         Object.assign(homes, { [adapter.homeVariable]: join(directory, adapter.id) }, adapter.environment);
@@ -71,7 +76,7 @@ function agentHomesIn(directory: string, npmCache: string): AgentHomes {
     return homes;
 }
 
-/** The variables prepareAgentHomes sets, but HOME, which is one of the basics every environment has. */
+/** The variables prepareAgentHomes sets, but HOME and TMPDIR, which are among the basics every environment has. */
 export function homeVariables(): string[] {
     return [ ...AGENTS.flatMap(agent => [ adapterOf(agent).homeVariable, ...Object.keys(adapterOf(agent).environment) ]), 'npm_config_cache' ];
 }
