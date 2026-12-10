@@ -62,6 +62,8 @@ describe('a refusal of the sandbox', () => {
         'node -e mocha',
         'node --eval=1 node_modules/.bin/mocha',
         'node -pe 1 node_modules/.bin/mocha',
+        'node -c node_modules/.bin/mocha',
+        'node --check node_modules/.bin/mocha',
     ])("doesn't keep the project's tests or type check from running when the command %s is refused", command => {
         expect(SandboxDenial.of(command, 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
     });
@@ -71,6 +73,7 @@ describe('a refusal of the sandbox', () => {
 
         expect(SandboxDenial.of(mockAndTest, 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
         expect(SandboxDenial.of('echo hi > /tmp/x && npm test', 'zsh:1: operation not permitted: /tmp/x').keepsChecksFromRunning()).toBe(false);
+        expect(SandboxDenial.of("cd /tmp && cat > /tmp/mock.js <<'EOF'\nEOF\ncd /Users/me/p && npm test", 'zsh:1: operation not permitted: /tmp/mock.js').keepsChecksFromRunning()).toBe(false);
         expect(SandboxDenial.of(mockAndTest, npm).keepsChecksFromRunning()).toBe(true);
         expect(SandboxDenial.of(mockAndTest, 'Error: spawn EPERM').keepsChecksFromRunning()).toBe(true);
         expect(SandboxDenial.of('npm test --reporter-option output=/tmp/x.json; cat /tmp/x.json', "Error: EPERM: operation not permitted, open '/tmp/x.json'").keepsChecksFromRunning()).toBe(true);

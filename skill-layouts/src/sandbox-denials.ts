@@ -76,8 +76,9 @@ const RUNNERS: ReadonlyArray<{ names: ReadonlySet<string>, runsChecks(name: stri
     // given with -e or -p, whose arguments are the code's
     { names: new Set([ 'node' ]), runsChecks: (name, args) => {
         const [ script ] = operands(name, args);
-        // node's own options, before the script; the script's, such as tsc's -p, come after it
-        const evaluates = args.slice(0, script?.at ?? args.length).some(arg => /^(?:--eval|--print)(?:=|$)|^-[a-z]*[ep][a-z]*$/.test(arg));
+        // node's own options, before the script, which may evaluate code, or only check the script's syntax, rather than
+        // run it; the script's, such as tsc's -p, come after it
+        const evaluates = args.slice(0, script?.at ?? args.length).some(arg => /^(?:--eval|--print|--check)(?:=|$)|^-[a-z]*[epc][a-z]*$/.test(arg));
         return ! evaluates && script !== undefined && /^(?:tsc|_?mocha)(?:\.[cm]?js)?$/.test(script.word.split('/').at(-1)!);
     } },
     // a package manager's test script, or another that tests or type checks, or its run of a package's command
@@ -162,9 +163,9 @@ export class SandboxDenial {
         const commands = commandsOf(command);
         const checks = commands.filter(runsChecks);
         const paths = pathsIn(line);
-        // the directories the call moves to before its last check, where the checks run, and so write
+        // the directory the call last moves to before its last check, where the checks run, and so write
         const lastCheck = commands.findLastIndex(runsChecks);
-        const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name)).flatMap(other => pathsNamedBy(other.args));
+        const ranIn = commands.slice(0, Math.max(lastCheck, 0)).filter(other => MOVES.has(other.name)).at(-1)?.args.flatMap(arg => pathsIn(arg)) ?? [];
         const theirs = checks.some(check => mentions(check, paths)) || paths.some(path => ranIn.some(directory => isIn(path, directory)));
         const elsewhere = paths.length > 0 && commands.some(other => ! checks.includes(other) && namesExactly(other, paths)) && ! theirs;
         return new SandboxDenial(command, line, commands.length === 0 || (checks.length > 0 && ! elsewhere));
@@ -187,7 +188,7 @@ export class SandboxDenial {
      * with a package manager's test script, or another that tests or type checks, tsc or mocha, as themselves, or run
      * by npx, cross-env, node, a shell's -c or a package manager, and not in another command of the call, which names
      * the path that was refused, or a directory it's in, where none of the tests' commands mentions it, nor is it in
-     * a directory the call moved to before them
+     * the directory the call last moved to before them
      */
     keepsChecksFromRunning(): boolean {
         return this.checks;
