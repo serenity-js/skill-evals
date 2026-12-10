@@ -60,8 +60,6 @@ export interface PerformedRun extends Finished {
     readonly testCommands: readonly string[];
     /** The hosts other than the local API server the tests were sent to, which the sandbox blocked, as its results save them */
     readonly testsSentTo: readonly string[];
-    /** The run's working copy, as the agent left it */
-    readonly directory: string;
     /** The run's working copy, with its real path as it was before the agent ran */
     readonly workingCopy: WorkingCopy;
     /**
@@ -190,6 +188,6 @@ export class AgentRuns {
         // the hosts the tests were sent to, rather than the local API server, which the sandbox blocked
         const testsSentTo = hostsBlockedIn(testCalls.flatMap(({ output }) => output));
         writeJsonTo(filesystem, files.shell, { testCommands, testsSentTo, sandboxDenials });
-        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, directory, workingCopy, change };
+        return { id: planned.id, ...finished, environment: Object.keys(env).sort(), sandboxDenials, testCommands, testsSentTo, workingCopy, change };
     }
 }

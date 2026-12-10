@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -459,6 +459,20 @@ describe('sandboxed', () => {
         expect(sandboxPathsOf({ HOME: '/Users/me', TMPDIR: '/var/folders/x/T/' }, '/work/runs/x', nvm)).toEqual(paths);
         expect(sandboxPathsOf({ HOME: '/Users/me', TMPDIR: '/var/folders/x/T/', npm_config_cache: '/work/npm-cache' }, '/work/runs/x', nvm).readable)
             .toEqual([ '/work/npm-cache', '/Users/me/.nvm/versions/node/v24.15.0' ]);
+    });
+
+    it("opens a working copy whose real path it's given as that path, without resolving it again, so one that became a link since opens nothing else", () => {
+        const root = mkdtempSync(join(tmpdir(), 'skill-layouts-real-'));
+        try {
+            mkdirSync(join(root, 'elsewhere'));
+            symlinkSync(join(root, 'elsewhere'), join(root, 'run'));
+
+            expect(sandboxPathsOf({ HOME: '/Users/me', TMPDIR: '/var/folders/x/T/' }, join(root, 'run'), process.execPath, true).writable[0]).toBe(join(root, 'run'));
+            expect(sandboxPathsOf({ HOME: '/Users/me', TMPDIR: '/var/folders/x/T/' }, join(root, 'run'), process.execPath).writable[0]).toBe(realpathSync(join(root, 'elsewhere')));
+        }
+        finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it("lets the checks read the npm cache they use, ~/.npm, since they don't get the agents' shared cache in <work>", () => {

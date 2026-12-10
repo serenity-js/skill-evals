@@ -5,9 +5,9 @@ cases, each a request an agent gets in a project, and rules, each a convention t
 that check it in an agent's code.
 
 Today it checks a specs directory and the reference solutions of its cases, and runs Kiro CLI and GitHub Copilot CLI
-on the cases, with the skills the packages ship, saving what each run left. Scoring the runs, and running them without
-the skills too, is to come next. The scoring's parts are here already: the checks' sandbox, the streams' parsers, the
-scoring of correctness, of the skill files an agent read and of the pattern rules, and the results format.
+on the cases, with the skills the packages ship, saving what each run left, and scoring each run: whether its code
+compiles and passes the project's tests, which skill files its agent read, and what the pattern rules say of its
+change. Each condition's summary, and running the cases without the skills too, are to come next.
 
 The harness started as an evaluation of how a package should split its skills, which chose one skill per package for
 `@serenity-js/core`, in [serenity-js/serenity-js#3628](https://github.com/serenity-js/serenity-js/pull/3628).
@@ -333,12 +333,11 @@ condition: one build of the packages, with or without their skills:
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
 is a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has
 its outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read;
-its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills, which
-`run` doesn't evaluate yet; and
-its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the scenarios' APIs are the local API
-server's, which stops the evaluation when it doesn't answer, so every run's `testAttempts` is 1 and its `unreachable`
-empty. A file that doesn't pass its schema is refused, with each problem named by its path and
-the file. The summary reports each agent's statistics.
+its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills, a
+condition `run` doesn't run yet; and its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the
+scenarios' APIs are the local API server's, which stops the evaluation when it doesn't answer, so every run's
+`testAttempts` is 1 and its `unreachable` empty. A file that doesn't pass its schema is refused, with each problem named
+by its path and the file. The summary reports each agent's statistics.
 
 ## The event streams
 
@@ -370,6 +369,12 @@ These are to be fixed before the harness moves to serenity-js/serenity-js, each 
   project's manifest points at the packages' tarballs, in `<work>/tarballs`. The fingerprint covers neither, so an
   agent that can write there can change what a later run's agent installs, should it run `npm install`. The
   harness's repositories, the runs' copies, the tarballs and the cache should be where no run's agent can write
+- **A process the harness's tsc or npm test started outlives the check.** The checks run the agent's code, and only
+  the check itself is waited for, and stopped at its timeout, not what it started, which keeps the check's sandbox:
+  it can write in the working copy, and the checks' `TMPDIR`, while later runs go on. The harness refuses a run whose
+  working copy became a link, before and after each check, and its sandbox opens the working copy's real path as it
+  was before the agent ran, but such a process could still change what a later check of the same run finds. The
+  checks should stop their process group, as the agents' runs do
 - **There's no deadline once the agent exits while a child keeps its output open.** The run's timeout stops when the
   agent exits, and a child that left its process group can hold the pipes open, though the harness stops the group.
   The harness should keep the timer running until the output closes

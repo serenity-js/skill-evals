@@ -138,7 +138,9 @@ export class RunScoring {
             each.emptyWith(path => filesystem.remove(path));
         }
         const directory = workingCopy.root;
-        const options = (logFile: string) => ({ cwd: directory, logFile, timeoutMinutes: testTimeoutMinutes, directories });
+        // the sandbox opens the working copy's real path as it was before the agent ran, not as it resolves when a check
+        // starts, which a process a check left behind could have changed since the working copy was last refused
+        const options = (logFile: string) => ({ cwd: directory, logFile, timeoutMinutes: testTimeoutMinutes, directories, realDirectory: workingCopy.real });
         // each check runs the agent's code, which could replace the working copy with a link, so it's refused before
         // each, and after the last, rather than have the checks' sandbox open what the link leads to
         const tsc = checks('npx', [ 'tsc', '--noEmit' ], options(files.tscLog));

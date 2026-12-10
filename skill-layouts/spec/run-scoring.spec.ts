@@ -45,15 +45,15 @@ describe("a run's scoring", () => {
     let workingCopy: WorkingCopy;
     let results: ResultsDirectory;
     let requests: ServerRequest[];
-    let ran: Array<{ command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string>, visitorsLeft: boolean }>;
+    let ran: Array<{ command: string, args: string[], cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string>, realDirectory: string | undefined, visitorsLeft: boolean }>;
     let exitCodes: { tsc: number, test: number };
     let unreachable: string[];
     let probed: string[][];
 
     const request = (probe = false): ServerRequest => ({ at: new Date().toISOString(), method: 'GET', path: '/v4/?expr=2%2B2', probe });
 
-    const checks: CheckCommand = (command, args, { cwd, logFile, timeoutMinutes, directories }) => {
-        ran.push({ command, args, cwd, logFile, timeoutMinutes, directories, visitorsLeft: existsSync(join(cwd, 'visitors', 'left-by-the-agent.json')) });
+    const checks: CheckCommand = (command, args, { cwd, logFile, timeoutMinutes, directories, realDirectory }) => {
+        ran.push({ command, args, cwd, logFile, timeoutMinutes, directories, realDirectory, visitorsLeft: existsSync(join(cwd, 'visitors', 'left-by-the-agent.json')) });
         const tsc = args.includes('tsc');
         writeFileSync(logFile, `${ command } ${ args.join(' ') }\n`);
         if (! tsc) {
@@ -86,7 +86,7 @@ describe("a run's scoring", () => {
     const performed = (overrides: Partial<PerformedRun> = {}): PerformedRun => ({
         id: planned.id, exitCode: 0, durationMs: 60_000, timedOut: false,
         environment: [ 'HOME', 'KIRO_API_KEY', 'PATH' ], sandboxDenials: [], testCommands: [ 'npm test' ], testsSentTo: [],
-        directory, workingCopy, change,
+        workingCopy, change,
         ...overrides,
     });
 
@@ -137,9 +137,11 @@ describe("a run's scoring", () => {
     it("runs tsc and npm test in the run's working copy, with its project's directories emptied first, and the logs in its results", async () => {
         await score(kiroStream());
 
-        expect(ran.map(({ command, args, cwd, logFile, timeoutMinutes, directories, visitorsLeft }) => ({ command: `${ command } ${ args.join(' ') }`, cwd, logFile, timeoutMinutes, directories, visitorsLeft }))).toEqual([
-            { command: 'npx tsc --noEmit', cwd: directory, logFile: results.run(planned.id).tscLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, visitorsLeft: false },
-            { command: 'npm test', cwd: directory, logFile: results.run(planned.id).testLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, visitorsLeft: false },
+        // the working copy's real path as it was before the agent ran, for the checks' sandbox to open as it is
+        const real = realpathSync(directory);
+        expect(ran.map(({ command, args, cwd, logFile, timeoutMinutes, directories, realDirectory, visitorsLeft }) => ({ command: `${ command } ${ args.join(' ') }`, cwd, logFile, timeoutMinutes, directories, realDirectory, visitorsLeft }))).toEqual([
+            { command: 'npx tsc --noEmit', cwd: directory, logFile: results.run(planned.id).tscLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, realDirectory: real, visitorsLeft: false },
+            { command: 'npm test', cwd: directory, logFile: results.run(planned.id).testLog, timeoutMinutes: 10, directories: { VISITORS_DIR: 'visitors' }, realDirectory: real, visitorsLeft: false },
         ]);
         expect(readFileSync(results.run(planned.id).testLog, 'utf8')).toBe('npm test\n');
     });
@@ -166,6 +168,20 @@ describe("a run's scoring", () => {
 
         await expect(score(kiroStream(), { with: { checks: moving } })).rejects.toThrow(`the working copy, ${ directory }, isn't where it was when the run started`);
         expect(ran.map(({ command }) => command)).toEqual([ 'npx' ]);
+        expect(results.hasResult(planned.id)).toBe(false);
+    });
+
+    it('refuses to score a run whose npm test replaced the working copy with a link, since what its checks said came from what the link leads to', async () => {
+        const moving: CheckCommand = (command, args, options) => {
+            const result = checks(command, args, options);
+            if (args.includes('test')) {
+                renameSync(directory, join(root, 'outside'));
+                symlinkSync(join(root, 'outside'), directory);
+            }
+            return result;
+        };
+
+        await expect(score(kiroStream(), { with: { checks: moving } })).rejects.toThrow(`the working copy, ${ directory }, isn't where it was when the run started`);
         expect(results.hasResult(planned.id)).toBe(false);
     });
 

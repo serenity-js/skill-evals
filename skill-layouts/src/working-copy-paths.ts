@@ -51,12 +51,12 @@ export class WorkingCopy {
     /** Where it is, as its paths are joined onto */
     readonly root: string;
     /** Its real path, resolved when it was made, before any sandboxed command ran */
-    private readonly base: string;
+    readonly real: string;
 
     constructor(filesystem: Pick<Filesystem, 'resolve'>, root: string, base: string) {
         this.filesystem = filesystem;
         this.root = root;
-        this.base = base;
+        this.real = base;
     }
 
     /**
@@ -82,7 +82,7 @@ export class WorkingCopy {
         catch (error) {
             throw new RefusedPath(`the working copy, ${ this.root }, isn't where it was when the run started: ${ (error as Error).message }`);
         }
-        if (now !== this.base) {
+        if (now !== this.real) {
             throw new RefusedPath(`the working copy, ${ this.root }, isn't where it was when the run started: it leads to ${ now } now`);
         }
     }
@@ -100,7 +100,7 @@ export class WorkingCopy {
         catch (error) {
             throw new RefusedPath(problem((error as Error).message));
         }
-        const within = relative(this.base, target);
+        const within = relative(this.real, target);
         if (within === '') {
             throw new RefusedPath(problem('leads to the working copy itself'));
         }

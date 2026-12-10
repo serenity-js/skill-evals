@@ -16,11 +16,14 @@ import { RefusedPath, type WorkingCopy, type WorkingCopyPaths } from './working-
 /** What one of the checks did: its exit code, what it printed, and whether it ran under the checks' sandbox */
 export type CheckResult = Pick<CommandResult, 'exitCode' | 'log' | 'sandboxed'>;
 
-/** tsc or npm test, in `cwd`, logged to `logFile`, with the project's `directories` in its environment */
+/**
+ * tsc or npm test, in `cwd`, logged to `logFile`, with the project's `directories` in its environment, and the sandbox
+ * opening `realDirectory`, when it's given, as cwd's real path, rather than resolving cwd again
+ */
 export type CheckCommand = (
     command: string,
     args: string[],
-    options: { cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string> },
+    options: { cwd: string, logFile: string, timeoutMinutes: number, directories: Record<string, string>, realDirectory?: string },
 ) => CheckResult;
 
 /**
