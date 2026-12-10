@@ -255,9 +255,11 @@ sandbox says it hasn't been seen.
 Once a run's agent is done, `run` scores it, and saves its `result.json`. It reads the agent's stream first. A stream
 whose final line was cut off, as an agent stopped while it wrote leaves it, without the newline every whole event ends
 with, is read without that line, and the run's `result.json` says so, as `trace.streamCutOff`. A stream the agent's
-adapter can't read, such as one with a line that isn't JSON before its last, makes the run one that couldn't be scored,
-which `run` names once it has tried them all, and fails, as it does for a run that couldn't be run, saying when the
-agent exited with an error, and where its log is. A stream that names
+adapter can't read, such as one with a line that isn't JSON before its last, or none, is an `agent-failure` when the
+agent exited with an error, or the timeout stopped it, with no `trace` in its `result.json`, and an `agentFailure` that
+says why the stream couldn't be read, and where the agent's log is. After an agent that exited with 0, it makes the run
+one that couldn't be scored, which `run` names once it has tried them all, and fails, as it does for a run that
+couldn't be run. A stream that names
 another model than the one `config.json` pins stops the evaluation: the rest of the runs aren't started, and `run`
 says how many weren't, and what went wrong with those it tried. The results directory keeps what the runs before it
 left, and a new evaluation needs another `--out`. Then `run` empties the project's `directories` in the working copy,
@@ -270,7 +272,11 @@ A run is `correct` when both pass, and `incorrect` otherwise, but for an `agent-
 an error before its time was up, or made no tool calls, whatever the checks say: one that made no tool calls left the
 project as it started, which passes both, and one that exited with an error may have stopped before its work was done.
 Its loading passes when it read every skill file its case needs, which a stream names by the skill's directory and the
-file's path in it, whichever package ships the skill, and, for a case that needs none, when it read none. Each pattern
+file's path in it, whichever package ships the skill, and, for a case that needs none, when it read none. It's n/a
+when the packages the project installed don't ship one of those files, as a clone from before a skill was written
+doesn't, and `result.json` names the files, as `loading.unshipped`: the run couldn't have read them. Before the runs
+start, `run` says which cases need skill files none of which the packages ship, and once they're done, which runs'
+loading was n/a, and for which files. Each pattern
 rule of the specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines,
 as the diff's hunks count them, and the project's TypeScript files as the run started, each as the harness's repository
 of the run has it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without
@@ -337,8 +343,9 @@ condition: one build of the packages, with or without their skills:
 `src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
 is a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has
 its outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read;
-its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages shipped no skills, a
-condition `run` doesn't run yet; and its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the
+its `usage`, in the units its agent reports; its `loading`, a verdict, n/a where the packages don't ship the skill
+files the case needs, which `loading.unshipped` names, or where the stream couldn't be read, and so has no `trace`; and
+its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the
 scenarios' APIs are the local API server's, which stops the evaluation when it doesn't answer, so every run's
 `testAttempts` is 1 and its `unreachable` empty. A file that doesn't pass its schema is refused, with each problem named
 by its path and the file. The summary reports each agent's statistics.

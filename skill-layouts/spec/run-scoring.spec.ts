@@ -80,6 +80,7 @@ describe("a run's scoring", () => {
         rules: [ ...specs.rules.values() ],
         testTimeoutMinutes: 10,
         versionOf: agent => `${ agent } 3.5.0`,
+        installed: { missingOf: () => [] },
         ...overrides,
     });
 
@@ -124,7 +125,7 @@ describe("a run's scoring", () => {
                 completedToolCalls: 2, shellCommands: [ 'npm test' ], skillReads: [ { file: 'writing-greetings/SKILL.md', via: 'read' } ], streamCutOff: false,
             },
             usage: { credits: 0.42, premiumRequests: null, nanoAiu: null, costUsd: null, tokens: null },
-            loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'writing-greetings/SKILL.md' ], read: [ 'writing-greetings/SKILL.md' ], missing: [] },
+            loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'writing-greetings/SKILL.md' ], read: [ 'writing-greetings/SKILL.md' ], missing: [], unshipped: [] },
             verdicts: [
                 { rule: 'const-over-let', verdict: 'pass', evidence: [ 'src/greeting.ts:1: const greet = (name: string) => name == "" ? "Hello!" : `Hello, ${ name }!`;' ] },
                 { rule: 'strict-equality', verdict: 'fail', evidence: [ 'src/greeting.ts:1: name == ""' ] },
@@ -237,7 +238,7 @@ describe("a run's scoring", () => {
     it("fails a run's loading when it didn't read a skill file its case needs, and says which", async () => {
         const record = await score(kiroStream());
 
-        expect(record.loading).toEqual({ verdict: 'fail', why: "didn't read writing-greetings/SKILL.md", needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ] });
+        expect(record.loading).toEqual({ verdict: 'fail', why: "didn't read writing-greetings/SKILL.md", needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ], unshipped: [] });
     });
 
     it('gives every pattern rule of the specs its verdict on what the run changed, as its agent run read it, and none to a rule without patterns', async () => {
@@ -273,7 +274,7 @@ describe("a run's scoring", () => {
     it('scores a stream whose final line was cut off without it, and says so; one with a line that isn\'t JSON anywhere else is no run to score', async () => {
         const stream = kiroStream();
         const cut = await score(`${ stream }{"type":"sessionUpdate","data":{"upd`);
-        expect(cut.trace.streamCutOff).toBe(true);
+        expect(cut.trace!.streamCutOff).toBe(true);
 
         const lines = stream.trim().split('\n');
         const broken = [ lines[0], '{"type":', ...lines.slice(1) ].join('\n');
@@ -282,9 +283,41 @@ describe("a run's scoring", () => {
         await expect(scored).rejects.not.toThrow(StopsTheEvaluation);
     });
 
-    it('says, of a stream it can\'t read, that the agent exited with an error, when it did, and where its log is', async () => {
-        await expect(score('', { run: { exitCode: 1 } })).rejects.toThrow(`; the agent exited with 1: see ${ results.run(planned.id).agentLog }`);
-        await expect(score('', { run: { exitCode: 143, timedOut: true } })).rejects.not.toThrow('the agent exited');
+    it("is an agent failure, without a trace, when the agent exited with an error, or was stopped, and left a stream that can't be read", async () => {
+        const exited = await score('', { run: { exitCode: 1 } });
+
+        expect(exited).toMatchObject({
+            outcome: 'agent-failure', agentExitCode: 1, trace: null,
+            usage: { credits: null, premiumRequests: null, nanoAiu: null, costUsd: null, tokens: null },
+            loading: { verdict: 'n/a', needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [], unshipped: [] },
+            tsc: { exitCode: 0 }, test: { exitCode: 0 },
+        });
+        expect(exited.agentFailure).toMatch(/^the agent exited with 1, and left a stream that couldn't be read: the stream doesn't look like Kiro's/);
+        expect(exited.agentFailure).toContain(`see ${ results.run(planned.id).agentLog }`);
+        expect(exited.loading.why).toBe("the agent's stream couldn't be read, so it says nothing of the skill files it read");
+        expect(results.result(planned.id)).toEqual(exited);
+
+        const stopped = await score('{"type":\n{"type":"runStarted"}\n', { run: { exitCode: 143, timedOut: true } });
+        expect([ stopped.outcome, stopped.trace ]).toEqual([ 'agent-failure', null ]);
+        expect(stopped.agentFailure).toMatch(/^the timeout stopped the agent, and it left a stream that couldn't be read: line 1 of the stream isn't JSON/);
+    });
+
+    it("is a run that couldn't be scored when the agent exited with 0 and left a stream that can't be read, or none", async () => {
+        await expect(score('')).rejects.toThrow("the stream doesn't look like Kiro's");
+        expect(results.hasResult(planned.id)).toBe(false);
+
+        rmSync(results.run(planned.id).stream);
+        await expect(new RunScoring(dependencies()).score(planned, found, project, performed(), { urls, requests: () => [ ...requests ] }, 1))
+            .rejects.toThrow(`the agent left no stream, in ${ results.run(planned.id).stream }`);
+    });
+
+    it("gives a run's loading n/a when the packages don't ship a skill file its case needs, which it names, rather than fail it for not reading it", async () => {
+        const record = await score(kiroStream(), { with: { installed: { missingOf: needed => [ ...needed ] } } });
+
+        expect(record.loading).toEqual({
+            verdict: 'n/a', why: "the packages don't ship @example/greetings/writing-greetings/SKILL.md, which the case needs",
+            needed: [ 'writing-greetings/SKILL.md' ], read: [], missing: [ 'writing-greetings/SKILL.md' ], unshipped: [ '@example/greetings/writing-greetings/SKILL.md' ],
+        });
     });
 
     it('stops the evaluation when the stream says another model answered than the one config.json pins, before it runs any check, and flags a stream that names none', async () => {
@@ -292,7 +325,7 @@ describe("a run's scoring", () => {
         expect([ ran, results.hasResult(planned.id), existsSync(results.run(planned.id).reply) ]).toEqual([ [], false, false ]);
 
         const unnamed = kiroStream().split('\n').filter(line => ! line.includes('config_option_update')).join('\n');
-        expect((await score(unnamed)).trace.modelUnreported).toBe(true);
+        expect((await score(unnamed)).trace!.modelUnreported).toBe(true);
     });
 
     it("takes the agent's version from its stream, where it has one, as Copilot's has", async () => {
@@ -309,6 +342,6 @@ describe("a run's scoring", () => {
 
         const record = await new RunScoring(dependencies()).score(copilot, found, project, performed(), { urls, requests: () => [ ...requests ] }, 1);
 
-        expect([ record.trace.agentVersion, record.usage.premiumRequests, record.trace.models ]).toEqual([ '1.0.114', 1, [ 'claude-sonnet-5.5' ] ]);
+        expect([ record.trace!.agentVersion, record.usage.premiumRequests, record.trace!.models ]).toEqual([ '1.0.114', 1, [ 'claude-sonnet-5.5' ] ]);
     });
 });

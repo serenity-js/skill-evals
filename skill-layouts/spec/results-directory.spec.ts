@@ -16,7 +16,7 @@ const record: RunRecord = {
     tsc: { exitCode: 0 }, test: { exitCode: 0 }, testAttempts: 1, unreachable: [],
     trace: { agentVersion: 'kiro-cli 3.5.0', models: [ 'claude-sonnet-5.5' ], modelAnswered: true, modelUnreported: false, autoMode: null, completedToolCalls: 1, shellCommands: [], skillReads: [ { file: 'serenity-js-screenplay/SKILL.md', via: 'skill-tool' } ], streamCutOff: false },
     usage: { credits: 0.5, premiumRequests: null, nanoAiu: null, costUsd: null, tokens: null },
-    loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'serenity-js-screenplay/SKILL.md' ], read: [ 'serenity-js-screenplay/SKILL.md' ], missing: [] },
+    loading: { verdict: 'pass', why: 'read every skill file the case needs', needed: [ 'serenity-js-screenplay/SKILL.md' ], read: [ 'serenity-js-screenplay/SKILL.md' ], missing: [], unshipped: [] },
     verdicts: [ { rule: 'actor-names', verdict: 'pass', evidence: [] } ],
     environment: { agent: [ 'KIRO_API_KEY', 'PATH' ], checksSandboxed: true, serverRequests: { agent: 0, checks: 2 }, testsSentTo: [] },
 };
@@ -106,7 +106,7 @@ describe('ResultsDirectory', () => {
     it('refuses a file with a field that is wrong, missing, or one it does not take, naming each by its path and the file', () => {
         const files = filesystem();
         const { agentFailure: _, ...withoutAgentFailure } = record;
-        files.writeFile('/out/b/runs/aaaa0001/result.json', JSON.stringify({ ...withoutAgentFailure, outcome: 'fine', trace: { ...record.trace, models: 'claude' }, verdicts: [ { ...record.verdicts[0], scoredBy: 'me' } ] }));
+        files.writeFile('/out/b/runs/aaaa0001/result.json', JSON.stringify({ ...withoutAgentFailure, outcome: 'fine', trace: { ...record.trace!, models: 'claude' }, verdicts: [ { ...record.verdicts[0], scoredBy: 'me' } ] }));
         files.writeFile('/out/b/plan.json', '{ not json');
 
         expect(() => new ResultsDirectory('/out/b', files).result('aaaa0001')).toThrow([
@@ -119,7 +119,7 @@ describe('ResultsDirectory', () => {
     });
 
     it('says whether a run\'s stream was cut off at its end, and where its tests went other than the local API server', () => {
-        const { streamCutOff: _, ...trace } = record.trace;
+        const { streamCutOff: _, ...trace } = record.trace!;
         const { testsSentTo: __, ...environment } = record.environment;
 
         expect(problemsIn(RunRecord, { ...record, trace, environment }, 'result.json')).toEqual([
@@ -127,6 +127,16 @@ describe('ResultsDirectory', () => {
             'result.json: environment.testsSentTo is missing',
         ]);
         expect(problemsIn(RunRecord, { ...record, trace: { ...trace, streamCutOff: true }, environment: { ...environment, testsSentTo: [ 'api.mathjs.org' ] } }, 'result.json')).toEqual([]);
+    });
+
+    it("names the skill files a run's case needs that the packages don't ship, and keeps no trace of a run whose agent's stream couldn't be read", () => {
+        const { unshipped: _, ...loading } = record.loading;
+
+        expect(problemsIn(RunRecord, { ...record, loading }, 'result.json')).toEqual([ 'result.json: loading.unshipped is missing' ]);
+        expect(problemsIn(RunRecord, {
+            ...record, outcome: 'agent-failure', trace: null,
+            loading: { ...record.loading, verdict: 'n/a', unshipped: [ '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md' ] },
+        }, 'result.json')).toEqual([]);
     });
 
     it("refuses a checkout's absolute path, which would name whoever made the runs", () => {

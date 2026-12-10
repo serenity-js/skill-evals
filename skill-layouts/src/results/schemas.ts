@@ -82,16 +82,18 @@ export const RunRecord = z.strictObject({
     agentExitCode: z.int({ error: 'a whole number' }), timedOut: aBoolean, durationMs: aNumber,
     tsc: Exit, test: Exit, testAttempts: aRepeat,
     unreachable: z.array(z.enum(APIS, { error: `one of ${ APIS.join(', ') }` }), { error: 'a list' }),
+    // null for an agent failure whose stream couldn't be read, which says nothing of what the agent did
     trace: z.strictObject({
         agentVersion: aString, models: strings, modelAnswered: aBoolean, modelUnreported: aBoolean,
         autoMode: AutoMode.nullable(),                  // Copilot's choice, with a pin of "auto"
         completedToolCalls: aCount, shellCommands: strings,
         skillReads: z.array(SkillRead, { error: 'a list' }),
         streamCutOff: aBoolean,                         // the stream's final line was cut off, and left out
-    }, { error: 'an object' }),
+    }, { error: 'an object' }).nullable(),
     usage: Usage,
-    // n/a where the packages shipped no skills, so there was nothing to load
-    loading: z.strictObject({ verdict, why: aString, needed: strings, read: strings, missing: strings }, { error: 'an object' }),
+    // n/a where the packages ship none of the skills, or not every file the case needs, which `unshipped` names, as
+    // <package>/<skill>/<path>, so the run couldn't have read them; and where the run's stream couldn't be read
+    loading: z.strictObject({ verdict, why: aString, needed: strings, read: strings, missing: strings, unshipped: strings }, { error: 'an object' }),
     verdicts: Verdicts,
     environment: z.strictObject({
         agent: strings,                                 // the names of the variables the agent's environment held, not their values

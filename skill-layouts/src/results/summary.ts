@@ -44,7 +44,7 @@ const mean = (values: number[]) => values.length > 0 ? sum(values) / values.leng
 /** A run says something about its condition unless the APIs were down, or the agent didn't do the work */
 const saysSomething = ({ record }: Scored) => record.outcome !== 'network-failure' && record.outcome !== 'agent-failure';
 
-const mixOf = ({ record }: Scored) => [ ...record.trace.models ].sort().join(' + ');
+const mixOf = ({ record }: Scored) => [ ...record.trace?.models ?? [] ].sort().join(' + ');
 
 function conventionsOf(runs: Scored[]): Share {
     return { count: sum(runs.map(run => run.conventions.passed)), of: sum(runs.map(run => run.conventions.applicable)) };
@@ -65,7 +65,8 @@ function statsOf(runs: Scored[]): Stats {
         networkFailures: runs.filter(({ record }) => record.outcome === 'network-failure').length,
         agentFailures: runs.filter(({ record }) => record.outcome === 'agent-failure').length,
         timeouts: runs.filter(({ record }) => record.timedOut).length,
-        modelUnreported: runs.filter(({ record }) => record.trace.modelUnreported).length,
+        // a run without a trace, whose stream couldn't be read, reported no model either
+        modelUnreported: runs.filter(({ record }) => record.trace?.modelUnreported ?? true).length,
         conventions: conventionsOf(worked),
         conventionsOfCorrect: conventionsOf(correct),
         loading: loaded.length > 0 ? { count: loaded.filter(({ record }) => record.loading.verdict === 'pass').length, of: loaded.length } : undefined,

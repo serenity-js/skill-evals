@@ -8,7 +8,7 @@ import type { StartAgent } from '../src/agent-runs.ts';
 import { ToolDirectories } from '../src/agent-tools.ts';
 import { NOT_INSTALLED } from '../src/agents/index.ts';
 import type { ServerRequest } from '../src/api-server.ts';
-import { type RunArguments, runCases, type RunCasesDependencies, runTemporaryDirectory } from '../src/commands/run.ts';
+import { installingSaid, type RunArguments, runCases, type RunCasesDependencies, runTemporaryDirectory } from '../src/commands/run.ts';
 import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
 import type { Randomness } from '../src/plan.ts';
@@ -34,6 +34,17 @@ describe("a run's temporary directory", () => {
         expect(directory).toBe('/var/folders/rp/93prf52n7hg86t938y7sr_f00000gn/T/skill-layouts-aaaa0001');
         // as tsx names its pipe, in <TMPDIR>/tsx-<uid>/<pid>.pipe
         expect(`${ directory }/tsx-501/12345.pipe`.length).toBeLessThanOrEqual(104);
+    });
+});
+
+describe('what run says as it prepares the project', () => {
+
+    it("names the packages' skills it installs, and says when the packages ship none, as a clone from before they had skills does", () => {
+        const template = { directory: '/templates/mocha', commit: 'abc1234' };
+
+        expect(installingSaid(template, [ '/clone/packages/core/skills', '/clone/packages/rest/skills' ]))
+            .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills 2 of them ship: core, rest');
+        expect(installingSaid(template, [])).toBe('installing the packages into a copy of /templates/mocha, at abc1234: none of them ships a skill');
     });
 });
 
@@ -147,10 +158,50 @@ describe('the run command', () => {
         expect(checked).toEqual([
             'npx tsc --noEmit in aaaa0001', 'npm test in aaaa0001', 'npx tsc --noEmit in aaaa0002', 'npm test in aaaa0002',
         ]);
-        expect([ 'aaaa0001', 'aaaa0002' ].map(id => [ results.result(id).outcome, results.result(id).trace.models ])).toEqual([
+        expect([ 'aaaa0001', 'aaaa0002' ].map(id => [ results.result(id).outcome, results.result(id).trace!.models ])).toEqual([
             [ 'correct', [ 'claude-sonnet-5.5' ] ], [ 'correct', [ 'claude-sonnet-5.5' ] ],
         ]);
-        expect(logged).toContain('1/2 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading fail, and 0 of the 0 rules that apply to its change passed');
+        expect(logged).toContain('1/2 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading n/a, and 0 of the 0 rules that apply to its change passed');
+    });
+
+    it("gives a run's loading n/a when the packages don't ship the skill files its case needs, says so before the runs start, and names the files once they're done", async () => {
+        const logged: string[] = [];
+
+        await runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ log: message => logged.push(message) }));
+
+        const results = new ResultsDirectory(args.out, nodeFilesystem());
+        expect(results.result('aaaa0001').loading).toMatchObject({ verdict: 'n/a', unshipped: [ '@example/greetings/writing-greetings/SKILL.md' ] });
+        const before = logged.indexOf("the packages ship none of the skill files greet-a-visitor needs, @example/greetings/writing-greetings/SKILL.md, so its runs' loading is n/a");
+        expect(before).toBeGreaterThan(-1);
+        expect(before).toBeLessThan(logged.findIndex(message => message.startsWith('1/2 ')));
+        expect(logged).toContain("the loading of 2 of 2 runs is n/a, since the packages don't ship skill files their cases need: greet-a-visitor (@example/greetings/writing-greetings/SKILL.md): aaaa0001, aaaa0002");
+    });
+
+    it("scores a run's loading against the skill files the packages ship, when they ship those its case needs", async () => {
+        const logged: string[] = [];
+        const shipping: RunCasesDependencies['prepare'] = (from, lockfile) => {
+            const project = dependencies().prepare(from, lockfile);
+            mkdirSync(join(project, 'node_modules', '@example', 'greetings', 'skills', 'writing-greetings'), { recursive: true });
+            writeFileSync(join(project, 'node_modules', '@example', 'greetings', 'skills', 'writing-greetings', 'SKILL.md'), '# Writing greetings\n');
+            return project;
+        };
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ prepare: shipping, log: message => logged.push(message) }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).result('aaaa0001').loading).toMatchObject({ verdict: 'fail', missing: [ 'writing-greetings/SKILL.md' ], unshipped: [] });
+        expect(logged.filter(message => message.includes('loading is n/a'))).toEqual([]);
+    });
+
+    it("scores a run whose agent exited with an error, and left a stream that can't be read, as an agent failure, without a trace", async () => {
+        const crashed: StartAgent = async (command, agentArgs, options) => {
+            await agent(command, agentArgs, options);
+            writeFileSync(options.stdout, '');
+            return { exitCode: 1, durationMs: 1, timedOut: false };
+        };
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: crashed }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).result('aaaa0001')).toMatchObject({ outcome: 'agent-failure', trace: null });
     });
 
     it("names a run whose stream its agent's adapter can't read as one that couldn't be scored, and goes on with the others", async () => {
@@ -221,7 +272,7 @@ describe('the run command', () => {
 
         await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: cut, log: message => logged.push(message) }));
 
-        expect(logged).toContain('1/1 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading fail, and 0 of the 0 rules that apply to its change passed, from a stream cut off at its last line');
+        expect(logged).toContain('1/1 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading n/a, and 0 of the 0 rules that apply to its change passed, from a stream cut off at its last line');
     });
 
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {

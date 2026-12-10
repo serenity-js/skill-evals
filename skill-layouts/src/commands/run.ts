@@ -16,6 +16,7 @@ import { run } from '../child-processes.ts';
 import { type Config, evalRoot } from '../config.ts';
 import type { Filesystem } from '../filesystem.ts';
 import { harnessSkillDirectories } from '../harness-skills.ts';
+import { InstalledSkills } from '../installed-skills.ts';
 import { Planner, type Randomness } from '../plan.ts';
 import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirectories } from '../project.ts';
 import { ResultsDirectory } from '../results/results-directory.ts';
@@ -143,6 +144,14 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         host,
         fingerprint: fingerprintOf,
     });
+    // a case can only be scored on reading the skill files the packages ship
+    const installed = new InstalledSkills(prepared, filesystem);
+    for (const name of new Set(plan.map(({ case: planned }) => planned))) {
+        const needed = specs.cases.get(name)!.definition.skills;
+        if (needed.length > 0 && installed.missingOf(needed).length === needed.length) {
+            log(`the packages ship none of the skill files ${ name } needs, ${ needed.join(', ') }, so its runs' loading is n/a`);
+        }
+    }
     const scoring = new RunScoring({
         projects,
         filesystem,
@@ -154,12 +163,15 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         rules: [ ...specs.rules.values() ],
         testTimeoutMinutes: config.testTimeoutMinutes,
         versionOf,
+        installed,
     });
     // as the project is now, before any run, so a run whose copy of it isn't can be refused
     const project = runs.prepared(prepared);
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
+    // a run whose loading is n/a since the packages don't ship skill files its case needs, by the files
+    const unshipped: Array<{ id: string, case: string, files: readonly string[] }> = [];
     // a run whose agent finished, but whose stream its adapter can't read, so there's nothing to score it by
     const unscored: Array<{ id: string, why: string }> = [];
     // a run that couldn't run the project's tests is still saved, but named, and run fails, once they've all been tried,
@@ -175,6 +187,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // what to say of the runs that were tried, once they all have been, or the evaluation stopped: it logs those it
     // names, and returns what it fails for
     const concluded = (): string[] => {
+        if (unshipped.length > 0) {
+            const byCase = Map.groupBy(unshipped, ({ case: name, files }) => `${ name } (${ files.join(', ') })`);
+            log(`the loading of ${ unshipped.length } of ${ counted(plan.length, 'run') } is n/a, since the packages don't ship skill files their cases need: ${
+                [ ...byCase ].map(([ files, runs ]) => `${ files }: ${ runs.map(({ id }) => id).join(', ') }`).join('; ') }`);
+        }
         if (notTested.length > 0) {
             const one = notTested.length === 1;
             log(`${ notTested.length } of ${ counted(plan.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
@@ -239,8 +256,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 try {
                     const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
                     const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
+                    if (record.loading.unshipped.length > 0) {
+                        unshipped.push({ id: planned.id, case: planned.case, files: record.loading.unshipped });
+                    }
                     log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed${
-                        record.trace.streamCutOff ? ', from a stream cut off at its last line' : '' }`);
+                        record.trace?.streamCutOff ? ', from a stream cut off at its last line' : '' }`);
                 }
                 catch (error) {
                     if (error instanceof StopsTheEvaluation) {
@@ -298,14 +318,23 @@ export function runTemporaryDirectory(system: string, id: string): string {
     return join(system, `skill-layouts-${ id }`);
 }
 
+/** What run says as it installs the packages into the template, with the skills the packages' `skillDirectories` hold */
+export function installingSaid(template: { directory: string, commit: string }, skillDirectories: readonly string[]): string {
+    const into = `installing the packages into a copy of ${ template.directory }, at ${ template.commit }`;
+    return skillDirectories.length === 0
+        ? `${ into }: none of them ships a skill`
+        : `${ into }, with the skills ${ skillDirectories.length } of them ship: ${ skillDirectories.map(directory => basename(dirname(directory))).join(', ') }`;
+}
+
 /** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */
 export function preparedWithSkills(args: Pick<RunArguments, 'serenityJs' | 'work'>, log: (message: string) => void) {
     return (template: { directory: string, commit: string }, savedLockfile: string): string => {
         checkTemplateCommit(template.directory, template.commit);
         log(`packing the packages in ${ args.serenityJs }`);
         const packed = packPackages(args.serenityJs, args.work);
-        log(`installing the packages, with their skills, into a copy of ${ template.directory }, at ${ template.commit }`);
-        return prepareProject(template, packed.tarballs, args.work, savedLockfile, { name: 'with-skills', skillDirectories: shippedSkillDirectories(args.serenityJs) });
+        const skillDirectories = shippedSkillDirectories(args.serenityJs);
+        log(installingSaid(template, skillDirectories));
+        return prepareProject(template, packed.tarballs, args.work, savedLockfile, { name: 'with-skills', skillDirectories });
     };
 }
 

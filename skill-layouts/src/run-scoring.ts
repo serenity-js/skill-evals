@@ -6,6 +6,7 @@ import { adapterOf, type Agent } from './agents/index.ts';
 import type { ApiServerUrls, ServerRequest } from './api-server.ts';
 import type { CaseProjects, CheckCommand, CheckResult } from './case-references.ts';
 import type { Filesystem } from './filesystem.ts';
+import type { InstalledSkills } from './installed-skills.ts';
 import { scoreReads } from './loading.ts';
 import { agentFailureOf, exitedWithError, outcomeOf, probesFor } from './outcome.ts';
 import type { ResultsDirectory } from './results/results-directory.ts';
@@ -43,6 +44,8 @@ export interface RunScoringDependencies {
     testTimeoutMinutes: number;
     /** What an agent's CLI says its version is, for a stream that doesn't say */
     versionOf: (agent: Agent) => string;
+    /** The skills the prepared project's packages ship, which a case's loading is scored against */
+    installed: Pick<InstalledSkills, 'missingOf'>;
 }
 
 /** The local API server, as a run's scoring uses it: its URLs, which the probes are made of, and the requests it logged */
@@ -66,26 +69,13 @@ export class RunScoring {
      * the harness's probe; and another error when the stream isn't one the agent's adapter reads.
      */
     async score(planned: PlannedRun, found: Case, project: Project, performed: PerformedRun, server: ScoringServer, agentRequests: number): Promise<RunRecord> {
-        const { filesystem, results, models, skills, rules, versionOf } = this.dependencies;
+        const { filesystem, results, models, rules, versionOf } = this.dependencies;
         const files = results.run(planned.id);
 
-        // the stream first: one the adapter doesn't read, or another model, stops the scoring before the checks run, and
-        // nothing of the run's is saved but the checks' logs, once they've run
-        const stream = filesystem.readFile(files.stream);
-        if (stream === undefined) {
-            throw new Error(`the agent left no stream, in ${ files.stream }`);
-        }
-        let trace: Trace;
-        try {
-            trace = adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills });
-        }
-        catch (error) {
-            // an agent that crashed may have left no stream it could read, and its log says why
-            const exited = exitedWithError(performed);
-            throw exited === undefined ? error : new Error(`${ (error as Error).message }; ${ exited }: see ${ files.agentLog }`, { cause: error });
-        }
-        const model = modelProblem(models[planned.agent], trace.models);
-        if (model.stop) {
+        // the stream first: another model stops the scoring before the checks run, and nothing of the run's is saved
+        const { trace, unreadable } = this.streamOf(planned, performed, files);
+        const model = trace && modelProblem(models[planned.agent], trace.models);
+        if (model?.stop) {
             throw new StopsTheEvaluation(`run ${ planned.id }: ${ model.stop }`);
         }
 
@@ -93,8 +83,9 @@ export class RunScoring {
         const { tsc, test } = await this.checked(planned, found, project, performed.workingCopy, files, server.urls);
         const checks = server.requests().slice(before).filter(request => ! request.probe).length;
 
-        const agentFailure = agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls });
-        const loading = scoreReads(found.skillFiles(), trace.skillReads);
+        const agentFailure = trace
+            ? agentFailureOf({ exitCode: performed.exitCode, timedOut: performed.timedOut, completedToolCalls: trace.completedToolCalls })
+            : `${ performed.timedOut ? 'the timeout stopped the agent, and it' : `${ exitedWithError(performed) }, and` } left a stream that couldn't be read: ${ unreadable }; see ${ files.agentLog }`;
 
         const record: RunRecord = {
             id: planned.id, agent: planned.agent, case: planned.case, repeat: planned.repeat,
@@ -102,24 +93,18 @@ export class RunScoring {
             agentFailure: agentFailure ?? null,
             agentExitCode: performed.exitCode, timedOut: performed.timedOut, durationMs: performed.durationMs,
             tsc: { exitCode: tsc.exitCode }, test: { exitCode: test.exitCode }, testAttempts: 1, unreachable: [],
-            trace: {
+            trace: trace && {
                 agentVersion: trace.agentVersion || versionOf(planned.agent),
-                models: trace.models, modelAnswered: trace.modelAnswered, modelUnreported: model.unreported,
+                models: trace.models, modelAnswered: trace.modelAnswered, modelUnreported: model!.unreported,
                 autoMode: trace.autoMode ?? null,
                 completedToolCalls: trace.completedToolCalls, shellCommands: trace.shellCommands, skillReads: trace.skillReads,
                 streamCutOff: trace.cutOff,
             },
             usage: {
-                credits: trace.credits ?? null, premiumRequests: trace.premiumRequests ?? null, nanoAiu: trace.totalNanoAiu ?? null,
-                costUsd: trace.costUsd ?? null, tokens: trace.tokensReported ? trace.tokens : null,
+                credits: trace?.credits ?? null, premiumRequests: trace?.premiumRequests ?? null, nanoAiu: trace?.totalNanoAiu ?? null,
+                costUsd: trace?.costUsd ?? null, tokens: trace?.tokensReported ? trace.tokens : null,
             },
-            loading: {
-                verdict: loading.right ? 'pass' : 'fail',
-                why: loading.missing.length > 0
-                    ? `didn't read ${ loading.missing.join(', ') }`
-                    : loading.right ? 'read every skill file the case needs' : 'read a skill file, though the case needs none',
-                needed: loading.needed, read: loading.read, missing: loading.missing,
-            },
+            loading: this.loadingOf(found, trace),
             verdicts: rules.flatMap(rule => rule.patterns ? [ { rule: rule.name, verdict: rule.patterns.verdictOn(performed.change) } ] : [])
                 .map(({ rule, verdict }) => ({ rule, verdict: verdict.verdict.name, evidence: [ ...verdict.evidence ] })),
             environment: {
@@ -129,9 +114,52 @@ export class RunScoring {
                 testsSentTo: [ ...performed.testsSentTo ],
             },
         };
-        filesystem.writeFile(files.reply, trace.reply ? `${ trace.reply }\n` : '');
+        filesystem.writeFile(files.reply, trace?.reply ? `${ trace.reply }\n` : '');
         results.saveResult(record);
         return record;
+    }
+
+    /**
+     * What the agent's stream says it did, or, when the stream can't be read, why not. That's only so for an agent that
+     * exited with an error, or that the timeout stopped, which is an agent failure: one that exited with 0 and left a
+     * stream its adapter can't read, or none, is a run that can't be scored, which this throws for.
+     */
+    private streamOf(planned: PlannedRun, performed: PerformedRun, files: { stream: string }): { trace: Trace, unreadable: undefined } | { trace: null, unreadable: string } {
+        const { filesystem, skills } = this.dependencies;
+        const stream = filesystem.readFile(files.stream);
+        try {
+            if (stream === undefined) {
+                throw new Error(`the agent left no stream, in ${ files.stream }`);
+            }
+            return { trace: adapterOf(planned.agent).parseStream(stream, { timedOut: performed.timedOut, skills }), unreadable: undefined };
+        }
+        catch (error) {
+            if (performed.exitCode === 0 && ! performed.timedOut) {
+                throw error;
+            }
+            return { trace: null, unreadable: (error as Error).message };
+        }
+    }
+
+    /**
+     * Whether the run read the skill files its case needs: n/a when the packages don't ship one of them, which it
+     * couldn't have read, and when its stream couldn't be read, which says nothing of what it read
+     */
+    private loadingOf(found: Case, trace: Trace | null): RunRecord['loading'] {
+        const loading = scoreReads(found.skillFiles(), trace?.skillReads ?? []);
+        const unshipped = this.dependencies.installed.missingOf(found.definition.skills);
+        const { needed, read, missing } = loading;
+        if (! trace) {
+            return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };
+        }
+        if (unshipped.length > 0) {
+            return { verdict: 'n/a', why: `the packages don't ship ${ unshipped.join(', ') }, which the case needs`, needed, read, missing, unshipped };
+        }
+        return {
+            verdict: loading.right ? 'pass' : 'fail',
+            why: missing.length > 0 ? `didn't read ${ missing.join(', ') }` : loading.right ? 'read every skill file the case needs' : 'read a skill file, though the case needs none',
+            needed, read, missing, unshipped,
+        };
     }
 
     /**

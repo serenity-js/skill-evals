@@ -47,8 +47,8 @@ function runs(agent: Agent, { correct, conventions = 5, loaded, skills = true, n
             // as the agents report them: Kiro credits, without tokens; Copilot tokens, without credits; neither a cost
             usage: { credits: agent === 'kiro' ? 0.75 : null, premiumRequests: agent === 'copilot' ? 1 : null, nanoAiu: null, costUsd: null, tokens: agent === 'copilot' ? tokens : null },
             loading: skills
-                ? { verdict: index < (loaded ?? of) ? 'pass' : 'fail', why: '', needed: [], read: [], missing: [] }
-                : { verdict: 'n/a', why: 'the packages shipped no skills', needed: [], read: [], missing: [] },
+                ? { verdict: index < (loaded ?? of) ? 'pass' : 'fail', why: '', needed: [], read: [], missing: [], unshipped: [] }
+                : { verdict: 'n/a', why: 'the packages shipped no skills', needed: [], read: [], missing: [], unshipped: [] },
             verdicts: Array.from({ length: 10 }, (__, rule) => ({ rule: `rule-${ rule }`, verdict: rule < conventions ? 'pass' as const : 'fail' as const, evidence: [] })),
             environment: { agent: [], checksSandboxed: true, serverRequests: { agent: 0, checks: 0 }, testsSentTo: [] },
         };
@@ -94,7 +94,7 @@ describe('Summary', () => {
     });
 
     it('breaks the results down by the mix of models each run used, when it used more than one', () => {
-        const mixed = runs('copilot', { correct: 12 }).map((record, index) => (index % 2 === 1 ? { ...record, trace: { ...record.trace, models: [ 'gpt-6', 'claude-sonnet-5.5' ] } } : record));
+        const mixed = runs('copilot', { correct: 12 }).map((record, index) => (index % 2 === 1 ? { ...record, trace: { ...record.trace!, models: [ 'gpt-6', 'claude-sonnet-5.5' ] } } : record));
 
         expect(Object.keys(statsOf(Summary.of(mixed), 'copilot').byModel)).toEqual([ 'claude-sonnet-5.5', 'claude-sonnet-5.5 + gpt-6' ]);
     });
@@ -114,6 +114,13 @@ describe('Summary', () => {
     it("counts the runs the agent didn't finish before the timeout, and those whose stream didn't say which model they used", () => {
         expect(statsOf(Summary.of(runs('kiro', { correct: 18, timeouts: 3 })), 'kiro').timeouts).toBe(3);
         expect(statsOf(Summary.of(runs('kiro', { correct: 18, modelUnreported: 2 })), 'kiro').modelUnreported).toBe(2);
+    });
+
+    it("counts a run without a trace, whose agent left a stream that couldn't be read, as one that didn't say which model it used", () => {
+        const unread = runs('kiro', { correct: 18 }).map((record, index) => index === 23 ? { ...record, outcome: 'agent-failure' as const, trace: null } : record);
+
+        expect(statsOf(Summary.of(unread), 'kiro').modelUnreported).toBe(1);
+        expect(Object.keys(statsOf(Summary.of(unread), 'kiro').byModel)).toEqual([ '', 'claude-sonnet-5.5' ]);
     });
 
     it('reports conventions for the correct runs on their own', () => {
