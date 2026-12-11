@@ -159,8 +159,8 @@ export class RunScoring {
     /**
      * Whether the run read the skill files its case needs that the packages ship, which are all it could have read, with
      * those they don't ship next to the verdict. n/a when the packages ship none of the files the case needs, and when
-     * the run's stream couldn't be read, which says nothing of what it read. A case that needs none passes only when
-     * the run read no skill file.
+     * the run's stream couldn't be read, which says nothing of what it read. n/a too for a case that needs no skill
+     * file, whatever the run read, which it records: reading a skill the case didn't need isn't wrong.
      */
     private loadingOf(found: Case, trace: Trace | null): RunRecord['loading'] {
         const unshipped = [ ...this.dependencies.unshippedOf(found) ];
@@ -169,13 +169,16 @@ export class RunScoring {
         if (! trace) {
             return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };
         }
-        if (found.definition.skills.length > 0 && shipped.length === 0) {
+        if (found.definition.skills.length === 0) {
+            return { verdict: 'n/a', why: `the case needs no skill file; the run read ${ read.length === 0 ? 'none' : read.length }`, needed, read, missing, unshipped };
+        }
+        if (shipped.length === 0) {
             return { verdict: 'n/a', why: `the packages ship none of the skill files the case needs: ${ unshipped.join(', ') }`, needed, read, missing, unshipped };
         }
         const shippedOnly = unshipped.length > 0 ? ' that the packages ship' : '';
         return {
             verdict: right ? 'pass' : 'fail',
-            why: missing.length > 0 ? `didn't read ${ missing.join(', ') }` : right ? `read every skill file the case needs${ shippedOnly }` : 'read a skill file, though the case needs none',
+            why: right ? `read every skill file the case needs${ shippedOnly }` : `didn't read ${ missing.join(', ') }`,
             needed, read, missing, unshipped,
         };
     }

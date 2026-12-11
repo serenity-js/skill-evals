@@ -273,8 +273,9 @@ an error before its time was up, or made no tool calls, or left a stream that co
 timeout, whatever the checks say: one that made no tool calls left the project as it started, which passes both, one
 that exited with an error may have stopped before its work was done, and one whose stream can't be read says nothing of
 what it did.
-Its loading passes when it read every skill file its case needs that the packages the project installed ship, and, for a
-case that needs none, when it read none. A stream names the files it read by the skill's directory and the file's path
+Its loading passes when it read every skill file its case needs that the packages the project installed ship. For a case
+that needs none, it's n/a, whatever the run read, which `loading.read` records: reading a skill the case didn't need
+isn't wrong, and the summary can count it. A stream names the files it read by the skill's directory and the file's path
 in it, whichever package ships the skill. A file the packages don't ship, as a clone from before a skill was written
 doesn't, is one the run couldn't have read: the verdict leaves it out, and `result.json` names it next to the verdict,
 as `loading.unshipped`. The loading is n/a when the packages ship none of the files the case needs. Before the runs
@@ -342,16 +343,15 @@ condition: one build of the packages, with or without their skills:
     └── stream.jsonl  agent.log  diff.patch  shell.json  reply.md  tsc.log  test.log
 ```
 
-`src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have
-is a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has
-its outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read;
-its `usage`, in the units its agent reports; its `loading`, a verdict over the skill files the case needs that the
-packages ship, with those they don't in `loading.unshipped`, n/a where they ship none of them, or where the stream
-couldn't be read, and so has no `trace`; and
-its `verdicts`, rule by rule. `run` gives no run a `network-failure`, since the
-scenarios' APIs are the local API server's, which stops the evaluation when it doesn't answer, so every run's
-`testAttempts` is 1 and its `unreachable` empty. A file that doesn't pass its schema is refused, with each problem named
-by its path and the file. The summary reports each agent's statistics.
+`src/results/schemas.ts` defines each file as a zod schema, and every field is required: a value only some runs have is
+a list, or `null` with a meaning, such as `usage.tokens` for an agent that reports none. A run's `result.json` has its
+outcome and its checks' exit codes; its `trace`, what the agent's stream says it did, with the skill files it read; its
+`usage`, in the units its agent reports; its `loading`, a verdict over the skill files the case needs that the packages
+ship, with those they don't in `loading.unshipped`, n/a where the case needs none, where they ship none of them, or
+where the stream couldn't be read, and so has no `trace`; and its `verdicts`, rule by rule. `run` gives no run a
+`network-failure`, since the scenarios' APIs are the local API server's, which stops the evaluation when it doesn't
+answer, so every run's `testAttempts` is 1 and its `unreachable` empty. A file that doesn't pass its schema is refused,
+with each problem named by its path and the file. The summary reports each agent's statistics.
 
 ## The event streams
 

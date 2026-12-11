@@ -382,6 +382,22 @@ describe("a run's scoring", () => {
         });
     });
 
+    it("gives the loading of a case that needs no skill file n/a, whatever the run read, and records what it read, since reading a skill it didn't need isn't wrong", async () => {
+        const needingNone = Specs.read(FIXTURE, gitDirectoryDiff(run)).cases.get('greet-a-visitor')!;
+        needingNone.definition.skills = [];
+        const scoreNeedingNone = (stream: string) => {
+            writeFileSync(results.run(planned.id).stream, stream);
+            return new RunScoring(dependencies()).score(planned, needingNone, project, performed(), { urls, requests: () => [ ...requests ] }, 1);
+        };
+
+        expect((await scoreNeedingNone(kiroStream({ calls: [ readsTheSkill ] }))).loading).toEqual({
+            verdict: 'n/a', why: 'the case needs no skill file; the run read 1', needed: [], read: [ 'writing-greetings/SKILL.md' ], missing: [], unshipped: [],
+        });
+        expect((await scoreNeedingNone(kiroStream())).loading).toEqual({
+            verdict: 'n/a', why: 'the case needs no skill file; the run read none', needed: [], read: [], missing: [], unshipped: [],
+        });
+    });
+
     it("gives a run's loading n/a when the packages ship none of the skill files its case needs, which it names", async () => {
         const record = await score(kiroStream({ calls: [ readsTheSkill ] }), { with: { unshippedOf: unshippedCase => [ ...unshippedCase.definition.skills ] } });
 

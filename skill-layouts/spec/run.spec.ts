@@ -51,7 +51,11 @@ describe('what run says as it prepares the project', () => {
     });
 });
 
-describe('the run command', () => {
+// Every run copies the prepared project, and starts a dozen git processes for its repositories, its diff and the
+// change the rules score, and the first spec reads the specs directory, whose rules' examples git diffs too. A spec of
+// four runs starts about 55 processes: 0.8 s on a developer's Mac, but 6 to 8 s on CI's macOS runners, which start a
+// process eight to ten times as slowly, so the specs get 30 s rather than vitest's 5
+describe('the run command', { timeout: 30_000 }, () => {
 
     let root: string;
     let specs: string;

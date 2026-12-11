@@ -29,8 +29,8 @@ export interface CaseDefinition {
     /** The rules whose right answer the case exercises. Every rule is scored on every run, whether the case lists it or not */
     rules: string[];
     /**
-     * The skill files an agent has to read, as <package>/<skill>/<path>. An empty list makes the case a control: its
-     * loading passes only when the run reads no skill file
+     * The skill files an agent has to read, as <package>/<skill>/<path>. An empty list makes the case one whose loading
+     * is n/a, whatever the run reads, which its results record
      */
     skills: string[];
     /** The local API server's APIs its scenarios call, which the harness probes when npm test fails */
