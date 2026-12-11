@@ -393,6 +393,8 @@ describe("a run's scoring", () => {
         expect((await scoreNeedingNone(kiroStream({ calls: [ readsTheSkill ] }))).loading).toEqual({
             verdict: 'n/a', why: 'the case needs no skill file; the run read 1 skill file', needed: [], read: [ 'writing-greetings/SKILL.md' ], missing: [], unshipped: [],
         });
+        const readsTwo = [ readsTheSkill, { kind: 'read', rawInput: { path: '/w/.kiro/skills/writing-greetings/tone.md' } } ];
+        expect((await scoreNeedingNone(kiroStream({ calls: readsTwo }))).loading.why).toBe('the case needs no skill file; the run read 2 skill files');
         expect((await scoreNeedingNone(kiroStream())).loading).toEqual({
             verdict: 'n/a', why: 'the case needs no skill file; the run read none', needed: [], read: [], missing: [], unshipped: [],
         });

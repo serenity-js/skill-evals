@@ -53,7 +53,7 @@ describe('what run says as it prepares the project', () => {
 
 // These specs run the whole command: up to 9 runs, each copying the prepared project and starting about 13 git
 // processes, for its repositories, its diff and the change the rules score, besides the git diffs of the rules'
-// examples, as the specs directory is read. Locally each takes 0.1 to 2 s, but on CI's macOS runners they took up to
+// examples, as the specs directory is read. Locally each takes up to 2 s, but on CI's macOS runners they took up to
 // 7.8 s, slowest for the first of them and while other spec files ran alongside, so they get 30 s rather than vitest's 5
 describe('the run command', { timeout: 30_000 }, () => {
 
