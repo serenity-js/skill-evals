@@ -40,6 +40,16 @@ describe("a directory's commit", () => {
         expect(commit(join(root, 'repository'), 'f'.repeat(40))).toBeUndefined();
     });
 
+    it('takes the revision as one, never as an option, whatever it starts with', () => {
+        const given: string[][] = [];
+        const recording = (command: string, args: string[]) => (given.push(args), '');
+
+        commitOf(recording, {})(root, '--output=/tmp/x');
+
+        const args = given[0];
+        expect(args.indexOf('--end-of-options')).toBe(args.indexOf('--output=/tmp/x^{commit}') - 1);
+    });
+
     it('is none in a repository without a commit yet', () => {
         git(join(root, 'elsewhere'), 'init', '--quiet');
 

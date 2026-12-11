@@ -11,7 +11,7 @@ import { validated } from './schemas/problems.ts';
 import type { Specs } from './specs.ts';
 
 export interface RunConditionsDependencies {
-    /** The user's home directory, which the clone's path is named relative to, so the results name nobody */
+    /** The user's home directory, which a clone in it is named relative to, so the results name nobody */
     home: string;
     /** The commit a directory is at, as git's commitOf has it, or undefined when it's in no repository */
     commitOf: (directory: string, revision?: string) => string | undefined;
@@ -46,22 +46,16 @@ export class RunConditions {
         this.dependencies = dependencies;
     }
 
-    /** Why `clone` can't be named in conditions.json: it isn't in the home directory, or it's at no commit */
+    /** Why `clone` can't be named in conditions.json: it's at no commit, which names the packages */
     checkoutProblems(clone: string): string[] {
-        const { home, commitOf } = this.dependencies;
-        if (this.pathInHome(clone) === undefined) {
-            return [ `--serenity-js is ${ clone }, which isn't in your home directory, ${ home }: conditions.json names the clone by its path in it, and a link to it there will do` ];
-        }
-        return commitOf(clone) === undefined ? [ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ] : [];
+        return this.dependencies.commitOf(clone) === undefined ? [ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ] : [];
     }
 
-    /** conditions.json, for runs that evaluated `evaluated`; it throws for a clone checkoutProblems refuses, and a lockfile that isn't there */
+    /** conditions.json, for runs that evaluated `evaluated`; it throws for a lockfile that isn't there */
     of(evaluated: Evaluated): Conditions {
         const { commitOf, hashOf } = this.dependencies;
-        const clone = this.pathInHome(evaluated.clone);
-        if (clone === undefined) {
-            throw new Error(this.checkoutProblems(evaluated.clone).join('; '));
-        }
+        // in the home directory, by its path in it, so the results name nobody; outside it, as it is
+        const clone = this.pathInHome(evaluated.clone) ?? evaluated.clone;
         const rules = hashOf(join(evaluated.specs.directory, 'rules'));
         const requests = evaluated.specs.requestHashes(hashOf);
         // as the harness reads it back, so that it never writes conditions it would refuse to compare

@@ -139,16 +139,15 @@ describe('ResultsDirectory', () => {
         }, 'result.json')).toEqual([]);
     });
 
-    it("refuses a checkout's absolute path, which would name whoever made the runs", () => {
+    it("takes a checkout's path relative to the home directory, or an absolute one, outside it, and refuses one relative to anywhere else", () => {
         const conditions = conditionsOf({ templateCommit: '1'.repeat(40), port: 4170 });
+        const checkout = (path: string) => problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path, commit: '9'.repeat(40) } ] } }, 'conditions.json');
 
-        expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: '/Users/someone/serenity-js', commit: '9'.repeat(40) } ] } }, 'conditions.json'))
-            .toEqual([ 'conditions.json: packages.checkouts[0].path is "/Users/someone/serenity-js", not a path relative to the home directory' ]);
-        expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: 'Projects/../../etc', commit: '9'.repeat(40) } ] } }, 'conditions.json'))
-            .toEqual([ 'conditions.json: packages.checkouts[0].path is "Projects/../../etc", not a path relative to the home directory' ]);
-        for (const home of [ '', '.', './', '.\\', 'Projects/..', '\\etc', '\\\\server\\share', 'C:\\Users\\someone', 'C:/x', 'C:x' ]) {
-            expect(problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path: home, commit: '9'.repeat(40) } ] } }, 'conditions.json'))
-                .toEqual([ `conditions.json: packages.checkouts[0].path is ${ JSON.stringify(home) }, not a path relative to the home directory` ]);
+        for (const path of [ 'Projects/serenity-js', '/tmp/serenity-js-worktree', '/home/runner/work/serenity-js', 'C:\\a\\serenity-js' ]) {
+            expect(checkout(path)).toEqual([]);
+        }
+        for (const path of [ '', '.', './', '.\\', 'Projects/..', 'Projects/../../etc', 'C:x' ]) {
+            expect(checkout(path)).toEqual([ `conditions.json: packages.checkouts[0].path is ${ JSON.stringify(path) }, not a path relative to the home directory, or an absolute one` ]);
         }
     });
 

@@ -345,7 +345,8 @@ export class Specs {
 
     /**
      * The hash of each case's request, by `hashOf`'s hashes of what makes it: its prompt, its definition, which names
-     * the skill files it needs, its reference solution and its starting project. Two results whose cases have the same request hash were made from the same request.
+     * the skill files it needs, its reference solution and its starting project. Two results whose cases have the same
+     * request hash were made from the same request.
      */
     requestHashes(hashOf: (path: string) => string): Record<string, string> {
         return Object.fromEntries([ ...this.cases.values() ].map(each => {

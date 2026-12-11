@@ -362,6 +362,39 @@ describe('the run command', { timeout: 30_000 }, () => {
         expect(logged.find(message => message.startsWith("couldn't save the summary"))).toMatch(/aaaa0001\/result\.json isn't JSON/);
     });
 
+    it("saves no plan when it can't say what the runs would evaluate, so the results are never runs without their conditions", async () => {
+        const withoutLockfile: RunCasesDependencies['prepare'] = (from, lockfile) => {
+            const project = dependencies().prepare(from, lockfile);
+            rmSync(lockfile);
+            return project;
+        };
+
+        await expect(runCases(args, dependencies({ prepare: withoutLockfile }))).rejects.toThrow("isn't there: the project's preparation saves it");
+
+        expect(existsSync(join(args.out, ResultsDirectory.planFile))).toBe(false);
+        expect(started).toEqual([]);
+    });
+
+    it('names the commit the clone was at as the packages were packed from it, not one it moved to while the project was prepared', async () => {
+        let packed = false;
+        const preparing: RunCasesDependencies['prepare'] = (from, lockfile) => (packed = true, dependencies().prepare(from, lockfile));
+        const commitOf = (directory: string, revision = 'HEAD') => directory === args.serenityJs ? (packed ? '9' : '8').repeat(40) : directory === args.template ? revision : undefined;
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ prepare: preparing, commitOf }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.packages).toMatchObject({ checkouts: [ { commit: '8'.repeat(40) } ] });
+    });
+
+    it('saves the summary of the runs it scored when something other than a stop fails it, such as the local API server', async () => {
+        const failing: RunCasesDependencies['withServer'] = (log, use) => dependencies().withServer(log, use).then(() => {
+            throw new Error('the local API server stopped');
+        });
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ withServer: failing }))).rejects.toThrow('the local API server stopped');
+
+        expect(JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8')).runs).toBe(1);
+    });
+
     it('saves the summary of the runs it scored when it stops, too', async () => {
         const otherModel: StartAgent = async (command, agentArgs, options) => {
             const finished = await agent(command, agentArgs, options);
@@ -376,11 +409,13 @@ describe('the run command', { timeout: 30_000 }, () => {
         expect(JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8')).runs).toBe(1);
     });
 
-    it('refuses a --serenity-js outside the home directory, which conditions.json would name by a path that names whoever ran it, before it prepares anything', async () => {
-        await expect(runCases({ ...args, serenityJs: join(root, 'serenity-js') }, dependencies())).rejects.toThrow(
-            `nothing run: --serenity-js is ${ join(root, 'serenity-js') }, which isn't in your home directory, ${ join(root, 'user-home') }`,
-        );
-        expect(prepared).toEqual([]);
+    it('names a --serenity-js outside the home directory as it is, as a worktree in /tmp or a CI checkout is', async () => {
+        const outside = join(root, 'serenity-js');
+        const commitOf = (directory: string, revision = 'HEAD') => directory === outside ? '8'.repeat(40) : directory === args.template ? revision.padEnd(40, '0') : undefined;
+
+        await runCases({ ...args, serenityJs: outside, agents: [ 'kiro' ], repeats: 1 }, dependencies({ commitOf }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.packages).toMatchObject({ checkouts: [ { path: outside, commit: '8'.repeat(40) } ] });
     });
 
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {

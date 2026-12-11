@@ -18,7 +18,7 @@ const lockfile = '/out/lockfiles/greeter-template/package-lock.json';
 const commit = (digit: string) => digit.repeat(40);
 const sha = (path: string) => `sha256:${ Buffer.from(path).toString('hex').padEnd(64, '0').slice(0, 64) }`;
 
-/** The saved lockfile, with two of the packed packages, installed from their tarballs, and a dependency from the registry */
+/** The saved lockfile: two of the packed packages, installed from their tarballs, and two packages from the registry */
 const savedLockfile = JSON.stringify({
     packages: {
         '': { name: 'greeter' },
@@ -29,7 +29,7 @@ const savedLockfile = JSON.stringify({
     },
 });
 
-describe('what a results directory\'s runs evaluated', () => {
+describe("what a results directory's runs evaluated", () => {
 
     const conditions = (overrides: Partial<RunConditionsDependencies> = {}) => {
         const filesystem = new MemoryFilesystem();
@@ -88,9 +88,16 @@ describe('what a results directory\'s runs evaluated', () => {
         expect(conditions({ commitOf: directory => directory === clone ? commit('9') : undefined }).of(evaluated).specs.commit).toBeNull();
     });
 
-    it("refuse a clone outside the home directory, which conditions.json would name by a path that names whoever ran the evaluation, and one that isn't in a repository", () => {
-        expect(conditions().checkoutProblems('/opt/serenity-js')).toEqual([ "--serenity-js is /opt/serenity-js, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it, and a link to it there will do" ]);
-        expect(conditions().checkoutProblems(home)).toEqual([ "--serenity-js is /Users/someone, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it, and a link to it there will do" ]);
+    it('name a clone in the home directory by its path in it, so the results name nobody, and one outside it, such as a worktree in /tmp or a CI checkout, as it is', () => {
+        const outside = '/tmp/serenity-js-worktree';
+        const commitOf = (directory: string) => directory === outside ? commit('8') : undefined;
+
+        expect(conditions().of(evaluated).packages).toMatchObject({ checkouts: [ { path: 'Projects/serenity-js' } ] });
+        expect(conditions({ commitOf }).of({ ...evaluated, clone: outside, cloneCommit: commit('8') }).packages).toMatchObject({ checkouts: [ { path: outside, commit: commit('8') } ] });
+        expect(conditions({ commitOf }).checkoutProblems(outside)).toEqual([]);
+    });
+
+    it("refuse a clone that isn't at a commit, which conditions.json names the packages by", () => {
         expect(conditions({ commitOf: () => undefined }).checkoutProblems(clone)).toEqual([ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ]);
         expect(conditions().checkoutProblems(clone)).toEqual([]);
     });
