@@ -1,0 +1,93 @@
+// The comparison of a run command's two conditions, the runs with the skills the packages ship and those without:
+// each agent's correct runs and conventions in both, the difference in points, and what of the agent drifted between
+// them, such as its model, which would make the difference the model's rather than the skills'.
+import { type Agent, AGENTS } from '../agents/index.ts';
+import type { RunRecord } from './schemas.ts';
+import { points, type Share, shown, Summary } from './summary.ts';
+
+/** A share in both conditions, and the difference, with skills less without, in points */
+export interface Compared {
+    withSkills: Share;
+    withoutSkills: Share;
+    points: number;
+}
+
+export interface AgentComparison {
+    correct: Compared;
+    conventions: Compared;
+    /** Whether the runs with skills loaded the skill files their cases need; without skills there's nothing to load */
+    loading: Share | undefined;
+    /** What of the agent differs between the conditions, such as its models or its version, each in a line; none when nothing does */
+    drift: string[];
+}
+
+const compared = (withSkills: Share, withoutSkills: Share): Compared => ({ withSkills, withoutSkills, points: Math.round(points(withSkills) - points(withoutSkills)) });
+
+const signed = (value: number) => value > 0 ? `+${ value }` : `${ value }`;
+
+/** What `of` gives each run, once each, sorted, joined: its models, or its agent's version */
+const allOf = (records: readonly RunRecord[], of: (record: RunRecord) => readonly string[]) => [ ...new Set(records.flatMap(of)) ].sort().join(', ') || '(not reported)';
+
+export class Comparison {
+
+    /** The comparison of `withSkills`, the runs of the condition with skills, and `withoutSkills`, those without */
+    static of(withSkills: readonly RunRecord[], withoutSkills: readonly RunRecord[]): Comparison {
+        const [ skilled, unskilled ] = [ Summary.of(withSkills), Summary.of(withoutSkills) ];
+        const inBoth = AGENTS.filter(agent => skilled.byAgent.has(agent) && unskilled.byAgent.has(agent));
+        const inOne = AGENTS.filter(agent => ! inBoth.includes(agent) && (skilled.byAgent.has(agent) || unskilled.byAgent.has(agent)));
+        const byAgent = new Map(inBoth.map(agent => {
+            const [ withStats, withoutStats ] = [ skilled.byAgent.get(agent)!, unskilled.byAgent.get(agent)! ];
+            const [ theirsWith, theirsWithout ] = [ withSkills.filter(record => record.agent === agent), withoutSkills.filter(record => record.agent === agent) ];
+            const drift = [
+                { what: 'models', of: (record: RunRecord) => record.trace?.models ?? [] },
+                { what: 'versions', of: (record: RunRecord) => record.trace ? [ record.trace.agentVersion ] : [] },
+            ].flatMap(({ what, of }) => {
+                const [ inWith, inWithout ] = [ allOf(theirsWith, of), allOf(theirsWithout, of) ];
+                return inWith === inWithout ? [] : [ `${ what }: ${ inWith } with skills, ${ inWithout } without` ];
+            });
+            return [ agent, {
+                correct: compared(withStats.correct, withoutStats.correct),
+                conventions: compared(withStats.conventions, withoutStats.conventions),
+                loading: withStats.loading,
+                drift,
+            } ] as const;
+        }));
+        return new Comparison(byAgent, inOne);
+    }
+
+    readonly byAgent: ReadonlyMap<Agent, AgentComparison>;
+    /** The agents that ran in one condition only, which have nothing to compare */
+    readonly inOneCondition: readonly Agent[];
+
+    private constructor(byAgent: ReadonlyMap<Agent, AgentComparison>, inOneCondition: readonly Agent[]) {
+        this.byAgent = byAgent;
+        this.inOneCondition = inOneCondition;
+    }
+
+    toJSON(): object {
+        return { byAgent: Object.fromEntries(this.byAgent), inOneCondition: this.inOneCondition };
+    }
+
+    toMarkdown(): string {
+        const agents = [ ...this.byAgent ];
+        const drifted = agents.filter(([ , { drift } ]) => drift.length > 0);
+        return [
+            '# With skills and without',
+            '',
+            '| Agent | Correct, with skills | Correct, without | Difference | Conventions, with skills | Conventions, without | Difference | Loaded the right skills |',
+            '|---|---|---|---|---|---|---|---|',
+            ...agents.map(([ agent, { correct, conventions, loading } ]) =>
+                `| ${ agent } | ${ shown(correct.withSkills) } | ${ shown(correct.withoutSkills) } | ${ signed(correct.points) } | ${ shown(conventions.withSkills) } | ${ shown(conventions.withoutSkills) } | ${ signed(conventions.points) } | ${ shown(loading) } |`),
+            '',
+            'The differences are in points, with skills less without.',
+            '',
+            '## Drift',
+            '',
+            ...drifted.length === 0
+                ? [ 'Every agent answered with the same models, at the same versions, in both conditions.' ]
+                : drifted.map(([ agent, { drift } ]) => `- **${ agent }**: ${ drift.join('; ') }. Its difference may be the model's, not the skills'.`),
+            ...this.inOneCondition.length === 0 ? [] : [ '', ...this.inOneCondition.map(agent => `${ agent } ran in one condition only, so it has no comparison.`) ],
+            '',
+        ].join('\n');
+    }
+}

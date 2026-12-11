@@ -50,6 +50,7 @@ describe("what a results directory's runs evaluated", () => {
         template: { repository: 'https://github.com/example/greeter-template', commit: commit('1') },
         lockfile: { template: 'greeter-template', path: lockfile },
         skillDirectories: [ `${ clone }/packages/core/skills`, `${ clone }/packages/mocha/skills` ],
+        skillsShipped: true,
         port: 4170,
         agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' }, copilot: { model: 'auto', version: '1.0.114' } },
     };
@@ -74,6 +75,12 @@ describe("what a results directory's runs evaluated", () => {
             agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro-cli 3.5.0' }, copilot: { model: 'auto', version: '1.0.114' } },
         });
         expect(Conditions.safeParse(recorded).success).toBe(true);
+    });
+
+    it("say whether the packages shipped their skills, with the same hash of the skills they'd ship either way, so the two conditions compare", () => {
+        const without = conditions().of({ ...evaluated, skillsShipped: false }).skills;
+
+        expect(without).toEqual({ shipped: false, hash: conditions().of(evaluated).skills.hash });
     });
 
     it('hash the skills by what each package ships, so another package, or another skill, gives another hash', () => {

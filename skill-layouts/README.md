@@ -5,9 +5,9 @@ cases, each a request an agent gets in a project, and rules, each a convention t
 that check it in an agent's code.
 
 Today it checks a specs directory and the reference solutions of its cases, and runs Kiro CLI and GitHub Copilot CLI on
-the cases, with the skills the packages ship, saving what each run left, and scoring each run: whether its code compiles
-and passes the project's tests, which skill files its agent read, and what the pattern rules say of its change, and
-summing the runs up, agent by agent. Running the cases without the skills too is to come next.
+the cases, with the skills the packages ship and without them, saving what each run left, and scoring each run: whether
+its code compiles and passes the project's tests, which skill files its agent read, and what the pattern rules say of
+its change, and summing the runs up, agent by agent, in each condition, and comparing the two.
 
 The harness started as an evaluation of how a package should split its skills, which chose one skill per package for
 `@serenity-js/core`, in [serenity-js/serenity-js#3628](https://github.com/serenity-js/serenity-js/pull/3628).
@@ -154,18 +154,23 @@ working copies in `<work>/references/<case>/`.
 pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/serenity-js --agents kiro --repeats 3
 ```
 
-`run` runs each case by each agent, `--repeats` times, once by default, in a random order, so that whatever changes over
-the evaluation, such as the models' load, falls on every agent and case alike. `--agents` takes `kiro`, `copilot` or
-both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't pass `validate`, or
-whose projects start from more than one template, a case they don't have, an agent that can't start, a port of the local
-API server that's in use, an `--out` that has runs already, and a `--serenity-js` that isn't at a commit, since
-`conditions.json` names the commit the packages were packed from, before it prepares anything.
+`run` runs each case by each agent, `--repeats` times, once by default, in each of two conditions: with the skills the
+packages ship, and without them, with the packages that ship skills repacked without their `skills/`. The cases, agents
+and repeats come in a random order, and each one runs in both conditions, one straight after the other, the conditions
+taking turns to go first, so that whatever changes over the evaluation, such as the models' load, falls on every agent,
+case and condition alike. `--conditions` takes `with-skills`, `without-skills` or both, the default. `--agents` takes
+`kiro`, `copilot` or both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't
+pass `validate`, or whose projects start from more than one template, a case they don't have, an agent that can't start,
+a port of the local API server that's in use, an `--out` that has runs already, in either condition, and a
+`--serenity-js` that isn't at a commit, since `conditions.json` names the commit the packages were packed from, before
+it prepares anything.
 
-It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
-`npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
-proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
+It packs the packages once, and prepares a project for each condition: it installs them into a copy of the template at
+the projects' commit, and links their skills with `npx skills`, as a user would, or, without skills, installs them as
+they were repacked, with nothing to link. It installs them, and runs `npx skills`, with the basics of your environment
+and your proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
 credentials, the agents' included, nor its `npm_config_*` settings, in any case: npm reads yours from `~/.npmrc`. It
-takes a fingerprint of the project then.
+takes a fingerprint of each project then.
 
 Each run is refused unless the project still has that fingerprint, since an earlier run's agent may have changed it.
 Once one has, every later run is refused, and the error names each. Otherwise the run gets a copy of the project, with
@@ -289,19 +294,25 @@ made one of the project's `directories` a link out of the working copy, or whose
 checks, replaced the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link
 leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
 
-The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the [results
-format](#the-results-format): `plan.json`, the saved lockfile, the local API server's log, and each run's
-`stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`, `result.json`, `reply.md`, `tsc.log` and `test.log`. Before the
-first run starts, it saves `conditions.json`, what the runs evaluate: the clone the packages were packed from, and the
-commit it was at as they were packed: by its path in your home directory, so the results name nobody, and by its full
-path outside it, as for a worktree in `/tmp` or a CI checkout, which names you only if the path does; and each package's
-integrity hash, as the saved lockfile installed it, which tells the build apart even when the clone has changes it
-hasn't committed; a hash of the skills the packages ship; the specs' commit, if they're in a repository, and a hash of
-each case's request, its prompt, `case.json`, reference solution and project, and of the rules; the template's commit,
-in full; the saved lockfile's hash; the local API server's port; and each agent's pinned model and version. Once the
-runs have all been tried, or the evaluation stopped or failed, it saves `summary.json` and `summary.md`, the statistics
-of the runs it scored, agent by agent: among them, how many sent their tests to another host than the local API server,
-and how many of a case that needs no skill file read one, neither of which counts against a run.
+The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, a [results
+directory](#the-results-format) for each condition, `with-skills/` and `without-skills/`, with the local API server's
+log of every run next to them, in `server.jsonl`. Each holds `plan.json`, its condition's runs, with their places in the
+schedule of both, the saved lockfile, and each run's `stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`,
+`result.json`, `reply.md`, `tsc.log` and `test.log`. Before the first run starts, it saves each condition's
+`conditions.json`, what its runs evaluate: the clone the packages were packed from, and the commit it was at as they
+were packed: by its path in your home directory, so the results name nobody, and by its full path outside it, as for a
+worktree in `/tmp` or a CI checkout, which names you only if the path does; and each package's integrity hash, as the
+saved lockfile installed it, which tells the build apart even when the clone has changes it hasn't committed; whether
+the packages shipped their skills, and a hash of the skills they ship, the same in both; the specs' commit, if they're
+in a repository, and a hash of each case's request, its prompt, `case.json`, reference solution and project, and of the
+rules; the template's commit, in full; the saved lockfile's hash; the local API server's port; and each agent's pinned
+model and version. Once the runs have all been tried, or the evaluation stopped or failed, it saves each condition's
+`summary.json` and `summary.md`, the statistics of the runs it scored, agent by agent: among them, how many sent their
+tests to another host than the local API server, and how many of a case that needs no skill file read one, neither of
+which counts against a run. With both conditions, it saves their comparison too, in `comparison.json` and
+`comparison.md`: each agent's correct runs and conventions with skills and without, the difference in points, and
+whether it loaded the right skills. The comparison flags an agent whose models or version differ between the conditions,
+as its runs' streams report them, since the difference would then be the model's as much as the skills'.
 
 ## The local API server
 
@@ -338,15 +349,20 @@ It compares the status, content type and body of the requests the template's sce
 
 ## The results format
 
-`run` writes its results in this format. A results directory holds the runs of one
-condition: one build of the packages, with or without their skills:
+`run` writes its results in this format. An evaluation holds a results directory for each condition it ran, and the
+comparison of the two. A results directory holds the runs of one condition: one build of the packages, with or without
+their skills:
 
 ```
+<evaluation>/
+├── server.jsonl         the local API server's log, of every run, in either condition
+├── comparison.json  comparison.md
+└── with-skills/  without-skills/
+
 <results>/
-├── plan.json            the runs: [{ id, agent, case, repeat, order }], order being each run's place in the plan
+├── plan.json            the runs: [{ id, agent, case, repeat, order }], order being each run's place in the schedule
 ├── conditions.json      what the runs evaluated
 ├── lockfiles/<template>/package-lock.json
-├── server.jsonl         the local API server's log, of every run
 ├── summary.json  summary.md
 └── runs/<id>/
     ├── result.json      the run

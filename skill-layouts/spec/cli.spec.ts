@@ -94,7 +94,7 @@ describe('the command line', () => {
 
     describe('run', () => {
 
-        it('runs every case by every agent once, with the results in target/ and the work in a directory of its own, both named by when it started, and the template next to the clone', async () => {
+        it('runs every case by every agent once, with skills and without, with the results in target/ and the work in a directory of its own, both named by when it started, and the template next to the clone', async () => {
             expect(await parsed([ 'run', 'specs', '--serenity-js', '/work/serenity-js' ], '/cwd')).toEqual({ run: {
                 specs: '/cwd/specs',
                 serenityJs: '/work/serenity-js',
@@ -104,12 +104,20 @@ describe('the command line', () => {
                 agents: [ 'kiro', 'copilot' ],
                 repeats: 1,
                 cases: undefined,
+                conditions: [ 'with-skills', 'without-skills' ],
             } });
         });
 
         it('takes the agents, the repeats, the cases and where the results go', async () => {
             expect((await parsed([ 'run', 'specs', '--serenity-js', '/s', '--agents', 'copilot', '--repeats', '3', '--cases', 'greet-a-visitor,greet-a-guest', '--out', 'results' ])).run)
                 .toMatchObject({ agents: [ 'copilot' ], repeats: 3, cases: [ 'greet-a-visitor', 'greet-a-guest' ], out: '/cwd/results' });
+        });
+
+        it('takes the conditions to run the cases in, with skills, without, or both', async () => {
+            expect((await parsed([ 'run', 'specs', '--serenity-js', '/s', '--conditions', 'without-skills' ])).run).toMatchObject({ conditions: [ 'without-skills' ] });
+            expect((await parsed([ 'run', 'specs', '--serenity-js', '/s', '--conditions', 'without-skills,with-skills' ])).run).toMatchObject({ conditions: [ 'without-skills', 'with-skills' ] });
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--conditions', 'with-skills,half-skills' ], '--conditions names half-skills, not of with-skills, without-skills');
+            await refused([ 'run', 'specs', '--serenity-js', '/s', '--conditions', ',' ], '--conditions names none, not of with-skills, without-skills');
         });
 
         it('needs the specs directory and the serenity-js clone', async () => {

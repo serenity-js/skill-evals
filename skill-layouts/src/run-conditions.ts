@@ -32,8 +32,10 @@ export interface Evaluated {
     template: { repository: string, commit: string };
     /** The lockfile saved for the template's projects, by the template's name */
     lockfile: { template: string, path: string };
-    /** The packages' skills/ directories, in the clone, which the project installed */
+    /** The packages' skills/ directories, in the clone, which the project installed, if they were shipped */
     skillDirectories: readonly string[];
+    /** Whether the packages shipped their skills, or were repacked without them, for the condition without skills */
+    skillsShipped: boolean;
     port: number;
     agents: Partial<Record<Agent, { model: string, version: string }>>;
 }
@@ -65,7 +67,7 @@ export class RunConditions {
                 checkouts: [ { path: clone, commit: evaluated.cloneCommit } ],
                 tarballs: this.tarballsOf(evaluated.lockfile.path),
             },
-            skills: { shipped: true, hash: this.skillsHashOf(evaluated.clone, evaluated.skillDirectories) },
+            skills: { shipped: evaluated.skillsShipped, hash: this.skillsHashOf(evaluated.clone, evaluated.skillDirectories) },
             specs: {
                 commit: commitOf(evaluated.specs.directory) ?? null,
                 cases: Object.fromEntries([ ...new Set(evaluated.cases) ].sort().map(name => [ name, { request: requests[name], rules } ])),

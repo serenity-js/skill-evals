@@ -95,8 +95,8 @@ function statsOf(runs: Scored[]): Stats {
     };
 }
 
-const points = (share: Share | undefined) => share && share.of > 0 ? 100 * share.count / share.of : 0;
-const shown = (value: Share | undefined) => value ? `${ value.count }/${ value.of } (${ Math.round(points(value)) }%)` : 'n/a';
+export const points = (share: Share | undefined) => share && share.of > 0 ? 100 * share.count / share.of : 0;
+export const shown = (value: Share | undefined) => value ? `${ value.count }/${ value.of } (${ Math.round(points(value)) }%)` : 'n/a';
 
 /** The statistics of one condition's runs, by agent */
 export class Summary {

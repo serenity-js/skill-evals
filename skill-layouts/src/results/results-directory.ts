@@ -73,11 +73,6 @@ export class ResultsDirectory {
         };
     }
 
-    /** The local API server's log, of every run */
-    get serverLog(): string {
-        return join(this.directory, 'server.jsonl');
-    }
-
     hasResult(id: string): boolean {
         return this.filesystem.exists(this.run(id).result);
     }

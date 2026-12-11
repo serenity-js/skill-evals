@@ -1,6 +1,6 @@
 // pnpm run eval:skill-layouts validate <specs>
 // pnpm run eval:skill-layouts check-references <specs> --serenity-js <clone> --out <dir> [--template <dir>] [--work <dir>] [--unsandboxed]
-// pnpm run eval:skill-layouts run <specs> --serenity-js <clone> [--agents kiro,copilot] [--repeats <n>] [--cases <case>,…] [--out <dir>] [--template <dir>] [--work <dir>]
+// pnpm run eval:skill-layouts run <specs> --serenity-js <clone> [--agents kiro,copilot] [--repeats <n>] [--cases <case>,…] [--conditions with-skills,without-skills] [--out <dir>] [--template <dir>] [--work <dir>]
 //
 // Checks a specs directory and the reference solutions of its cases, and runs the agents on them. Each command is a
 // module of its own, in commands/, as yargs composes them.
@@ -13,7 +13,7 @@ import { adapterOf, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
 import { run, spawnWithTimeout } from './child-processes.ts';
 import { checkReferences, type CheckReferencesArguments, checkReferencesCommand } from './commands/check-references.ts';
-import { preparedWithSkills, type RunArguments, runCases, runCommand, runTemporaryDirectory } from './commands/run.ts';
+import { preparedProjects, type RunArguments, runCases, runCommand, runTemporaryDirectory } from './commands/run.ts';
 import { log } from './commands/specs-directory.ts';
 import { UsageError } from './commands/usage.ts';
 import { type ValidateArguments, validateCommand, validateSpecs } from './commands/validate.ts';
@@ -88,7 +88,7 @@ if (import.meta.main) {
                     config,
                     host: process.env,
                     userHome: homedir(),
-                    prepare: preparedWithSkills(args, log),
+                    prepare: preparedProjects(args, log),
                     withServer: (serverLog, use) => withApiServer(serverLog, config.apiServer.port, use),
                     tools: new ToolFinder(nodeToolLookup()).find(process.env),
                     locate: command => new ToolFinder(nodeToolLookup()).locate(command, process.env),

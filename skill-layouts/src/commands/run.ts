@@ -18,7 +18,9 @@ import type { Filesystem } from '../filesystem.ts';
 import { harnessSkillDirectories } from '../harness-skills.ts';
 import { InstalledSkills } from '../installed-skills.ts';
 import { Planner, type Randomness } from '../plan.ts';
-import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirectories } from '../project.ts';
+import { checkTemplateCommit, type Packed, packPackages, prepareProject, shippedSkillDirectories, withoutSkills } from '../project.ts';
+import { Comparison } from '../results/comparison.ts';
+import { EvaluationDirectory } from '../results/evaluation-directory.ts';
 import { ResultsDirectory } from '../results/results-directory.ts';
 import { Summary } from '../results/summary.ts';
 import { RunConditions } from '../run-conditions.ts';
@@ -27,7 +29,7 @@ import { RunScoring, StopsTheEvaluation } from '../run-scoring.ts';
 import { preflightProblems } from '../runs.ts';
 import type { SandboxDenial } from '../sandbox-denials.ts';
 import { copyTree, fingerprintOf } from '../tree.ts';
-import { Work } from '../work.ts';
+import { type ProjectName, Work } from '../work.ts';
 import { WorkingCopyPaths } from '../working-copy-paths.ts';
 import { counted, templateOf, validSpecs } from './specs-directory.ts';
 import { notEmpty } from './usage.ts';
@@ -48,6 +50,8 @@ export interface RunArguments {
     repeats: number;
     /** The cases to run, by name; every case of the specs directory when undefined */
     cases: string[] | undefined;
+    /** The conditions to run them in: with the skills the packages ship, without them, or both, in turn */
+    conditions: ProjectName[];
 }
 
 /** What runCases is given: the configuration, the host it runs on, and what it runs and writes with */
@@ -57,7 +61,7 @@ export interface RunCasesDependencies {
     /** The user's home directory, whose personal skills would reach Copilot's runs */
     userHome: string;
     /** The project the runs start from: the template at `template.commit`, with the packages and their skills installed */
-    prepare: (template: { directory: string, commit: string }, savedLockfile: string) => string;
+    prepare: (condition: ProjectName, template: { directory: string, commit: string }, savedLockfile: string) => string;
     /** Starts the local API server, logging to `log`, for as long as `use` takes, which can read the requests it logged */
     withServer: <T>(log: string, use: (server: { urls: ApiServerUrls, requests(): ServerRequest[] }) => Promise<T>) => Promise<T>;
     /** The tools the agents' shell commands run, as the host's PATH has them, such as node */
@@ -121,86 +125,99 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     if (problems.length > 0) {
         throw new Error(`nothing run: ${ problems.join('; ') }`);
     }
-    const results = new ResultsDirectory(args.out, filesystem);
-    if (filesystem.exists(join(args.out, ResultsDirectory.planFile))) {
-        throw new Error(`${ args.out } has runs already: give another --out, or none, for a new one in target/`);
+    const evaluation = new EvaluationDirectory(args.out, filesystem);
+    const withRuns = args.conditions.filter(condition => filesystem.exists(join(evaluation.condition(condition).directory, ResultsDirectory.planFile)));
+    if (withRuns.length > 0) {
+        throw new Error(`${ args.out } has runs already, in ${ withRuns.join(', ') }: give another --out, or none, for a new one in target/`);
     }
 
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
     await checkPort();
-    const lockfile = { template: templateNameOf(repository), path: results.lockfile(templateNameOf(repository)) };
     // the commit the packages are packed from, as they're packed
     const cloneCommit = commitOf(args.serenityJs);
     if (cloneCommit === undefined) {
         throw new Error(`${ args.serenityJs } is no longer at a commit`);
     }
-    const prepared = prepare({ directory: args.template, commit }, lockfile.path);
+    const projectsPrepared = args.conditions.map(condition => {
+        const results = evaluation.condition(condition);
+        const lockfile = { template: templateNameOf(repository), path: results.lockfile(templateNameOf(repository)) };
+        return { condition, results, lockfile, directory: prepare(condition, { directory: args.template, commit }, lockfile.path) };
+    });
     const templateCommit = commitOf(args.template, commit);
     if (templateCommit === undefined) {
         throw new Error(`${ args.template } doesn't have commit ${ commit }, which the projects start from`);
     }
-    // what the runs evaluate, saved with the plan, before any run starts, so the results of one that stops say it too
-    const evaluated = conditions.of({
+    // what each condition's runs evaluate, saved with its plan, before any run starts, so the results of an evaluation
+    // that stops say it too
+    const evaluated = projectsPrepared.map(({ condition, lockfile }) => conditions.of({
         clone: args.serenityJs, cloneCommit, specs, cases: args.cases ?? names, template: { repository, commit: templateCommit }, lockfile,
-        skillDirectories: shippedSkillDirectories(args.serenityJs), port: config.apiServer.port,
+        skillDirectories: shippedSkillDirectories(args.serenityJs), skillsShipped: condition === 'with-skills', port: config.apiServer.port,
         agents: Object.fromEntries(args.agents.map(agent => [ agent, { model: config.models[agent], version: versionOf(agent) } ])),
-    });
-    const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
-    results.savePlan(plan);
-    results.saveConditions(evaluated);
-    log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
+    }));
+    const schedule = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats, conditions: args.conditions });
+    for (const [ index, { condition, results } ] of projectsPrepared.entries()) {
+        results.savePlan(schedule.filter(scheduled => scheduled.condition === condition).map(({ run }) => run));
+        results.saveConditions(evaluated[index]);
+    }
+    log(`${ counted(schedule.length, 'run') } planned, in ${ args.out }`);
 
     const projects = new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) });
     const runRepository = new RunRepository({ run, filesystem, host, repositories: new Work(args.work).repositories });
-    const runs = new AgentRuns({
-        projects,
-        filesystem,
-        copyProject: copyTree,
-        repository: runRepository,
-        prepareHomes: prepareAgentHomes,
-        temporaryDirectory,
-        tools,
-        locate,
-        startAgent,
-        work: new Work(args.work),
-        results,
-        models: config.models,
-        runTimeoutMinutes: config.runTimeoutMinutes,
-        host,
-        fingerprint: fingerprintOf,
-    });
-    // a case can only be scored on reading the skill files the packages ship, which the project has, as it's prepared
-    const installed = new InstalledSkills(prepared, filesystem);
-    const skillFiles = new Map([ ...new Set(plan.map(({ case: name }) => name)) ].map(name => {
-        const needed = specs.cases.get(name)!.definition.skills;
-        return [ name, { needed, unshipped: installed.missingOf(needed) } ];
-    }));
-    for (const [ name, { needed, unshipped } ] of skillFiles) {
-        if (needed.length > 0 && unshipped.length === needed.length) {
-            log(`the packages ship none of the skill files ${ name } needs, ${ needed.join(', ') }, so its runs' loading is n/a`);
-        }
-    }
-    const scoring = new RunScoring({
-        projects,
-        filesystem,
-        checks,
-        probe,
-        results,
-        models: config.models,
-        skills: harnessSkillDirectories(),
-        rules: [ ...specs.rules.values() ],
-        testTimeoutMinutes: config.testTimeoutMinutes,
-        versionOf,
-        unshippedOf: found => {
-            const files = skillFiles.get(found.name);
-            if (files === undefined) {
-                throw new Error(`${ found.name } isn't a case the plan runs, whose skill files were checked when the project was prepared`);
+    const casesRun = [ ...new Set(schedule.map(({ run: planned }) => planned.case)) ];
+    // each condition's runs, scoring and project, as it's now, before any run, so a run whose copy of it isn't can be
+    // refused; and the skill files each case needs that its packages don't ship, which its loading can't be scored on
+    const inCondition = new Map(projectsPrepared.map(({ condition, results, directory }) => {
+        const installed = new InstalledSkills(directory, filesystem);
+        const skillFiles = new Map(casesRun.map(name => {
+            const needed = specs.cases.get(name)!.definition.skills;
+            return [ name, { needed, unshipped: installed.missingOf(needed) } ];
+        }));
+        // only of the condition with skills: the one without has none to read, by design
+        if (condition === 'with-skills') {
+            for (const [ name, { needed, unshipped } ] of skillFiles) {
+                if (needed.length > 0 && unshipped.length === needed.length) {
+                    log(`the packages ship none of the skill files ${ name } needs, ${ needed.join(', ') }, so its runs' loading is n/a`);
+                }
             }
-            return files.unshipped;
-        },
-    });
-    // as the project is now, before any run, so a run whose copy of it isn't can be refused
-    const project = runs.prepared(prepared);
+        }
+        const runs = new AgentRuns({
+            projects,
+            filesystem,
+            copyProject: copyTree,
+            repository: runRepository,
+            prepareHomes: prepareAgentHomes,
+            temporaryDirectory,
+            tools,
+            locate,
+            startAgent,
+            work: new Work(args.work),
+            results,
+            models: config.models,
+            runTimeoutMinutes: config.runTimeoutMinutes,
+            host,
+            fingerprint: fingerprintOf,
+        });
+        const scoring = new RunScoring({
+            projects,
+            filesystem,
+            checks,
+            probe,
+            results,
+            models: config.models,
+            skills: harnessSkillDirectories(),
+            rules: [ ...specs.rules.values() ],
+            testTimeoutMinutes: config.testTimeoutMinutes,
+            versionOf,
+            unshippedOf: found => {
+                const files = skillFiles.get(found.name);
+                if (files === undefined) {
+                    throw new Error(`${ found.name } isn't a case the plan runs, whose skill files were checked when the project was prepared`);
+                }
+                return files.unshipped;
+            },
+        });
+        return [ condition, { results, runs, scoring, project: runs.prepared(directory) } ] as const;
+    }));
     // a run that can't be run, such as an agent that won't start, or a working copy its agent left without a diff,
     // stops only itself: the others are still run, and the runs that couldn't be are named once they've all been tried
     const failed: Array<{ id: string, why: string }> = [];
@@ -224,28 +241,28 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         if (unshipped.length > 0) {
             const byCase = Map.groupBy(unshipped, ({ case: name, files }) => `${ name } (${ files.join(', ') })`);
             const one = unshipped.length === 1;
-            log(`${ unshipped.length } of ${ counted(plan.length, 'run') } ${ one ? 'was' : 'were' } scored without skill files ${ one ? 'its case needs' : 'their cases need' }, which the packages don't ship: ${
+            log(`${ unshipped.length } of ${ counted(schedule.length, 'run') } ${ one ? 'was' : 'were' } scored without skill files ${ one ? 'its case needs' : 'their cases need' }, which the packages don't ship: ${
                 [ ...byCase ].map(([ files, runs ]) => `${ files }: ${ runs.map(({ id }) => id).join(', ') }`).join('; ') }`);
         }
         if (notTested.length > 0) {
             const one = notTested.length === 1;
-            log(`${ notTested.length } of ${ counted(plan.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
+            log(`${ notTested.length } of ${ counted(schedule.length, 'run') } didn't run the project's tests, as ${ one ? 'its' : 'their' } results say: ${
                 notTested.map(({ id, what }) => `${ id } (${ what })`).join(', ') }`);
         }
         if (sentElsewhere.length > 0) {
             const one = sentElsewhere.length === 1;
-            log(`${ sentElsewhere.length } of ${ counted(plan.length, 'run') } sent ${ one ? 'its' : 'their' } tests to another host than the local API server, which the sandbox blocked, as ${ one ? 'its' : 'their' } results say: ${
+            log(`${ sentElsewhere.length } of ${ counted(schedule.length, 'run') } sent ${ one ? 'its' : 'their' } tests to another host than the local API server, which the sandbox blocked, as ${ one ? 'its' : 'their' } results say: ${
                 sentElsewhere.map(({ id, what, hosts }) => `${ id } (${ what }: ${ hosts.join(', ') })`).join(', ') }`);
         }
         if (refused.length > 0) {
             const one = refused.length === 1;
-            log(`${ refused.length } of ${ counted(plan.length, 'run') } ${ one ? 'was' : 'were' } refused commands other than the project's tests and type check, as ${ one ? 'its' : 'their' } results say: ${
+            log(`${ refused.length } of ${ counted(schedule.length, 'run') } ${ one ? 'was' : 'were' } refused commands other than the project's tests and type check, as ${ one ? 'its' : 'their' } results say: ${
                 refused.map(({ id, what, denials }) => `${ id } (${ what }: ${ said(denials) })`).join(', ') }`);
         }
         return [
-            ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(plan.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-            ...unscored.length === 0 ? [] : [ `${ unscored.length } of ${ counted(plan.length, 'run') } couldn't be scored: ${ unscored.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
-            ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(plan.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
+            ...failed.length === 0 ? [] : [ `${ failed.length } of ${ counted(schedule.length, 'run') } couldn't be run: ${ failed.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+            ...unscored.length === 0 ? [] : [ `${ unscored.length } of ${ counted(schedule.length, 'run') } couldn't be scored: ${ unscored.map(({ id, why }) => `${ id } (${ why })`).join(', ') }` ],
+            ...untested.length === 0 ? [] : [ `${ untested.length } of ${ counted(schedule.length, 'run') } couldn't run the project's tests, so their results don't show what the agents can do: ${
                 untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
         ];
     };
@@ -253,7 +270,15 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // one that can't be saved, such as for a result.json that doesn't read, is said, rather than hide why runs failed
     const summarised = (): string | undefined => {
         try {
-            results.saveSummary(Summary.of(plan.filter(({ id }) => results.hasResult(id)).map(({ id }) => results.result(id))));
+            const scored = new Map([ ...inCondition ].map(([ condition, { results } ]) => [ condition, schedule
+                .filter(scheduled => scheduled.condition === condition && results.hasResult(scheduled.run.id))
+                .map(({ run: planned }) => results.result(planned.id)) ]));
+            for (const [ condition, records ] of scored) {
+                inCondition.get(condition)!.results.saveSummary(Summary.of(records));
+            }
+            if (scored.has('with-skills') && scored.has('without-skills')) {
+                evaluation.saveComparison(Comparison.of(scored.get('with-skills')!, scored.get('without-skills')!));
+            }
             return undefined;
         }
         catch (error) {
@@ -263,11 +288,12 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         }
     };
     try {
-        await withServer(results.serverLog, async server => {
-            for (const planned of plan) {
+        await withServer(evaluation.serverLog, async server => {
+            for (const { condition, run: planned } of schedule) {
+                const { runs, scoring, project } = inCondition.get(condition)!;
                 const found = specs.cases.get(planned.case)!;
-                const what = `${ planned.agent } on ${ planned.case }`;
-                const ran = `${ planned.order }/${ plan.length } ${ planned.id }: ${ what }`;
+                const what = `${ planned.agent } on ${ planned.case }, ${ CONDITIONS_SAID[condition] }`;
+                const ran = `${ planned.order }/${ schedule.length } ${ planned.id }: ${ what }`;
                 let performed: PerformedRun;
                 let requested: number;
                 try {
@@ -313,8 +339,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 catch (error) {
                     if (error instanceof StopsTheEvaluation) {
                         log(`${ ran }, stopped the evaluation: ${ error.message }`);
-                        const left = plan.length - planned.order;
-                        throw new StopsTheEvaluation(`${ error.message }${ left > 0 ? `; ${ left } of ${ counted(plan.length, 'run') } ${ left === 1 ? "wasn't" : "weren't" } started` : '' }`, { cause: error });
+                        const left = schedule.length - planned.order;
+                        throw new StopsTheEvaluation(`${ error.message }${ left > 0 ? `; ${ left } of ${ counted(schedule.length, 'run') } ${ left === 1 ? "wasn't" : "weren't" } started` : '' }`, { cause: error });
                     }
                     const why = whyOf(error as Error & { stderr?: unknown });
                     unscored.push({ id: planned.id, why });
@@ -342,6 +368,12 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         throw new Error(reports.join('; '));
     }
 }
+
+/** The conditions run can run the cases in: with the skills the packages ship, and without them */
+const CONDITIONS: readonly ProjectName[] = [ 'with-skills', 'without-skills' ];
+
+/** How the log names each condition's runs */
+const CONDITIONS_SAID: Record<ProjectName, string> = { 'with-skills': 'with skills', 'without-skills': 'without skills' };
 
 /** How many of what a run's sandbox refused its shell commands the harness names */
 const SAID_DENIALS = 3;
@@ -384,15 +416,22 @@ export function installingSaid(template: { directory: string, commit: string }, 
         : `${ into }, with the skills ${ andJoined(skillDirectories.map(directory => basename(dirname(directory)))) } ${ skillDirectories.length === 1 ? 'ships' : 'ship' }`;
 }
 
-/** The project with the skills: the packages packed from the clone, installed into a copy of the template, and their skills linked */
-export function preparedWithSkills(args: Pick<RunArguments, 'serenityJs' | 'work'>, log: (message: string) => void) {
-    return (template: { directory: string, commit: string }, savedLockfile: string): string => {
+/**
+ * The project each condition's runs start from: the packages packed from the clone, once, installed into a copy of the
+ * template, with their skills linked; or, without skills, with the packages that ship skills repacked without them
+ */
+export function preparedProjects(args: Pick<RunArguments, 'serenityJs' | 'work'>, log: (message: string) => void) {
+    let packed: Packed | undefined;
+    return (condition: ProjectName, template: { directory: string, commit: string }, savedLockfile: string): string => {
         checkTemplateCommit(template.directory, template.commit);
-        log(`packing the packages in ${ args.serenityJs }`);
-        const packed = packPackages(args.serenityJs, args.work);
-        const skillDirectories = shippedSkillDirectories(args.serenityJs);
+        if (packed === undefined) {
+            log(`packing the packages in ${ args.serenityJs }`);
+            packed = packPackages(args.serenityJs, args.work);
+        }
+        const skillDirectories = condition === 'with-skills' ? shippedSkillDirectories(args.serenityJs) : [];
         log(installingSaid(template, skillDirectories));
-        return prepareProject(template, packed.tarballs, args.work, savedLockfile, { name: 'with-skills', skillDirectories });
+        const tarballs = condition === 'with-skills' ? packed.tarballs : withoutSkills(packed, args.work);
+        return prepareProject(template, tarballs, args.work, savedLockfile, { name: condition, skillDirectories });
     };
 }
 
@@ -405,6 +444,7 @@ interface Options {
     'agents': string;
     'repeats': number;
     'cases'?: string;
+    'conditions': string;
 }
 
 /** A list of names, given as a,b,c */
@@ -424,6 +464,7 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
             .option('agents', { type: 'string', default: AGENTS.join(','), requiresArg: true, describe: `The agents to run, of ${ AGENTS.join(', ') }` })
             .option('repeats', { type: 'number', default: 1, requiresArg: true, describe: 'How many times each agent runs each case' })
             .option('cases', { type: 'string', requiresArg: true, describe: 'The cases to run, by name, as a,b; by default, every case' })
+            .option('conditions', { type: 'string', default: CONDITIONS.join(','), requiresArg: true, describe: `The conditions to run them in, of ${ CONDITIONS.join(', ') }, each case, agent and repeat in each, in turn` })
             .option('out', { type: 'string', requiresArg: true, describe: 'Where the results go; by default, skill-layouts/target/<date and time>' })
             .option('template', { type: 'string', requiresArg: true, describe: 'A clone of the template the projects start from; by default, serenity-js-mocha-template next to the serenity-js clone' })
             .option('work', { type: 'string', requiresArg: true, describe: "Where the project and the runs' working copies and homes go; by default, a directory of its own in the system's temporary directory" })
@@ -432,6 +473,10 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
                 const unknown = listOf(argv.agents).filter(agent => ! (AGENTS as readonly string[]).includes(agent));
                 if (unknown.length > 0 || listOf(argv.agents).length === 0) {
                     throw new Error(`--agents names ${ unknown.join(', ') || 'none' }, not of ${ AGENTS.join(', ') }`);
+                }
+                const unknownConditions = listOf(argv.conditions).filter(condition => ! (CONDITIONS as readonly string[]).includes(condition));
+                if (unknownConditions.length > 0 || listOf(argv.conditions).length === 0) {
+                    throw new Error(`--conditions names ${ unknownConditions.join(', ') || 'none' }, not of ${ CONDITIONS.join(', ') }`);
                 }
                 if (argv.cases !== undefined && listOf(argv.cases).length === 0) {
                     throw new Error('--cases names none: give it the cases to run, as a,b');
@@ -455,6 +500,7 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
                 agents: [ ...new Set(listOf(argv.agents)) ] as Agent[],
                 repeats: argv.repeats,
                 cases: argv.cases === undefined ? undefined : [ ...new Set(listOf(argv.cases)) ],
+                conditions: [ ...new Set(listOf(argv.conditions)) ] as ProjectName[],
             });
         },
     };
