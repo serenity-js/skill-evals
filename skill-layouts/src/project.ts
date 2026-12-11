@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 // Builds what the references are checked in, and what the runs are to start from: tarballs of the Serenity/JS
 // packages, and a copy of the Mocha template that installs them, with the skills linked for Kiro and Copilot as
 // `npx skills` links them.
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
@@ -292,10 +292,20 @@ export function checkTemplateCommit(template: string, commit: string): void {
  * very third-party versions the project with skills got, and only the skills differ between the two conditions.
  */
 export function lockfileWithout(lockfile: string, tarballs: Record<string, readonly [ string, string ]>): string {
-    const parsed = JSON.parse(lockfile) as { packages: Record<string, Record<string, unknown>> };
+    let parsed: { packages?: Record<string, Record<string, unknown>> };
+    try {
+        parsed = JSON.parse(lockfile) as typeof parsed;
+    }
+    catch (error) {
+        throw new Error(`the lockfile of the project with skills isn't JSON: ${ (error as Error).message }`, { cause: error });
+    }
+    const packages = parsed.packages;
+    if (typeof packages !== 'object' || packages === null) {
+        throw new Error('the lockfile of the project with skills has no packages');
+    }
     const tail = (path: string) => `${ basename(dirname(path)) }/${ basename(path) }`;
     for (const [ name, [ packed, repacked ] ] of Object.entries(tarballs)) {
-        const resolved = parsed.packages[`node_modules/${ name }`]?.resolved;
+        const resolved = packages[`node_modules/${ name }`]?.resolved;
         if (typeof resolved !== 'string' || ! resolved.startsWith('file:') || ! resolved.endsWith(`/${ tail(packed) }`)) {
             throw new Error(`the lockfile of the project with skills doesn't install ${ name } from its tarball, ${ basename(packed) }`);
         }
@@ -305,15 +315,17 @@ export function lockfileWithout(lockfile: string, tarballs: Record<string, reado
         const swapped = (specifier: unknown) => typeof specifier === 'string' && specifier.startsWith('file:') && specifier.endsWith(`/${ tail(packed) }`)
             ? `${ specifier.slice(0, -tail(packed).length) }${ tail(repacked) }`
             : specifier;
-        for (const entry of Object.values(parsed.packages)) {
+        for (const entry of Object.values(packages)) {
             if (entry.resolved === resolved) {
                 entry.resolved = swapped(resolved);
                 entry.integrity = integrity;
             }
             for (const field of [ 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies' ]) {
                 const dependencies = entry[field] as Record<string, unknown> | undefined;
-                for (const [ dependency, specifier ] of Object.entries(dependencies ?? {})) {
-                    dependencies![dependency] = swapped(specifier);
+                if (dependencies) {
+                    for (const [ dependency, specifier ] of Object.entries(dependencies)) {
+                        dependencies[dependency] = swapped(specifier);
+                    }
                 }
             }
         }

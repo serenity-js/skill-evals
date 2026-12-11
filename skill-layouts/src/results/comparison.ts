@@ -34,6 +34,9 @@ export interface UnpairedRun {
     readonly condition: ProjectName;
 }
 
+/** What an agent with no run to count has to compare */
+const NOTHING = { correct: { count: 0, of: 0 }, conventions: { count: 0, of: 0 }, loading: undefined } as const;
+
 const compared = (withSkills: Share, withoutSkills: Share): Compared => ({
     withSkills, withoutSkills,
     points: withSkills.of === 0 || withoutSkills.of === 0 ? null : Math.round(points(withSkills) - points(withoutSkills)),
@@ -64,7 +67,8 @@ export class Comparison {
             .map(({ record, condition }) => ({ id: record.id, agent: record.agent, case: record.case, repeat: record.repeat, condition }));
         const [ skilled, unskilled ] = [ Summary.of(withSkills), Summary.of(withoutSkills) ];
         const byAgent = new Map(inBoth.map(agent => {
-            const [ withStats, withoutStats ] = [ skilled.byAgent.get(agent)!, unskilled.byAgent.get(agent)! ];
+            // an agent whose runs pair up nowhere has no run to count in either, rather than no comparison
+            const [ withStats, withoutStats ] = [ skilled.byAgent.get(agent) ?? NOTHING, unskilled.byAgent.get(agent) ?? NOTHING ];
             const [ theirsWith, theirsWithout ] = [ withSkills.filter(record => record.agent === agent), withoutSkills.filter(record => record.agent === agent) ];
             const drift = [
                 { what: 'models', of: (record: RunRecord) => record.trace?.models ?? [] },
@@ -115,7 +119,7 @@ export class Comparison {
             '## Drift',
             '',
             ...drifted.length === 0
-                ? agents.length === 0 ? [] : [ 'Every agent answered with the same models, at the same versions, in both conditions.' ]
+                ? agents.length === 0 ? [] : [ 'Every agent answered with the same models, at the same versions, in the runs compared in both conditions.' ]
                 : drifted.map(([ agent, { drift } ]) => `- **${ agent }**: ${ drift.join('; ') }. Its difference may be the model's, not the skills'.`),
             ...this.inOneCondition.length === 0 ? [] : [ '', ...this.inOneCondition.map(agent => `${ agent } ran in one condition only, so it has no comparison.`) ],
             ...this.unpaired.length === 0 ? [] : [

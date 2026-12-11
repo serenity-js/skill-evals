@@ -68,8 +68,14 @@ describe("each condition's project", () => {
 
     const projects = () => preparedProjects({ serenityJs: '/clone', work: '/work' }, () => undefined, {
         checkCommit: () => undefined,
-        pack: () => (done.push('pack'), packed),
-        repack: () => (done.push('repack'), { '@serenity-js/core': '/work/tarballs/without-skills/serenity-js-core-3.0.0.tgz' }),
+        pack: () => {
+            done.push('pack');
+            return packed;
+        },
+        repack: () => {
+            done.push('repack');
+            return { '@serenity-js/core': '/work/tarballs/without-skills/serenity-js-core-3.0.0.tgz' };
+        },
         lockfileWithout: (lockfile, tarballs) => `${ lockfile } without ${ Object.entries(tarballs).map(([ name, [ from, to ] ]) => `${ name } ${ from } ${ to }`).join() }`,
         prepare: (_template, tarballs, _work, savedLockfile, { name }) => {
             done.push(`prepare ${ name } ${ Object.values(tarballs).join() }${ existsSync(savedLockfile) ? ` from ${ readFileSync(savedLockfile, 'utf8') }` : '' }`);
@@ -93,6 +99,18 @@ describe("each condition's project", () => {
             'repack',
             'prepare without-skills /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz from the with-skills lockfile without @serenity-js/core /work/tarballs/packed/serenity-js-core-3.0.0.tgz /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz',
         ]);
+    });
+
+    it('keeps the lockfile the project without skills saved already, as on a run that stopped while it prepared, rather than derive it again', () => {
+        const saved = join(root, 'without-skills', 'package-lock.json');
+        mkdirSync(dirname(saved), { recursive: true });
+        writeFileSync(saved, 'the without-skills lockfile');
+        const prepare = projects();
+
+        prepare('with-skills', template, join(root, 'with-skills', 'package-lock.json'));
+        prepare('without-skills', template, saved);
+
+        expect(done.at(-1)).toBe('prepare without-skills /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz from the without-skills lockfile');
     });
 
     it('resolves the dependencies of the project without skills itself when there is no project with skills', () => {

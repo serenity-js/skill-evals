@@ -467,8 +467,9 @@ export function preparedProjects(
         }
         log(`installing the packages into a copy of ${ template.directory }, at ${ template.commit }, with those that ship skills repacked without them`);
         const tarballs = tools.repack(packed, args.work);
+        const packedTarballs = packed.tarballs;
         if (withSkillsLockfile !== undefined && ! existsSync(savedLockfile) && existsSync(withSkillsLockfile)) {
-            const swaps = Object.fromEntries(Object.entries(tarballs).map(([ name, repacked ]) => [ name, [ packed!.tarballs[name], repacked ] as const ]));
+            const swaps = Object.fromEntries(Object.entries(tarballs).map(([ name, repacked ]) => [ name, [ packedTarballs[name], repacked ] as const ]));
             mkdirSync(dirname(savedLockfile), { recursive: true });
             writeFileSync(savedLockfile, tools.lockfileWithout(readFileSync(withSkillsLockfile, 'utf8'), swaps));
         }

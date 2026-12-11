@@ -28,7 +28,7 @@ describe('the comparison of the conditions, with skills and without', () => {
 
         expect(markdown).toContain('| kiro | 18/24 (75%) | 12/24 (50%) | +25 | 168/240 (70%) | 96/240 (40%) | +30 | 12/24 (50%) |');
         expect(markdown).toContain('| copilot | 12/24 (50%) | 12/24 (50%) | 0 | 120/240 (50%) | 120/240 (50%) | 0 | 6/24 (25%) |');
-        expect(markdown).toContain('Every agent answered with the same models, at the same versions, in both conditions.');
+        expect(markdown).toContain('Every agent answered with the same models, at the same versions, in the runs compared in both conditions.');
     });
 
     it("flags an agent whose models or version differ between the conditions, so that the difference isn't taken for the skills'", () => {
@@ -66,6 +66,17 @@ describe('the comparison of the conditions, with skills and without', () => {
         expect(comparison.byAgent.get('kiro')!.correct).toEqual({ withSkills: { count: 2, of: 2 }, withoutSkills: { count: 0, of: 2 }, points: 100 });
         expect(comparison.unpaired).toEqual([ { id: 'kiro-2', agent: 'kiro', case: 'case-2', repeat: 1, condition: 'with-skills' } ]);
         expect(comparison.toMarkdown()).toContain('- kiro-2: kiro on case-2, repeat 1, with skills');
+    });
+
+    it('compares an agent whose runs in the two conditions pair up nowhere as one with no run to count, and lists its runs, either side, as unpaired', () => {
+        const withSkills = runs('kiro', { correct: 1, of: 1 });
+        const withoutSkills = runs('kiro', { correct: 1, of: 2, skills: false }).slice(1).map(record => ({ ...record, id: `${ record.id }-without` }));
+
+        const comparison = Comparison.of(withSkills, withoutSkills);
+
+        expect(comparison.byAgent.get('kiro')!.correct).toEqual({ withSkills: { count: 0, of: 0 }, withoutSkills: { count: 0, of: 0 }, points: null });
+        expect(comparison.unpaired.map(({ id, condition }) => `${ id } ${ condition }`)).toEqual([ 'kiro-0 with-skills', 'kiro-1-without without-skills' ]);
+        expect(JSON.parse(JSON.stringify(comparison)).unpaired).toHaveLength(2);
     });
 
     it('is JSON too, by agent', () => {
