@@ -28,6 +28,10 @@ export interface Stats {
     meanDurationMs: number;
     /** `undefined` when any of the runs has no cost, as with an agent that doesn't report one */
     totalCostUsd: number | undefined;
+    /** Runs that sent their tests to another host than the local API server, which the sandbox blocked */
+    testsSentElsewhere: number;
+    /** Runs of a case that needs no skill file that read one, which isn't wrong, and which their loading leaves out */
+    readSkillsNotNeeded: number;
     /** The runs by the models each reports, joined with " + " when a run used more than one, and '' for none */
     byModel: Record<string, { runs: number, correct: Share }>;
 }
@@ -43,6 +47,13 @@ const mean = (values: number[]) => values.length > 0 ? sum(values) / values.leng
 
 /** A run says something about its condition unless the APIs were down, or the agent didn't do the work */
 const saysSomething = ({ record }: Scored) => record.outcome !== 'network-failure' && record.outcome !== 'agent-failure';
+
+/**
+ * Whether a run read skill files though its case needs none: the packages ship every file it needs, since it needs
+ * none, and it read some, as its stream says
+ */
+const readSkillsNotNeeded = (record: RunRecord) => record.trace !== null
+    && record.loading.needed.length === 0 && record.loading.unshipped.length === 0 && record.loading.read.length > 0;
 
 const mixOf = ({ record }: Scored) => [ ...record.trace?.models ?? [] ].sort().join(' + ');
 
@@ -74,6 +85,8 @@ function statsOf(runs: Scored[]): Stats {
         totalCredits: credits.every(value => value !== null) ? sum(credits as number[]) : undefined,
         meanDurationMs: mean(runs.map(({ record }) => record.durationMs)),
         totalCostUsd: costs.every(value => value !== null) ? sum(costs as number[]) : undefined,
+        testsSentElsewhere: runs.filter(({ record }) => record.environment.testsSentTo.length > 0).length,
+        readSkillsNotNeeded: runs.filter(({ record }) => readSkillsNotNeeded(record)).length,
         byModel: Object.fromEntries([ ...new Set(runs.map(mixOf)) ].sort().map(model => {
             const theirs = runs.filter(run => mixOf(run) === model);
             const counted = theirs.filter(saysSomething);
@@ -133,6 +146,14 @@ export class Summary {
             '| Agent | Model | Runs | Correct |',
             '|---|---|---|---|',
             ...agents.flatMap(([ agent, stats ]) => Object.entries(stats.byModel).map(([ model, { runs, correct } ]) => `| ${ agent } | ${ model || '(not reported)' } | ${ runs } | ${ shown(correct) } |`)),
+            '',
+            '## Tests and skills',
+            '',
+            'Runs that sent their tests to another host than the local API server, which the sandbox blocked, as they should, and runs of a case that needs no skill file that read one, which isn\'t wrong: neither counts against the run.',
+            '',
+            '| Agent | Tests sent elsewhere | Read skills not needed |',
+            '|---|---|---|',
+            ...agents.map(([ agent, stats ]) => `| ${ agent } | ${ stats.testsSentElsewhere } | ${ stats.readSkillsNotNeeded } |`),
             '',
             'Runs whose `npm test` couldn\'t reach the scenarios\' APIs are left out of the correctness rate, and counted under network failures; so are runs whose agent errored or made no tool calls, or left a stream that couldn\'t be read after an error or a timeout, counted under agent failures.',
             '',

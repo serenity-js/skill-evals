@@ -1,0 +1,105 @@
+// What a results directory's runs evaluated, as its conditions.json has it: the packages, as the clone they were
+// packed from and the lockfile that installed them have them, the skills they ship, the specs, the template, the
+// local API server and the agents. Two results directories compare only where their conditions say what differs.
+import { createHash } from 'node:crypto';
+import { isAbsolute, join, relative, sep } from 'node:path';
+
+import type { Agent } from './agents/index.ts';
+import type { Filesystem } from './filesystem.ts';
+import type { Conditions } from './results/schemas.ts';
+import type { Specs } from './specs.ts';
+
+export interface RunConditionsDependencies {
+    /** The user's home directory, which the clone's path is named relative to, so the results name nobody */
+    home: string;
+    /** The commit a directory is at, as git's commitOf has it, or undefined when it's in no repository */
+    commitOf: (directory: string) => string | undefined;
+    /** A SHA-256 of a file, or of a directory's files, as tree.ts' hashOf has it */
+    hashOf: (path: string) => string;
+    filesystem: Pick<Filesystem, 'readFile'>;
+}
+
+/** What the runs of one results directory evaluated */
+export interface Evaluated {
+    /** The serenity-js clone the packages were packed from */
+    clone: string;
+    specs: Specs;
+    /** The specs' cases the runs ran */
+    cases: readonly string[];
+    template: { repository: string, commit: string };
+    /** The lockfile saved for the template's projects, by the template's name */
+    lockfile: { template: string, path: string };
+    /** The packages' skills/ directories, in the clone, which the project installed */
+    skillDirectories: readonly string[];
+    port: number;
+    agents: Partial<Record<Agent, { model: string, version: string }>>;
+}
+
+export class RunConditions {
+
+    private readonly dependencies: RunConditionsDependencies;
+
+    constructor(dependencies: RunConditionsDependencies) {
+        this.dependencies = dependencies;
+    }
+
+    /** Why `clone` can't be named in conditions.json: it isn't in the home directory, or it's at no commit */
+    checkoutProblems(clone: string): string[] {
+        const { home, commitOf } = this.dependencies;
+        if (this.pathInHome(clone) === undefined) {
+            return [ `--serenity-js is ${ clone }, which isn't in your home directory, ${ home }: conditions.json names the clone by its path in it` ];
+        }
+        return commitOf(clone) === undefined ? [ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ] : [];
+    }
+
+    /** conditions.json, for runs that evaluated `evaluated`; it throws for a clone checkoutProblems refuses, and a lockfile that isn't there */
+    of(evaluated: Evaluated): Conditions {
+        const { commitOf, hashOf } = this.dependencies;
+        const problems = this.checkoutProblems(evaluated.clone);
+        if (problems.length > 0) {
+            throw new Error(problems.join('; '));
+        }
+        const rules = hashOf(join(evaluated.specs.directory, 'rules'));
+        const requests = evaluated.specs.requestHashes(hashOf);
+        return {
+            packages: {
+                kind: 'checkouts',
+                checkouts: [ { path: this.pathInHome(evaluated.clone)!, commit: commitOf(evaluated.clone)! } ],
+                tarballs: this.tarballsOf(evaluated.lockfile.path),
+            },
+            skills: { shipped: true, hash: this.skillsHashOf(evaluated.clone, evaluated.skillDirectories) },
+            specs: {
+                commit: commitOf(evaluated.specs.directory) ?? null,
+                cases: Object.fromEntries([ ...new Set(evaluated.cases) ].sort().map(name => [ name, { request: requests[name], rules } ])),
+            },
+            templates: { [evaluated.template.repository]: evaluated.template.commit },
+            lockfiles: { [evaluated.lockfile.template]: hashOf(evaluated.lockfile.path) },
+            apiServer: { port: evaluated.port },
+            agents: evaluated.agents,
+        };
+    }
+
+    /** `path`, relative to the home directory, as a path to a directory in it, or undefined when it isn't in it */
+    private pathInHome(path: string): string | undefined {
+        const inHome = relative(this.dependencies.home, path);
+        return inHome === '' || inHome === '..' || inHome.startsWith(`..${ sep }`) || isAbsolute(inHome) ? undefined : inHome.split(sep).join('/');
+    }
+
+    /** Each @serenity-js package's npm integrity hash, as the saved lockfile installed it from its tarball */
+    private tarballsOf(lockfile: string): Record<string, string> {
+        const text = this.dependencies.filesystem.readFile(lockfile);
+        if (text === undefined) {
+            throw new Error(`${ lockfile } isn't there: the project's preparation saves it`);
+        }
+        const { packages = {} } = JSON.parse(text) as { packages?: Record<string, { resolved?: unknown, integrity?: unknown }> };
+        return Object.fromEntries(Object.entries(packages)
+            .filter(([ path, entry ]) => path.startsWith('node_modules/@serenity-js/') && typeof entry.resolved === 'string' && entry.resolved.startsWith('file:') && typeof entry.integrity === 'string')
+            .map(([ path, entry ]) => [ path.slice('node_modules/'.length), entry.integrity as string ]));
+    }
+
+    /** A SHA-256 of the skills the packages ship: each skills/ directory's path in the clone, and its hash, in order */
+    private skillsHashOf(clone: string, skillDirectories: readonly string[]): string {
+        const lines = skillDirectories.map(directory => `${ relative(clone, directory).split(sep).join('/') } ${ this.dependencies.hashOf(directory) }`).sort();
+        return `sha256:${ createHash('sha256').update(`${ lines.join('\n') }\n`).digest('hex') }`;
+    }
+}

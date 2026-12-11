@@ -11,7 +11,7 @@ import yargs, { type Argv } from 'yargs';
 import { nodeToolLookup, ToolFinder } from './agent-tools.ts';
 import { adapterOf, versionOf } from './agents/index.ts';
 import { ensurePortFree, withApiServer } from './api-server.ts';
-import { spawnWithTimeout } from './child-processes.ts';
+import { run, spawnWithTimeout } from './child-processes.ts';
 import { checkReferences, type CheckReferencesArguments, checkReferencesCommand } from './commands/check-references.ts';
 import { preparedWithSkills, type RunArguments, runCases, runCommand, runTemporaryDirectory } from './commands/run.ts';
 import { log } from './commands/specs-directory.ts';
@@ -19,10 +19,12 @@ import { UsageError } from './commands/usage.ts';
 import { type ValidateArguments, validateCommand, validateSpecs } from './commands/validate.ts';
 import { loadConfig } from './config.ts';
 import { nodeFilesystem } from './filesystem.ts';
+import { commitOf } from './git.ts';
 import { unreachable } from './outcome.ts';
 import { cryptoRandomness } from './plan.ts';
 import { resultOf } from './runs.ts';
 import { sandboxProblems } from './sandbox.ts';
+import { hashOf } from './tree.ts';
 
 /** What each command does, given its arguments */
 export interface Commands {
@@ -95,6 +97,8 @@ if (import.meta.main) {
                     checks: (command, commandArgs, { cwd, logFile, timeoutMinutes, directories, realDirectory }) => resultOf(command, commandArgs, cwd, logFile, timeoutMinutes, { directories, realDirectory }),
                     checksSandboxProblems: () => sandboxProblems(process.platform),
                     probe: urls => unreachable(urls),
+                    commitOf: commitOf(run, process.env),
+                    hashOf,
                     startAgent: spawnWithTimeout,
                     versionOf: agent => versionOf(adapterOf(agent)),
                     randomness: cryptoRandomness,
