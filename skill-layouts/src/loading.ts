@@ -7,7 +7,7 @@ export interface LoadingScore {
     /** The skill files the run read, once each */
     read: string[];
     missing: string[];
-    /** Every needed file read; for a case that needs none, no skill read at all */
+    /** Every needed file read, as for a case that needs none, whatever it read */
     right: boolean;
 }
 
@@ -21,6 +21,6 @@ export function scoreReads(neededFiles: readonly string[], reads: SkillRead[]): 
         needed,
         read,
         missing,
-        right: needed.length === 0 ? read.length === 0 : missing.length === 0,
+        right: missing.length === 0,
     };
 }

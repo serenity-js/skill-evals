@@ -51,10 +51,10 @@ describe('what run says as it prepares the project', () => {
     });
 });
 
-// Every run copies the prepared project, and starts a dozen git processes for its repositories, its diff and the
-// change the rules score, and the first spec reads the specs directory, whose rules' examples git diffs too. A spec of
-// four runs starts about 55 processes: 0.8 s on a developer's Mac, but 6 to 8 s on CI's macOS runners, which start a
-// process eight to ten times as slowly, so the specs get 30 s rather than vitest's 5
+// These specs run the whole command: up to 9 runs, each copying the prepared project and starting about 13 git
+// processes, for its repositories, its diff and the change the rules score, besides the git diffs of the rules'
+// examples, as the specs directory is read. Locally each takes 0.1 to 2 s, but on CI's macOS runners they took up to
+// 7.8 s, slowest for the first of them and while other spec files ran alongside, so they get 30 s rather than vitest's 5
 describe('the run command', { timeout: 30_000 }, () => {
 
     let root: string;
@@ -95,7 +95,7 @@ describe('the run command', { timeout: 30_000 }, () => {
 
     const dependencies = (overrides: Partial<RunCasesDependencies> = {}): RunCasesDependencies => ({
         config,
-        host: { PATH: '/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' },
+        host: { PATH: '/usr/bin:/bin', HOME: '/no-such-home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' },
         userHome: join(root, 'user-home'),
         prepare: (from, lockfile) => {
             checks.push('prepare');
@@ -106,7 +106,7 @@ describe('the run command', { timeout: 30_000 }, () => {
             return project;
         },
         withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' }, requests: () => [ ...requests ] })),
-        tools: ToolDirectories.of([ '/home/user/.nvm/versions/node/v24.11.0' ], '/home/user'),
+        tools: ToolDirectories.of([ '/no-such-home/user/.nvm/versions/node/v24.11.0' ], '/no-such-home/user'),
         temporaryDirectory: id => join(root, 'tmp', id),
         startAgent: agent,
         versionOf: agent => `${ agent } 1.0.0`,
@@ -525,25 +525,25 @@ describe('the run command', { timeout: 30_000 }, () => {
     });
 
     it("starts each agent where the host's PATH has it, since the agent's own PATH may leave out the directory it's in", async () => {
-        const host = { PATH: '/home/user/.local/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
+        const host = { PATH: '/no-such-home/user/.local/bin:/usr/bin:/bin', HOME: '/no-such-home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
 
-        await runCases(args, dependencies({ host, locate: command => `/home/user/.local/bin/${ command }` }));
+        await runCases(args, dependencies({ host, locate: command => `/no-such-home/user/.local/bin/${ command }` }));
 
-        expect(started.map(({ command }) => command)).toEqual([ 'copilot', 'copilot', 'kiro-cli', 'kiro-cli' ].map(command => `/home/user/.local/bin/${ command }`));
+        expect(started.map(({ command }) => command)).toEqual([ 'copilot', 'copilot', 'kiro-cli', 'kiro-cli' ].map(command => `/no-such-home/user/.local/bin/${ command }`));
         expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/usr/bin:/bin'));
     });
 
     it("lets Kiro's and Copilot's sandboxed commands read the tools it finds, and gives every agent a PATH of only the system's directories and the tools'", async () => {
-        const host = { PATH: '/home/user/.sdkman/candidates/java/current/bin:/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin', HOME: '/home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
+        const host = { PATH: '/no-such-home/user/.sdkman/candidates/java/current/bin:/no-such-home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin', HOME: '/no-such-home/user', KIRO_API_KEY: 'kiro-key', COPILOT_GITHUB_TOKEN: 'github_pat_1' };
 
         await runCases(args, dependencies({ host }));
 
-        expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin'));
+        expect(started.map(({ env }) => env.PATH)).toEqual(Array(4).fill('/no-such-home/user/.nvm/versions/node/v24.11.0/bin:/usr/bin:/bin'));
         expect(started.map(({ env }) => env.TMPDIR)).toEqual([ 'aaaa0001', 'aaaa0002', 'aaaa0003', 'aaaa0004' ].map(id => join(root, 'tmp', id)));
         const kiroHome = started.find(({ command }) => command === 'kiro-cli')!.env.KIRO_HOME!;
-        expect(readFileSync(join(kiroHome, 'settings', 'permissions.yaml'), 'utf8')).toContain('match: ["/home/user/.nvm/versions/node/v24.11.0/**"]');
+        expect(readFileSync(join(kiroHome, 'settings', 'permissions.yaml'), 'utf8')).toContain('match: ["/no-such-home/user/.nvm/versions/node/v24.11.0/**"]');
         const copilotHome = started.find(({ command }) => command === 'copilot')!.env.COPILOT_HOME!;
-        expect(JSON.parse(readFileSync(join(copilotHome, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem.readonlyPaths).toEqual([ '/home/user/.nvm/versions/node/v24.11.0' ]);
+        expect(JSON.parse(readFileSync(join(copilotHome, 'settings.json'), 'utf8')).sandbox.userPolicy.filesystem.readonlyPaths).toEqual([ '/no-such-home/user/.nvm/versions/node/v24.11.0' ]);
     });
 
     it("prepares the project once, from the template at the projects' commit, with its lockfile in the results", async () => {

@@ -170,7 +170,8 @@ export class RunScoring {
             return { verdict: 'n/a', why: "the agent's stream couldn't be read, so it says nothing of the skill files it read", needed, read, missing: [], unshipped };
         }
         if (found.definition.skills.length === 0) {
-            return { verdict: 'n/a', why: `the case needs no skill file; the run read ${ read.length === 0 ? 'none' : read.length }`, needed, read, missing, unshipped };
+            const files = read.length === 0 ? 'none' : `${ read.length } skill ${ read.length === 1 ? 'file' : 'files' }`;
+            return { verdict: 'n/a', why: `the case needs no skill file; the run read ${ files }`, needed, read, missing, unshipped };
         }
         if (shipped.length === 0) {
             return { verdict: 'n/a', why: `the packages ship none of the skill files the case needs: ${ unshipped.join(', ') }`, needed, read, missing, unshipped };

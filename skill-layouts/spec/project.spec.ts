@@ -292,7 +292,9 @@ describe('shippedSkillDirectories', () => {
     });
 });
 
-describe('withoutSkills', () => {
+// each spec packs the packages, with three or four npm packs, which took up to 2.4 s on CI's macOS runners, about three
+// times as long as locally, and slower still while other spec files run alongside, so they get 20 s rather than 5
+describe('withoutSkills', { timeout: 20_000 }, () => {
 
     let root: string;
     let packed: { tarballs: Record<string, string>, commit: string };

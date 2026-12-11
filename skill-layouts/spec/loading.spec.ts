@@ -26,9 +26,9 @@ describe('scoreReads', () => {
         expect(scoreReads([ 'serenity-js-writing-tests/SKILL.md' ], [ { file: 'serenity-js-writing-tests/SKILL.md', via } ]).right).toBe(true);
     });
 
-    it('counts a run of a case that needs no skill as right only when it read none', () => {
+    it("counts a run of a case that needs no skill as right, whatever it read, which it lists: reading a skill it didn't need isn't wrong", () => {
         expect(scoreReads([], []).right).toBe(true);
-        expect(scoreReads([], [ read('serenity-js-writing-tests/SKILL.md') ]).right).toBe(false);
+        expect(scoreReads([], [ read('serenity-js-writing-tests/SKILL.md') ])).toEqual({ needed: [], read: [ 'serenity-js-writing-tests/SKILL.md' ], missing: [], right: true });
     });
 
     it('lists each file once, in order', () => {
