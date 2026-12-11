@@ -50,7 +50,7 @@ describe('the files the harness reads', () => {
             expect(loadConfig(directory)).toEqual(config);
         });
 
-        it('reads the harness\'s own', () => {
+        it("reads the harness's own", () => {
             expect(Object.keys(loadConfig())).toEqual([ 'models', 'apiServer', 'runTimeoutMinutes', 'testTimeoutMinutes' ]);
         });
 

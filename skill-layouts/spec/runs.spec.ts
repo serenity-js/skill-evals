@@ -518,7 +518,7 @@ describe('sandboxed', () => {
 
     it("refuses to run the checks where there's no sandbox-exec, unless it's given --unsandboxed", () => {
         expect(sandboxProblems('linux', () => undefined)).toEqual([
-            'the harness runs tsc and npm test under sandbox-exec, which linux doesn\'t have: pass --unsandboxed to run them without a sandbox',
+            "the harness runs tsc and npm test under sandbox-exec, which linux doesn't have: pass --unsandboxed to run them without a sandbox",
         ]);
     });
 
@@ -566,7 +566,7 @@ describe('sandboxed', () => {
             expect(existsSync(outside)).toBe(false);
         });
 
-        it('fails a check that reads a file in HOME outside the run, and lets it read the run\'s own files', () => {
+        it("fails a check that reads a file in HOME outside the run, and lets it read the run's own files", () => {
             writeFileSync(outside, 'secret\n');
 
             const read = check('/bin/cat', [ outside ]);

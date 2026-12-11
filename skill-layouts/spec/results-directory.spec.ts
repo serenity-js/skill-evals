@@ -118,7 +118,7 @@ describe('ResultsDirectory', () => {
         expect(() => new ResultsDirectory('/out/b', files).plan()).toThrow("/out/b/plan.json isn't JSON");
     });
 
-    it('says whether a run\'s stream was cut off at its end, and where its tests went other than the local API server', () => {
+    it("says whether a run's stream was cut off at its end, and where its tests went other than the local API server", () => {
         const { streamCutOff: _, ...trace } = record.trace!;
         const { testsSentTo: __, ...environment } = record.environment;
 

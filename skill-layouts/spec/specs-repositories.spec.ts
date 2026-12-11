@@ -101,8 +101,8 @@ describe('a .git in a specs directory', () => {
         mkdirSync(join(specs, 'projects', 'greeter', 'fixture', 'src', '.GIT'), { recursive: true });
 
         expect(Specs.read(specs, () => '').validate()).toEqual([
-            'cases/greet-a-visitor/expected/.git is a .git, which a specs directory may not have: git would take it for a repository\'s, and run what its configuration names',
-            'projects/greeter/fixture/src/.GIT is a .git, which a specs directory may not have: git would take it for a repository\'s, and run what its configuration names',
+            "cases/greet-a-visitor/expected/.git is a .git, which a specs directory may not have: git would take it for a repository's, and run what its configuration names",
+            "projects/greeter/fixture/src/.GIT is a .git, which a specs directory may not have: git would take it for a repository's, and run what its configuration names",
         ]);
     });
 
@@ -136,8 +136,8 @@ describe('the git that diffs an example', () => {
         marker = join(root, 'git-ran-a-command');
         mkdirSync(join(example, 'before'), { recursive: true });
         mkdirSync(join(example, 'after'), { recursive: true });
-        writeFileSync(join(example, 'before', 'greeting.ts'), 'export const greeting = \'Hello\';\n');
-        writeFileSync(join(example, 'after', 'greeting.ts'), 'export const greeting = \'Hello!\';\n');
+        writeFileSync(join(example, 'before', 'greeting.ts'), "export const greeting = 'Hello';\n");
+        writeFileSync(join(example, 'after', 'greeting.ts'), "export const greeting = 'Hello!';\n");
     });
     afterEach(() => {
         vi.unstubAllEnvs();
@@ -199,7 +199,7 @@ describe('the git that diffs an example', () => {
     it('still gives the added lines of a change, and nothing when there is none', () => {
         expect(gitDirectoryDiff(run)(example)).toMatch(added);
 
-        writeFileSync(join(example, 'after', 'greeting.ts'), 'export const greeting = \'Hello\';\n');
+        writeFileSync(join(example, 'after', 'greeting.ts'), "export const greeting = 'Hello';\n");
         expect(gitDirectoryDiff(run)(example)).toBe('');
     });
 });

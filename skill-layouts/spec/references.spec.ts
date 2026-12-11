@@ -9,7 +9,7 @@ describe('a reference solution', () => {
 
     const expected = join(import.meta.dirname, 'fixtures', 'specs', 'cases', 'greet-a-visitor', 'expected');
 
-    it('is read from its directory, by its files\' paths in it', () => {
+    it("is read from its directory, by its files' paths in it", () => {
         expect([ ...referenceFilesOf(expected).keys() ]).toEqual([ 'spec/greeting.spec.ts', 'src/greeting.ts' ]);
         expect(() => referenceFilesOf(join(expected, 'none'))).toThrow(`there's no reference solution in ${ join(expected, 'none') }`);
     });

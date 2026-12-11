@@ -301,7 +301,7 @@ describe('the run command', { timeout: 30_000 }, () => {
     });
 
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {
-        await expect(runCases(args, dependencies({ checksSandboxProblems: () => [ 'sandbox-exec is macOS\'s, and this is linux' ] }))).rejects.toThrow(
+        await expect(runCases(args, dependencies({ checksSandboxProblems: () => [ "sandbox-exec is macOS's, and this is linux" ] }))).rejects.toThrow(
             "nothing run: sandbox-exec is macOS's, and this is linux",
         );
         expect([ ...checks, ...checked ]).toEqual([]);
@@ -575,7 +575,7 @@ describe('the run command', { timeout: 30_000 }, () => {
 
     it("refuses to start an agent that isn't installed, and checks the local API server's port is free, before it prepares anything", async () => {
         await expect(runCases(args, dependencies({ versionOf: agent => agent === 'copilot' ? NOT_INSTALLED : '1.0.0' })))
-            .rejects.toThrow('nothing run: copilot, the CLI of copilot, isn\'t installed, or doesn\'t start');
+            .rejects.toThrow("nothing run: copilot, the CLI of copilot, isn't installed, or doesn't start");
         expect(prepared).toEqual([]);
 
         await runCases(args, dependencies());
@@ -591,7 +591,7 @@ describe('the run command', { timeout: 30_000 }, () => {
             return agent(command, startArgs, options);
         };
 
-        await expect(runCases(args, dependencies({ startAgent: flaky }))).rejects.toThrow('1 of 4 runs couldn\'t be run: aaaa0002 (spawn copilot ENOENT)');
+        await expect(runCases(args, dependencies({ startAgent: flaky }))).rejects.toThrow("1 of 4 runs couldn't be run: aaaa0002 (spawn copilot ENOENT)");
         expect(started.length).toBe(3);
     });
 
@@ -614,7 +614,7 @@ describe('the run command', { timeout: 30_000 }, () => {
             throw Object.assign(new Error('Command failed: git -c core.quotePath=false add --all'), { stderr: 'warning: something\nfatal: adding files failed\n' });
         };
 
-        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: failing }))).rejects.toThrow('1 of 1 run couldn\'t be run: aaaa0001 (fatal: adding files failed)');
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: failing }))).rejects.toThrow("1 of 1 run couldn't be run: aaaa0001 (fatal: adding files failed)");
     });
 
     it('refuses results that already have a plan, rather than mix the runs of two evaluations', async () => {

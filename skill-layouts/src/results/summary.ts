@@ -134,7 +134,7 @@ export class Summary {
             '|---|---|---|---|',
             ...agents.flatMap(([ agent, stats ]) => Object.entries(stats.byModel).map(([ model, { runs, correct } ]) => `| ${ agent } | ${ model || '(not reported)' } | ${ runs } | ${ shown(correct) } |`)),
             '',
-            'Runs whose `npm test` couldn\'t reach the scenarios\' APIs are left out of the correctness rate, and counted under network failures; so are runs whose agent errored or made no tool calls, or left a stream that couldn\'t be read after an error or a timeout, counted under agent failures.',
+            "Runs whose `npm test` couldn't reach the scenarios' APIs are left out of the correctness rate, and counted under network failures; so are runs whose agent errored or made no tool calls, or left a stream that couldn't be read after an error or a timeout, counted under agent failures.",
             '',
             `${ this.runs } ${ this.runs === 1 ? 'run' : 'runs' }.`,
             '',

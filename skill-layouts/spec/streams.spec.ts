@@ -264,7 +264,7 @@ describe('streams', () => {
                 expect(trace.autoMode).toBeUndefined();
             });
 
-            it('reports no tokens, and keeps the usage checkpoint\'s nano AIUs next to the premium requests, as they are', () => {
+            it("reports no tokens, and keeps the usage checkpoint's nano AIUs next to the premium requests, as they are", () => {
                 expect(recorded.tokensReported).toBe(false);
                 expect(recorded.tokens).toEqual({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
                 expect(recorded.totalNanoAiu).toBe(523_059_500);
@@ -417,7 +417,7 @@ describe('streams', () => {
             expect(cut).toEqual({ ...withoutItsLast, cutOff: true });
         });
 
-        it('is no excuse for a line anywhere else that isn\'t JSON, which stops the scoring, naming its line', () => {
+        it("is no excuse for a line anywhere else that isn't JSON, which stops the scoring, naming its line", () => {
             expect(() => parseKiroStream(brokenInTheMiddle(fixture('kiro-v3.smoke-974a67ed.jsonl')), skills)).toThrow(/line 3 of the stream isn't JSON/);
             expect(() => parseCopilotStream(brokenInTheMiddle(fixture('copilot-cli.synthetic.jsonl')), { skills })).toThrow(/line 3 of the stream isn't JSON/);
         });

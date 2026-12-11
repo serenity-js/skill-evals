@@ -9,7 +9,7 @@ import { Specs } from '../src/specs.ts';
 
 const FIXTURE_SPECS = join(import.meta.dirname, 'fixtures', 'specs');
 
-describe('a run\'s environment', () => {
+describe("a run's environment", () => {
 
     const env = {
         PATH: '/usr/bin:/bin', HOME: '/home/user', USER: 'user', LANG: 'en_GB.UTF-8', LC_ALL: 'en_GB.UTF-8', LC_CTYPE: 'UTF-8',

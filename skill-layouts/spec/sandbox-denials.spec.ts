@@ -47,7 +47,7 @@ describe('a refusal of the sandbox', () => {
         'node node_modules/.bin/mocha -p',
         'node node_modules/mocha/bin/_mocha',
         'pnpm dlx cross-env GREETINGS_API=http://127.0.0.1:4170/v4/ mocha',
-    ])('keeps the project\'s tests or type check from running when the command %s is refused', command => {
+    ])("keeps the project's tests or type check from running when the command %s is refused", command => {
         expect(SandboxDenial.of(command, npm).keepsChecksFromRunning()).toBe(true);
     });
 

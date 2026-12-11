@@ -271,7 +271,7 @@ describe("a run's scoring", () => {
         expect((await score(kiroStream(), { with: { checks: unsandboxed } })).environment.checksSandboxed).toBe(false);
     });
 
-    it('scores a stream whose final line was cut off without it, and says so; one with a line that isn\'t JSON anywhere else is no run to score', async () => {
+    it("scores a stream whose final line was cut off without it, and says so; one with a line that isn't JSON anywhere else is no run to score", async () => {
         const stream = kiroStream();
         const cut = await score(`${ stream }{"type":"sessionUpdate","data":{"upd`);
         expect(cut.trace!.streamCutOff).toBe(true);
