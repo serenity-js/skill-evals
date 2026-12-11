@@ -89,7 +89,13 @@ export class RunConditions {
         if (text === undefined) {
             throw new Error(`${ lockfile } isn't there: the project's preparation saves it`);
         }
-        const { packages = {} } = JSON.parse(text) as { packages?: Record<string, { resolved?: unknown, integrity?: unknown }> };
+        let packages: Record<string, { resolved?: unknown, integrity?: unknown }>;
+        try {
+            packages = (JSON.parse(text) as { packages?: typeof packages } | null)?.packages ?? {};
+        }
+        catch (error) {
+            throw new Error(`${ lockfile } isn't JSON: ${ (error as Error).message }`, { cause: error });
+        }
         return Object.fromEntries(Object.entries(packages)
             .filter(([ path, entry ]) => path.startsWith('node_modules/@serenity-js/') && typeof entry.resolved === 'string' && entry.resolved.startsWith('file:') && typeof entry.integrity === 'string')
             .map(([ path, entry ]) => [ path.slice('node_modules/'.length), entry.integrity as string ]));

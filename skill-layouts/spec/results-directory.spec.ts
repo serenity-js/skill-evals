@@ -139,7 +139,7 @@ describe('ResultsDirectory', () => {
         }, 'result.json')).toEqual([]);
     });
 
-    it("takes a checkout's path relative to the home directory, or an absolute one, outside it, and refuses one relative to anywhere else", () => {
+    it("takes a checkout's path relative to the home directory, or an absolute one, and refuses one relative to anywhere else", () => {
         const conditions = conditionsOf({ templateCommit: '1'.repeat(40), port: 4170 });
         const checkout = (path: string) => problemsIn(Conditions, { ...conditions, packages: { ...conditions.packages, checkouts: [ { path, commit: '9'.repeat(40) } ] } }, 'conditions.json');
 

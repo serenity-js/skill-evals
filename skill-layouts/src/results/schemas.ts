@@ -108,9 +108,9 @@ export type RunRecord = z.infer<typeof RunRecord>;
 const integrities = z.record(aString, aString, { error: 'an object' });
 
 /**
- * A checkout's path: from the home directory to a directory in it, so that the results name nobody's, or absolute, for
- * one outside it, such as a worktree in /tmp or a CI checkout, which names no one's home; never relative to anything
- * else, nor the home directory itself
+ * A checkout's path: from the home directory to a directory in it, so that the results name nobody, or absolute, for
+ * one outside it, such as a worktree in /tmp or a CI checkout; never relative to anything else, nor `.`, the home
+ * directory itself
  */
 function isACheckoutPath(path: string): boolean {
     const normalised = posix.normalize(path.replaceAll('\\', '/'));
@@ -123,7 +123,7 @@ function isACheckoutPath(path: string): boolean {
 
 /** Where the packages the runs installed came from, and each installed tarball's npm integrity hash */
 export const PackageSourceRecord = z.discriminatedUnion('kind', [
-    // a checkout's path is relative to the home directory, so the results name nobody's, or absolute, outside it
+    // a checkout's path is relative to the home directory, so the results name nobody, or absolute, outside it
     z.strictObject({ kind: z.literal('checkouts'), checkouts: z.array(z.strictObject({ path: aString.refine(isACheckoutPath, { error: 'a path relative to the home directory, or an absolute one' }), commit }, { error: 'an object' }), { error: 'a list' }), tarballs: integrities }),
     z.strictObject({ kind: z.literal('workspace'), root: aString, commit, tarballs: integrities }),
     z.strictObject({ kind: z.literal('registry'), versions: z.record(aString, aString, { error: 'an object' }), tarballs: integrities }),

@@ -106,7 +106,11 @@ describe("what a results directory's runs evaluated", () => {
         expect(() => conditions().of({ ...evaluated, template: { ...evaluated.template, commit: '0123456' } })).toThrow(/templates.*a commit, as 40 hex digits/);
     });
 
-    it("refuse a lockfile the project's preparation didn't save", () => {
+    it("refuse a lockfile the project's preparation didn't save, or that isn't JSON, naming it", () => {
         expect(() => conditions({ filesystem: new MemoryFilesystem() }).of(evaluated)).toThrow(`${ lockfile } isn't there: the project's preparation saves it`);
+
+        const truncated = new MemoryFilesystem();
+        truncated.writeFile(lockfile, savedLockfile.slice(0, 40));
+        expect(() => conditions({ filesystem: truncated }).of(evaluated)).toThrow(`${ lockfile } isn't JSON`);
     });
 });

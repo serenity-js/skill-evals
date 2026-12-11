@@ -46,8 +46,7 @@ describe("a directory's commit", () => {
 
         commitOf(recording, {})(root, '--output=/tmp/x');
 
-        const args = given[0];
-        expect(args.indexOf('--end-of-options')).toBe(args.indexOf('--output=/tmp/x^{commit}') - 1);
+        expect(given[0].slice(-2)).toEqual([ '--end-of-options', '--output=/tmp/x^{commit}' ]);
     });
 
     it('is none in a repository without a commit yet', () => {
