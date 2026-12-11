@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, problemsWithLinkedSkills, shippedSkillDirectories, SKILLS_SYNC, withoutSkills, withTarballs } from '../src/project.ts';
+import { addedLinesOf, AGENT_SKILL_DIRECTORIES, copiesOf, installDependencies, lockfileWithout, problemsWithLinkedSkills, shippedSkillDirectories, SKILLS_SYNC, withoutSkills, withTarballs } from '../src/project.ts';
 
 describe('withTarballs', () => {
 
@@ -268,6 +268,59 @@ describe('installDependencies', () => {
 
         expect(commands).toEqual([ 'npm ci' ]);
         expect(readFileSync(join(project, 'package-lock.json'), 'utf8')).toBe('{ "resolved": "the first time" }');
+    });
+});
+
+describe('the lockfile of the project without skills', () => {
+
+    let root: string;
+    const packed = (name: string) => join(root, 'work', 'tarballs', 'packed', name);
+    const repacked = (name: string) => join(root, 'work', 'tarballs', 'without-skills', name);
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-lockfile-'));
+        mkdirSync(join(root, 'work', 'tarballs', 'without-skills'), { recursive: true });
+        // core repacked without its skills, rest copied as it was packed
+        writeFileSync(repacked('serenity-js-core-3.0.0.tgz'), 'core, without its skills');
+        writeFileSync(repacked('serenity-js-rest-3.0.0.tgz'), 'rest, as it was packed');
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    /** A lockfile as npm saves one for the project with skills: the packed tarballs, by their paths from it, and a dependency from the registry */
+    const withSkills = {
+        name: 'greeter',
+        lockfileVersion: 3,
+        packages: {
+            // the project's own dependencies as its manifest names them, by their absolute paths, and the tarballs npm
+            // installed by their paths from the project
+            '': { name: 'greeter', dependencies: { '@serenity-js/core': 'file:/work/tarballs/packed/serenity-js-core-3.0.0.tgz', '@serenity-js/rest': 'file:/work/tarballs/packed/serenity-js-rest-3.0.0.tgz', 'mocha': '^11.0.0' } },
+            'node_modules/@serenity-js/core': { version: '3.0.0', resolved: 'file:../../../tarballs/packed/serenity-js-core-3.0.0.tgz', integrity: 'sha512-core-with-skills', license: 'Apache-2.0' },
+            'node_modules/@serenity-js/rest': { version: '3.0.0', resolved: 'file:../../../tarballs/packed/serenity-js-rest-3.0.0.tgz', integrity: 'sha512-rest', license: 'Apache-2.0' },
+            'node_modules/mocha': { version: '11.0.0', resolved: 'https://registry.npmjs.org/mocha/-/mocha-11.0.0.tgz', integrity: 'sha512-mocha' },
+        },
+    };
+    const integrityOf = (path: string) => `sha512-${ createHash('sha512').update(readFileSync(path)).digest('base64') }`;
+
+    it("is the project with skills', with each package from the tarball repacked without its skills, so both conditions install the same third-party versions", () => {
+        const without = JSON.parse(lockfileWithout(JSON.stringify(withSkills), {
+            '@serenity-js/core': [ packed('serenity-js-core-3.0.0.tgz'), repacked('serenity-js-core-3.0.0.tgz') ],
+            '@serenity-js/rest': [ packed('serenity-js-rest-3.0.0.tgz'), repacked('serenity-js-rest-3.0.0.tgz') ],
+        }));
+
+        expect(without).toEqual({
+            ...withSkills,
+            packages: {
+                '': { name: 'greeter', dependencies: { '@serenity-js/core': 'file:/work/tarballs/without-skills/serenity-js-core-3.0.0.tgz', '@serenity-js/rest': 'file:/work/tarballs/without-skills/serenity-js-rest-3.0.0.tgz', 'mocha': '^11.0.0' } },
+                'node_modules/@serenity-js/core': { version: '3.0.0', resolved: 'file:../../../tarballs/without-skills/serenity-js-core-3.0.0.tgz', integrity: integrityOf(repacked('serenity-js-core-3.0.0.tgz')), license: 'Apache-2.0' },
+                'node_modules/@serenity-js/rest': { version: '3.0.0', resolved: 'file:../../../tarballs/without-skills/serenity-js-rest-3.0.0.tgz', integrity: integrityOf(repacked('serenity-js-rest-3.0.0.tgz')), license: 'Apache-2.0' },
+                'node_modules/mocha': withSkills.packages['node_modules/mocha'],
+            },
+        });
+    });
+
+    it("refuses a lockfile that doesn't install a package from its packed tarball, which its project without skills would then install from somewhere else", () => {
+        expect(() => lockfileWithout(JSON.stringify(withSkills), { '@serenity-js/mocha': [ packed('serenity-js-mocha-3.0.0.tgz'), repacked('serenity-js-mocha-3.0.0.tgz') ] }))
+            .toThrow("the lockfile of the project with skills doesn't install @serenity-js/mocha from its tarball, serenity-js-mocha-3.0.0.tgz");
     });
 });
 

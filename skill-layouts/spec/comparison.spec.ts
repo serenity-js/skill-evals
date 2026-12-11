@@ -60,6 +60,14 @@ describe('the comparison of the conditions, with skills and without', () => {
         expect(Comparison.of(runs('kiro', { correct: 1, of: 1 }), []).toMarkdown()).not.toContain('Every agent answered');
     });
 
+    it('counts only the cases, agents and repeats that ran in both conditions, and lists the runs without their pair in the other', () => {
+        const comparison = Comparison.of(runs('kiro', { correct: 3, of: 3 }), runs('kiro', { correct: 0, of: 2, skills: false }).map(record => ({ ...record, id: `${ record.id }-without` })));
+
+        expect(comparison.byAgent.get('kiro')!.correct).toEqual({ withSkills: { count: 2, of: 2 }, withoutSkills: { count: 0, of: 2 }, points: 100 });
+        expect(comparison.unpaired).toEqual([ { id: 'kiro-2', agent: 'kiro', case: 'case-2', repeat: 1, condition: 'with-skills' } ]);
+        expect(comparison.toMarkdown()).toContain('- kiro-2: kiro on case-2, repeat 1, with skills');
+    });
+
     it('is JSON too, by agent', () => {
         const json = JSON.parse(JSON.stringify(Comparison.of(withSkills, withoutSkills)));
 

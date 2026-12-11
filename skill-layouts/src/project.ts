@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Builds what the references are checked in, and what the runs are to start from: tarballs of the Serenity/JS
 // packages, and a copy of the Mocha template that installs them, with the skills linked for Kiro and Copilot as
 // `npx skills` links them.
@@ -282,6 +283,42 @@ export function checkTemplateCommit(template: string, commit: string): void {
     catch {
         throw new Error(`${ template } doesn't have commit ${ commit }, which config.json pins: fetch it, e.g. with git fetch origin, or git fetch origin pull/<number>/head for a pull request that isn't merged yet`);
     }
+}
+
+/**
+ * The lockfile of the project without skills, `lockfile` being the one npm saved for the project with skills: the same,
+ * but for each of `tarballs`' packages, installed from its tarball repacked without its skills, as `[ packed,
+ * repacked ]` name the two, and with the repacked one's integrity. So npm ci installs the project without skills with the
+ * very third-party versions the project with skills got, and only the skills differ between the two conditions.
+ */
+export function lockfileWithout(lockfile: string, tarballs: Record<string, readonly [ string, string ]>): string {
+    const parsed = JSON.parse(lockfile) as { packages: Record<string, Record<string, unknown>> };
+    const tail = (path: string) => `${ basename(dirname(path)) }/${ basename(path) }`;
+    for (const [ name, [ packed, repacked ] ] of Object.entries(tarballs)) {
+        const resolved = parsed.packages[`node_modules/${ name }`]?.resolved;
+        if (typeof resolved !== 'string' || ! resolved.startsWith('file:') || ! resolved.endsWith(`/${ tail(packed) }`)) {
+            throw new Error(`the lockfile of the project with skills doesn't install ${ name } from its tarball, ${ basename(packed) }`);
+        }
+        const integrity = `sha512-${ createHash('sha512').update(readFileSync(repacked)).digest('base64') }`;
+        // the packed tarball's path, however npm wrote it: relative to the project in an entry's resolved, and as the
+        // manifest has it, absolute, in the project's own dependencies
+        const swapped = (specifier: unknown) => typeof specifier === 'string' && specifier.startsWith('file:') && specifier.endsWith(`/${ tail(packed) }`)
+            ? `${ specifier.slice(0, -tail(packed).length) }${ tail(repacked) }`
+            : specifier;
+        for (const entry of Object.values(parsed.packages)) {
+            if (entry.resolved === resolved) {
+                entry.resolved = swapped(resolved);
+                entry.integrity = integrity;
+            }
+            for (const field of [ 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies' ]) {
+                const dependencies = entry[field] as Record<string, unknown> | undefined;
+                for (const [ dependency, specifier ] of Object.entries(dependencies ?? {})) {
+                    dependencies![dependency] = swapped(specifier);
+                }
+            }
+        }
+    }
+    return `${ JSON.stringify(parsed, null, 2) }\n`;
 }
 
 /**

@@ -9,7 +9,7 @@ import type { StartAgent } from '../src/agent-runs.ts';
 import { ToolDirectories } from '../src/agent-tools.ts';
 import { NOT_INSTALLED } from '../src/agents/index.ts';
 import type { ServerRequest } from '../src/api-server.ts';
-import { installingSaid, type RunArguments, runCases, type RunCasesDependencies, runTemporaryDirectory } from '../src/commands/run.ts';
+import { installingSaid, preparedProjects, type RunArguments, runCases, type RunCasesDependencies, runTemporaryDirectory } from '../src/commands/run.ts';
 import type { Config } from '../src/config.ts';
 import { nodeFilesystem } from '../src/filesystem.ts';
 import type { Randomness } from '../src/plan.ts';
@@ -50,6 +50,55 @@ describe('what run says as it prepares the project', () => {
         expect(installingSaid(template, [ '/clone/packages/core/skills', '/clone/packages/mocha/skills', '/clone/packages/rest/skills' ]))
             .toBe('installing the packages into a copy of /templates/mocha, at abc1234, with the skills core, mocha and rest ship');
         expect(installingSaid(template, [])).toBe('installing the packages into a copy of /templates/mocha, at abc1234: none of them ships a skill');
+    });
+});
+
+describe("each condition's project", () => {
+
+    let root: string;
+    let done: string[];
+    const template = { directory: '/templates/mocha', commit: 'abc1234' };
+    const packed = { commit: '9'.repeat(40), tarballs: { '@serenity-js/core': '/work/tarballs/packed/serenity-js-core-3.0.0.tgz' } };
+
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'skill-layouts-projects-'));
+        done = [];
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    const projects = () => preparedProjects({ serenityJs: '/clone', work: '/work' }, () => undefined, {
+        checkCommit: () => undefined,
+        pack: () => (done.push('pack'), packed),
+        repack: () => (done.push('repack'), { '@serenity-js/core': '/work/tarballs/without-skills/serenity-js-core-3.0.0.tgz' }),
+        lockfileWithout: (lockfile, tarballs) => `${ lockfile } without ${ Object.entries(tarballs).map(([ name, [ from, to ] ]) => `${ name } ${ from } ${ to }`).join() }`,
+        prepare: (_template, tarballs, _work, savedLockfile, { name }) => {
+            done.push(`prepare ${ name } ${ Object.values(tarballs).join() }${ existsSync(savedLockfile) ? ` from ${ readFileSync(savedLockfile, 'utf8') }` : '' }`);
+            if (! existsSync(savedLockfile)) {
+                mkdirSync(dirname(savedLockfile), { recursive: true });
+                writeFileSync(savedLockfile, `the ${ name } lockfile`);
+            }
+            return `/work/projects/${ name }/project`;
+        },
+    });
+
+    it('packs the packages once, and installs the project without skills from the lockfile the project with skills saved, so both get the same third-party versions', () => {
+        const prepare = projects();
+
+        prepare('with-skills', template, join(root, 'with-skills', 'package-lock.json'));
+        prepare('without-skills', template, join(root, 'without-skills', 'package-lock.json'));
+
+        expect(done).toEqual([
+            'pack',
+            'prepare with-skills /work/tarballs/packed/serenity-js-core-3.0.0.tgz',
+            'repack',
+            'prepare without-skills /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz from the with-skills lockfile without @serenity-js/core /work/tarballs/packed/serenity-js-core-3.0.0.tgz /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz',
+        ]);
+    });
+
+    it('resolves the dependencies of the project without skills itself when there is no project with skills', () => {
+        projects()('without-skills', template, join(root, 'without-skills', 'package-lock.json'));
+
+        expect(done).toEqual([ 'pack', 'repack', 'prepare without-skills /work/tarballs/without-skills/serenity-js-core-3.0.0.tgz' ]);
     });
 });
 
@@ -185,6 +234,13 @@ describe('the run command', { timeout: 30_000 }, () => {
             ]);
             expect([ resultsOf('with-skills').hasResult('aaaa0001'), resultsOf('without-skills').hasResult('aaaa0002') ]).toEqual([ true, true ]);
             expect(serverLogs).toEqual([ join(args.out, 'server.jsonl') ]);
+        });
+
+        it('prepares the project with skills first, whichever condition goes first, so the project without skills can install from its lockfile', async () => {
+            await runCases({ ...bothConditions(), conditions: [ 'without-skills', 'with-skills' ] }, dependencies());
+
+            expect(prepared.map(({ condition }) => condition)).toEqual([ 'with-skills', 'without-skills' ]);
+            expect(resultsOf('without-skills').plan()!.map(({ order }) => order)).toEqual([ 1 ]);
         });
 
         it("says in each condition's conditions.json whether the packages shipped their skills, and gives the runs without them nothing to load", async () => {

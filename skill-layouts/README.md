@@ -167,10 +167,11 @@ since `conditions.json` names the commit the packages were packed from, before i
 
 It packs the packages once, and prepares a project for each condition: it installs them into a copy of the template at
 the projects' commit, and links their skills with `npx skills`, as a user would, or, without skills, installs them as
-they were repacked, with nothing to link. It installs them, and runs `npx skills`, with the basics of your environment
-and your proxies and certificate authorities, a proxy's URL with any password it holds, but none of your environment's
-credentials, the agents' included, nor its `npm_config_*` settings, in any case: npm reads yours from `~/.npmrc`. It
-takes a fingerprint of each project then.
+they were repacked, with nothing to link, from the lockfile the project with skills saved, with only the repacked
+tarballs and their integrity changed in it, so both conditions get the same third-party versions. It installs them, and
+runs `npx skills`, with the basics of your environment and your proxies and certificate authorities, a proxy's URL with
+any password it holds, but none of your environment's credentials, the agents' included, nor its `npm_config_*`
+settings, in any case: npm reads yours from `~/.npmrc`. It takes a fingerprint of each project then.
 
 Each run is refused unless the project still has that fingerprint, since an earlier run's agent may have changed it.
 Once one has, every later run is refused, and the error names each. Otherwise the run gets a copy of the project, with
@@ -310,10 +311,11 @@ model and version. Once the runs have all been tried, or the evaluation stopped 
 `summary.json` and `summary.md`, the statistics of the runs it scored, agent by agent: among them, how many sent their
 tests to another host than the local API server, and how many of a case that needs no skill file read one, neither of
 which counts against a run. With both conditions, it saves their comparison too, in `comparison.json` and
-`comparison.md`: each agent's correct runs and conventions with skills and without, the difference in points, n/a where
-a condition has no run to count, and whether it loaded the right skills. The comparison flags an agent whose models or
-version differ between the conditions, as its runs' records have them, since the difference would then be the model's as
-much as the skills'.
+`comparison.md`: over the case, agent and repeat combinations that ran in both, each agent's correct runs and
+conventions with skills and without, the difference in points, n/a where a condition has no run to count, and whether it
+loaded the right skills. The comparison flags an agent whose models or version differ between the conditions, as its
+runs' records have them, since the difference would then be the model's as much as the skills'. It lists the runs whose
+pair in the other condition didn't run, as when the evaluation stopped between the two, apart, uncounted.
 
 ## The local API server
 
