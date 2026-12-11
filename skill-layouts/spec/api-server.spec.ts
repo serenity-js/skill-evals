@@ -73,7 +73,7 @@ describe('the local API server', () => {
             expect(response).toEqual({ status: 400, type: 'text/html; charset=utf-8', body: 'Error: Unexpected end of expression (char 4)' });
         });
 
-        it('says "Error: " for any of math.js\'s errors, whatever its type', async () => {
+        it(`says "Error: " for any of math.js's errors, whatever its type`, async () => {
             const response = await call(`${ server.urls.mathjs }?expr=${ encodeURIComponent('[1, 2][5]') }`);
 
             // an IndexError, which String() would give as "IndexError: …"

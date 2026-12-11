@@ -213,8 +213,8 @@ describe('problemsIn', () => {
         const hashes = { request: `sha256:${ 'a'.repeat(64) }`, rules: `sha256:${ 'a'.repeat(64) }` };
 
         expect(problemsIn(Conditions, { ...conditions, specs: { commit: null, cases: { '..': hashes, '': hashes } } }, 'conditions.json')).toEqual([
-            'conditions.json: specs.cases has the key "..", which isn\'t a name, without a slash, and not . or ..',
-            'conditions.json: specs.cases has the key "", which isn\'t a name, without a slash, and not . or ..',
+            `conditions.json: specs.cases has the key "..", which isn't a name, without a slash, and not . or ..`,
+            `conditions.json: specs.cases has the key "", which isn't a name, without a slash, and not . or ..`,
         ]);
         expect(problemsIn(Conditions, { ...conditionsOf({ templateCommit: 'abc', port: 4170 }) }, 'conditions.json'))
             .toEqual([ 'conditions.json: templates["https://github.com/serenity-js/serenity-js-mocha-template"] is "abc", not a commit, as 40 hex digits' ]);

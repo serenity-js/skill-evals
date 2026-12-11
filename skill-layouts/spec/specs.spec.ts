@@ -271,7 +271,7 @@ describe('a specs directory', () => {
                 json['ignored.paths'] = [];
             }), [
                 'projects/greeter/project.json: directories is null, not an object',
-                'projects/greeter/project.json: ["ignored.paths"] isn\'t a field it takes: template, replacements, directories, ignored',
+                `projects/greeter/project.json: ["ignored.paths"] isn't a field it takes: template, replacements, directories, ignored`,
             ] ],
             [ "project.json's paths aren't inside the project", () => editJson('projects/greeter/project.json', json => {
                 json.directories = { SHARED_DIR: '../shared', ROOT_DIR: '.', ABSOLUTE_DIR: '/tmp/visitors', EMPTY_DIR: '' };
@@ -355,7 +355,7 @@ describe('a specs directory', () => {
             [ "rule.yml isn't what the harness takes", () => edit('rules/strict-equality/rule.yml', content => content
                 .replace('id: strict-equality', 'id: loose-equality')
                 .replace('language: TypeScript', 'language: JavaScript\nfix: $A === $B')), [
-                'rules/strict-equality/rule.yml: id is "loose-equality", not strict-equality, the rule\'s directory',
+                `rules/strict-equality/rule.yml: id is "loose-equality", not strict-equality, the rule's directory`,
                 'rules/strict-equality/rule.yml: language is "JavaScript", not TypeScript',
                 "rules/strict-equality/rule.yml: fix isn't allowed: a rule finds code, and changes none",
             ] ],
@@ -366,7 +366,7 @@ describe('a specs directory', () => {
                 expect.stringMatching(/^rules\/strict-equality\/applies\.yml: ast-grep can't use its rule: .*Kind `binary_expresion` is invalid/),
             ] ],
             [ "applies.yml's id isn't the rule's", () => edit('rules/strict-equality/applies.yml', content => content.replace('strict-equality.applies', 'strict-equality')), [
-                'rules/strict-equality/applies.yml: id is "strict-equality", not strict-equality.applies, the rule\'s directory and .applies',
+                `rules/strict-equality/applies.yml: id is "strict-equality", not strict-equality.applies, the rule's directory and .applies`,
             ] ],
             [ 'a rule has applies.yml without rule.yml', () => write('rules/descriptive-names/applies.yml', 'id: descriptive-names.applies\nlanguage: TypeScript\nrule:\n  kind: identifier\n'), [
                 'rules/descriptive-names has applies.yml, but no rule.yml: a pattern rule has both, and a rule without patterns has README.md only',

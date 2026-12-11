@@ -112,7 +112,7 @@ describe('ShellCommand', () => {
             [ 'cd with a newline',               'cd .kiro/skills\ncat serenity-js-screenplay/SKILL.md',                                      [ 'serenity-js-screenplay/SKILL.md' ] ],
             [ 'a quoted directory with a space', 'cd "/work/my runs/.kiro/skills/serenity-js-screenplay"; cat tasks.md',                   [ 'serenity-js-screenplay/tasks.md' ] ],
             [ 'a cd in a subshell, which reverts when it closes', '(cd .kiro/skills/serenity-js-screenplay && cat SKILL.md); cat .kiro/skills/serenity-js-screenplay/references/tasks.md', [ 'serenity-js-screenplay/SKILL.md', 'serenity-js-screenplay/references/tasks.md' ] ],
-            [ 'a quoted directory and file',     'cd ".kiro/skills/serenity-js-screenplay" && cat \'references/tasks.md\'',                     [ 'serenity-js-screenplay/references/tasks.md' ] ],
+            [ 'a quoted directory and file',     `cd ".kiro/skills/serenity-js-screenplay" && cat 'references/tasks.md'`,                     [ 'serenity-js-screenplay/references/tasks.md' ] ],
         ])('resolves the files a command reads after %s against the directory it changed to', (_, command, expected) => {
             expect(skillFilesIn(command, skills)).toEqual(expected);
         });
