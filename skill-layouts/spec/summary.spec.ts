@@ -123,6 +123,27 @@ describe('Summary', () => {
         expect(Object.keys(statsOf(Summary.of(unread), 'kiro').byModel)).toEqual([ '', 'claude-sonnet-5.5' ]);
     });
 
+    it('counts, by agent, the runs that sent their tests to another host than the local API server, which only named them', () => {
+        const sent = runs('kiro', { correct: 18 }).map((record, index) => index < 3 ? { ...record, environment: { ...record.environment, testsSentTo: [ 'api.mathjs.org' ] } } : record);
+        const summary = Summary.of([ ...sent, ...runs('copilot', { correct: 18 }) ]);
+
+        expect([ statsOf(summary, 'kiro').testsSentElsewhere, statsOf(summary, 'copilot').testsSentElsewhere ]).toEqual([ 3, 0 ]);
+        expect(summary.toMarkdown()).toContain('| kiro | 3 | 0 |');
+        expect(summary.toMarkdown()).toContain('| copilot | 0 | 0 |');
+    });
+
+    it("counts, by agent, the runs of cases that need no skill file that read one, which isn't wrong, and which their loading leaves out", () => {
+        const needingNone = runs('copilot', { correct: 18 }).map((record, index) => index < 2
+            ? { ...record, loading: { verdict: 'n/a' as const, why: 'the case needs no skill file; the run read 1 skill file', needed: [], read: [ 'serenity-js-screenplay/SKILL.md' ], missing: [], unshipped: [] } }
+            : index < 5 ? { ...record, loading: { verdict: 'n/a' as const, why: 'the case needs no skill file; the run read none', needed: [], read: [], missing: [], unshipped: [] } } : record);
+        // a run whose packages shipped none of the files its case needs read what it could, which isn't a needless read
+        const unshipped = { ...needingNone[6], loading: { verdict: 'n/a' as const, why: '', needed: [], read: [ 'serenity-js-screenplay/SKILL.md' ], missing: [], unshipped: [ '@serenity-js/mocha/serenity-js-writing-tests/SKILL.md' ] } };
+        const summary = Summary.of([ ...needingNone.slice(0, 6), unshipped, ...needingNone.slice(7) ]);
+
+        expect(statsOf(summary, 'copilot').readSkillsNotNeeded).toBe(2);
+        expect(summary.toMarkdown()).toContain('| copilot | 0 | 2 |');
+    });
+
     it('reports conventions for the correct runs on their own', () => {
         expect(statsOf(kiro, 'kiro').conventionsOfCorrect).toEqual({ count: 108, of: 180 });
     });

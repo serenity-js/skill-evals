@@ -28,7 +28,7 @@ describe('a specs directory', () => {
 
         const hashes = () => read(copy).requestHashes(hashOf);
 
-        it("hash each case's prompt, reference solution and starting project, and nothing else of the specs", () => {
+        it("hash each case's prompt, definition, reference solution and starting project, and nothing else of the specs", () => {
             const before = hashes();
             writeFileSync(join(copy, 'rules', 'strict-equality', 'README.md'), 'changed\n');
 
@@ -41,6 +41,7 @@ describe('a specs directory', () => {
             [ 'its prompt', 'cases/greet-a-visitor/prompt.md' ],
             [ 'its reference solution', 'cases/greet-a-visitor/expected/src/greeting.ts' ],
             [ 'its project', 'projects/greeter/project.json' ],
+            [ 'its definition, such as the skill files it needs', 'cases/greet-a-visitor/case.json' ],
         ])('change when %s changes', (_, file) => {
             const before = hashes();
             writeFileSync(join(copy, file), `${ readFileSync(join(copy, file), 'utf8') } `);

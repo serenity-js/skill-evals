@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -103,6 +104,8 @@ describe('the run command', { timeout: 30_000 }, () => {
             const project = join(root, 'prepared');
             mkdirSync(join(project, 'node_modules'), { recursive: true });
             writeFileSync(join(project, 'package.json'), `${ JSON.stringify(template, null, 2) }\n`);
+            mkdirSync(dirname(lockfile), { recursive: true });
+            writeFileSync(lockfile, JSON.stringify({ packages: { 'node_modules/@serenity-js/core': { resolved: 'file:../tarballs/serenity-js-core.tgz', integrity: 'sha512-core' } } }));
             return project;
         },
         withServer: (log, use) => (serverLogs.push(log), use({ urls: { mathjs: 'http://127.0.0.1:4170/v4/', frankfurter: 'http://127.0.0.1:4170/v1' }, requests: () => [ ...requests ] })),
@@ -110,6 +113,10 @@ describe('the run command', { timeout: 30_000 }, () => {
         temporaryDirectory: id => join(root, 'tmp', id),
         startAgent: agent,
         versionOf: agent => `${ agent } 1.0.0`,
+        // the clone at its HEAD, and the template's commit, as the projects name it, in full
+        commitOf: (directory, revision = 'HEAD') => directory === args.serenityJs && revision === 'HEAD' ? '9'.repeat(40)
+            : directory === args.template && '0123456789abcdef0123456789abcdef01234567'.startsWith(revision) ? '0123456789abcdef0123456789abcdef01234567' : undefined,
+        hashOf: path => `sha256:${ createHash('sha256').update(path).digest('hex') }`,
         locate: () => undefined,
         checkPort: async () => {
             checks.push('port');
@@ -132,7 +139,7 @@ describe('the run command', { timeout: 30_000 }, () => {
         specs = join(root, 'specs');
         cpSync(FIXTURE, specs, { recursive: true });
         mkdirSync(join(root, 'user-home'));
-        args = { specs, serenityJs: join(root, 'serenity-js'), out: join(root, 'out'), template: join(root, 'template'), work: join(root, 'work'), agents: [ 'kiro', 'copilot' ], repeats: 2, cases: undefined };
+        args = { specs, serenityJs: join(root, 'user-home', 'serenity-js'), out: join(root, 'out'), template: join(root, 'template'), work: join(root, 'work'), agents: [ 'kiro', 'copilot' ], repeats: 2, cases: undefined };
         prepared = [];
         started = [];
         serverLogs = [];
@@ -298,6 +305,117 @@ describe('the run command', { timeout: 30_000 }, () => {
         await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ startAgent: cut, log: message => logged.push(message) }));
 
         expect(logged).toContain('1/1 aaaa0001: kiro on greet-a-visitor, scored: correct, its loading n/a, and 0 of the 0 rules that apply to its change passed, from a stream cut off at its last line');
+    });
+
+    it('saves what the runs evaluate in conditions.json before any agent starts, and the summary of the runs it scored once they have all been tried', async () => {
+        const results = new ResultsDirectory(args.out, nodeFilesystem());
+        const conditionsAtStart: boolean[] = [];
+        const noting: StartAgent = async (command, agentArgs, options) => (conditionsAtStart.push(results.conditions() !== undefined), agent(command, agentArgs, options));
+
+        await runCases(args, dependencies({ startAgent: noting }));
+
+        expect(conditionsAtStart).toEqual([ true, true, true, true ]);
+        expect(results.conditions()).toMatchObject({
+            packages: { kind: 'checkouts', checkouts: [ { path: 'serenity-js', commit: '9'.repeat(40) } ], tarballs: { '@serenity-js/core': 'sha512-core' } },
+            skills: { shipped: true },
+            specs: { commit: null, cases: { 'greet-a-visitor': {} } },
+            templates: { 'https://github.com/example/greeter-template': '0123456789abcdef0123456789abcdef01234567' },
+            apiServer: { port: 4170 },
+            agents: { kiro: { model: 'claude-sonnet-5.5', version: 'kiro 1.0.0' }, copilot: { model: 'auto', version: 'copilot 1.0.0' } },
+        });
+        const summary = JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8'));
+        expect([ summary.runs, summary.byAgent.kiro.runs, summary.byAgent.copilot.runs ]).toEqual([ 4, 2, 2 ]);
+        expect(readFileSync(join(args.out, 'summary.md'), 'utf8')).toContain('4 runs.');
+    });
+
+    it("names the template's commit in full in conditions.json, though the projects name it abbreviated", async () => {
+        const definition = join(specs, 'projects', 'greeter', 'project.json');
+        writeFileSync(definition, readFileSync(definition, 'utf8').replace('0123456789abcdef0123456789abcdef01234567', '0123456'));
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies());
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.templates).toEqual({ 'https://github.com/example/greeter-template': '0123456789abcdef0123456789abcdef01234567' });
+    });
+
+    it("fails when it couldn't save the summary, though every run went well, rather than leave results without one", async () => {
+        const unreadable = nodeFilesystem();
+        const readFile = unreadable.readFile.bind(unreadable);
+        unreadable.readFile = path => path.endsWith(join('aaaa0001', 'result.json')) ? '{ not json' : readFile(path);
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ filesystem: unreadable }))).rejects.toThrow(/^couldn't save the summary: .*aaaa0001\/result\.json isn't JSON/);
+    });
+
+    it("says why it couldn't save the summary, and still says what went wrong with the runs", async () => {
+        const unreadable = nodeFilesystem();
+        const readFile = unreadable.readFile.bind(unreadable);
+        unreadable.readFile = path => path.endsWith(join('aaaa0001', 'result.json')) ? '{ not json' : readFile(path);
+        const logged: string[] = [];
+        const unscorable: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            if (options.cwd.endsWith('aaaa0002')) {
+                writeFileSync(options.stdout, `${ testedStream.split('\n')[0] }\n{"type":\n${ testedStream.split('\n').slice(1).join('\n') }`);
+            }
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ filesystem: unreadable, startAgent: unscorable, log: message => logged.push(message) }))).rejects.toThrow("1 of 2 runs couldn't be scored: aaaa0002");
+        expect(logged.find(message => message.startsWith("couldn't save the summary"))).toMatch(/aaaa0001\/result\.json isn't JSON/);
+    });
+
+    it("saves no plan when it can't say what the runs would evaluate, so the results are never runs without their conditions", async () => {
+        const withoutLockfile: RunCasesDependencies['prepare'] = (from, lockfile) => {
+            const project = dependencies().prepare(from, lockfile);
+            rmSync(lockfile);
+            return project;
+        };
+
+        await expect(runCases(args, dependencies({ prepare: withoutLockfile }))).rejects.toThrow("isn't there: the project's preparation saves it");
+
+        expect(existsSync(join(args.out, ResultsDirectory.planFile))).toBe(false);
+        expect(started).toEqual([]);
+    });
+
+    it('names the commit the clone was at as the packages were packed from it, not one it moved to while the project was prepared', async () => {
+        let packed = false;
+        const preparing: RunCasesDependencies['prepare'] = (from, lockfile) => (packed = true, dependencies().prepare(from, lockfile));
+        const commitOf = (directory: string, revision = 'HEAD') => directory === args.serenityJs ? (packed ? '9' : '8').repeat(40) : directory === args.template ? revision : undefined;
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ prepare: preparing, commitOf }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.packages).toMatchObject({ checkouts: [ { commit: '8'.repeat(40) } ] });
+    });
+
+    it('saves the summary of the runs it scored when something other than a stop fails it, such as the local API server', async () => {
+        const failing: RunCasesDependencies['withServer'] = (log, use) => dependencies().withServer(log, use).then(() => {
+            throw new Error('the local API server stopped');
+        });
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ withServer: failing }))).rejects.toThrow('the local API server stopped');
+
+        expect(JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8')).runs).toBe(1);
+    });
+
+    it('saves the summary of the runs it scored when it stops, too', async () => {
+        const otherModel: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            if (options.cwd.endsWith('aaaa0002')) {
+                writeFileSync(options.stdout, testedStream.replace('claude-sonnet-5.5', 'claude-haiku-4.5'));
+            }
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ startAgent: otherModel }))).rejects.toThrow(StopsTheEvaluation);
+
+        expect(JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8')).runs).toBe(1);
+    });
+
+    it('names a --serenity-js outside the home directory as it is, as a worktree in /tmp or a CI checkout is', async () => {
+        const outside = join(root, 'serenity-js');
+        const commitOf = (directory: string, revision = 'HEAD') => directory === outside ? '8'.repeat(40) : directory === args.template ? revision.padEnd(40, '0') : undefined;
+
+        await runCases({ ...args, serenityJs: outside, agents: [ 'kiro' ], repeats: 1 }, dependencies({ commitOf }));
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.packages).toMatchObject({ checkouts: [ { path: outside, commit: '8'.repeat(40) } ] });
     });
 
     it("refuses to start where the harness can't sandbox its checks, before it prepares anything", async () => {

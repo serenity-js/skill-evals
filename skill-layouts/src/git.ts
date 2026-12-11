@@ -32,3 +32,20 @@ export const isGitEntry = (name: string): boolean => name.toLowerCase() === '.gi
 /** Why a .git at `path` is refused */
 export const gitEntryProblem = (path: string): string =>
     `${ path } is a .git, which a specs directory may not have: git would take it for a repository's, and run what its configuration names`;
+
+/**
+ * The commit `revision` stands for, in full, in the repository `directory` is in, at its top or in a directory of it:
+ * HEAD, by default, or a commit SHA, abbreviated or not, as a project names its template's. Undefined when the
+ * directory is in no repository, or the repository has no such commit. git runs with GIT_SETTINGS and
+ * gitEnvironment's `env`, and takes the revision as one, never as an option.
+ */
+export function commitOf(run: (command: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv }) => string, env: NodeJS.ProcessEnv) {
+    return (directory: string, revision = 'HEAD'): string | undefined => {
+        try {
+            return run('git', [ ...GIT_SETTINGS, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ revision }^{commit}` ], { cwd: directory, env: gitEnvironment(env) }).trim() || undefined;
+        }
+        catch {
+            return undefined;
+        }
+    };
+}

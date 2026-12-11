@@ -4,10 +4,10 @@ What do coding agents do with the skills Serenity/JS packages ship? This harness
 cases, each a request an agent gets in a project, and rules, each a convention the skills teach, with pattern rules
 that check it in an agent's code.
 
-Today it checks a specs directory and the reference solutions of its cases, and runs Kiro CLI and GitHub Copilot CLI
-on the cases, with the skills the packages ship, saving what each run left, and scoring each run: whether its code
-compiles and passes the project's tests, which skill files its agent read, and what the pattern rules say of its
-change. Each condition's summary, and running the cases without the skills too, are to come next.
+Today it checks a specs directory and the reference solutions of its cases, and runs Kiro CLI and GitHub Copilot CLI on
+the cases, with the skills the packages ship, saving what each run left, and scoring each run: whether its code compiles
+and passes the project's tests, which skill files its agent read, and what the pattern rules say of its change, and
+summing the runs up, agent by agent. Running the cases without the skills too is to come next.
 
 The harness started as an evaluation of how a package should split its skills, which chose one skill per package for
 `@serenity-js/core`, in [serenity-js/serenity-js#3628](https://github.com/serenity-js/serenity-js/pull/3628).
@@ -158,7 +158,8 @@ pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/ser
 the evaluation, such as the models' load, falls on every agent and case alike. `--agents` takes `kiro`, `copilot` or
 both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't pass `validate`, or
 whose projects start from more than one template, a case they don't have, an agent that can't start, a port of the local
-API server that's in use, and an `--out` that has runs already, before it prepares anything.
+API server that's in use, an `--out` that has runs already, and a `--serenity-js` that isn't at a commit, since
+`conditions.json` names the commit the packages were packed from, before it prepares anything.
 
 It packs the packages, installs them into a copy of the template at the projects' commit, and links their skills with
 `npx skills`, as a user would. It installs them, and runs `npx skills`, with the basics of your environment and your
@@ -275,24 +276,32 @@ that exited with an error may have stopped before its work was done, and one who
 what it did.
 Its loading passes when it read every skill file its case needs that the packages the project installed ship. For a case
 that needs none, it's n/a, whatever the run read, which `loading.read` records: reading a skill the case didn't need
-isn't wrong, and the summary, which comes next, can count such reads. A stream names the files it read by the skill's
-directory and the file's path in it, whichever package ships the skill. A file the packages don't ship, as a clone from
-before a skill was written doesn't, is one the run couldn't have read: the verdict leaves it out, and `result.json`
-names it next to the verdict, as `loading.unshipped`. The loading is n/a when the packages ship none of the files the
-case needs. Before the runs start, `run` says which cases need skill files none of which the packages ship, and once
-they're done, which runs were scored without files the packages don't ship, and which files. Each pattern rule of the
-specs gets its verdict on what the run changed: the TypeScript files it added lines to, with those lines, as the diff's
-hunks count them, and the project's TypeScript files as the run started, each as the harness's repository of the run has
-it, so a link the agent left is no file of the run's, and nothing it points to is read. A rule without patterns isn't
-scored. A run whose agent made one of the project's `directories` a link out of the working copy, or whose agent, or
-whose code in one of the checks, replaced the working copy with a link, couldn't be scored: the harness neither empties
-nor checks what the link leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or
-inside another sandbox.
+isn't wrong, and the summary counts such reads. A stream names the files it read by the skill's directory and the file's
+path in it, whichever package ships the skill. A file the packages don't ship, as a clone from before a skill was
+written doesn't, is one the run couldn't have read: the verdict leaves it out, and `result.json` names it next to the
+verdict, as `loading.unshipped`. The loading is n/a when the packages ship none of the files the case needs. Before the
+runs start, `run` says which cases need skill files none of which the packages ship, and once they're done, which runs
+were scored without files the packages don't ship, and which files. Each pattern rule of the specs gets its verdict on
+what the run changed: the TypeScript files it added lines to, with those lines, as the diff's hunks count them, and the
+project's TypeScript files as the run started, each as the harness's repository of the run has it, so a link the agent
+left is no file of the run's, and nothing it points to is read. A rule without patterns isn't scored. A run whose agent
+made one of the project's `directories` a link out of the working copy, or whose agent, or whose code in one of the
+checks, replaced the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link
+leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
 
-The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
-[results format](#the-results-format). For now, `run` writes `plan.json`, the saved lockfile, the local API server's
-log and each run's `stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`, `result.json`, `reply.md`, `tsc.log` and
-`test.log`; `conditions.json` and the summary come next.
+The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the [results
+format](#the-results-format): `plan.json`, the saved lockfile, the local API server's log, and each run's
+`stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`, `result.json`, `reply.md`, `tsc.log` and `test.log`. Before the
+first run starts, it saves `conditions.json`, what the runs evaluate: the clone the packages were packed from, and the
+commit it was at as they were packed: by its path in your home directory, so the results name nobody, and by its full
+path outside it, as for a worktree in `/tmp` or a CI checkout, which names you only if the path does; and each package's
+integrity hash, as the saved lockfile installed it, which tells the build apart even when the clone has changes it
+hasn't committed; a hash of the skills the packages ship; the specs' commit, if they're in a repository, and a hash of
+each case's request, its prompt, `case.json`, reference solution and project, and of the rules; the template's commit,
+in full; the saved lockfile's hash; the local API server's port; and each agent's pinned model and version. Once the
+runs have all been tried, or the evaluation stopped or failed, it saves `summary.json` and `summary.md`, the statistics
+of the runs it scored, agent by agent: among them, how many sent their tests to another host than the local API server,
+and how many of a case that needs no skill file read one, neither of which counts against a run.
 
 ## The local API server
 

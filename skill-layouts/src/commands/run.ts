@@ -20,6 +20,8 @@ import { InstalledSkills } from '../installed-skills.ts';
 import { Planner, type Randomness } from '../plan.ts';
 import { checkTemplateCommit, packPackages, prepareProject, shippedSkillDirectories } from '../project.ts';
 import { ResultsDirectory } from '../results/results-directory.ts';
+import { Summary } from '../results/summary.ts';
+import { RunConditions } from '../run-conditions.ts';
 import { RunRepository } from '../run-repository.ts';
 import { RunScoring, StopsTheEvaluation } from '../run-scoring.ts';
 import { preflightProblems } from '../runs.ts';
@@ -75,6 +77,10 @@ export interface RunCasesDependencies {
     checksSandboxProblems: () => string[];
     /** The URLs, of the harness's probes of the local API server, that get no answer */
     probe: (urls: string[]) => Promise<string[]>;
+    /** The commit a revision of a directory's repository stands for, HEAD by default, as git.ts' commitOf has it */
+    commitOf: (directory: string, revision?: string) => string | undefined;
+    /** A SHA-256 of a file, or of a directory's files, as tree.ts' hashOf has it, for conditions.json */
+    hashOf: (path: string) => string;
     randomness: Randomness;
     filesystem: Filesystem;
     log: (message: string) => void;
@@ -98,7 +104,7 @@ const templateNameOf = (repository: string) => basename(repository.replace(/\/+$
  * projects don't start from one template, and a port of the local API server that's in use.
  */
 export async function runCases(args: RunArguments, dependencies: RunCasesDependencies): Promise<void> {
-    const { config, host, userHome, prepare, withServer, tools, temporaryDirectory, locate, startAgent, versionOf, checkPort, checks, checksSandboxProblems, probe, randomness, filesystem, log } = dependencies;
+    const { config, host, userHome, prepare, withServer, tools, temporaryDirectory, locate, startAgent, versionOf, checkPort, checks, checksSandboxProblems, probe, commitOf, hashOf, randomness, filesystem, log } = dependencies;
 
     const specs = validSpecs(args.specs);
     const names = [ ...specs.cases.keys() ];
@@ -106,7 +112,9 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     if (unknown.length > 0) {
         throw new Error(`the specs directory has no case ${ unknown.join(', ') }: it has ${ names.join(', ') }`);
     }
+    const conditions = new RunConditions({ home: userHome, commitOf, hashOf, filesystem });
     const problems = [
+        ...conditions.checkoutProblems(args.serenityJs),
         ...preflightProblems(args.agents, config, host, { home: userHome, sandboxProblems: checksSandboxProblems }),
         ...args.agents.filter(agent => versionOf(agent) === NOT_INSTALLED).map(agent => `${ adapterOf(agent).executable }, the CLI of ${ agent }, isn't installed, or doesn't start`),
     ];
@@ -120,9 +128,26 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
 
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
     await checkPort();
-    const prepared = prepare({ directory: args.template, commit }, results.lockfile(templateNameOf(repository)));
+    const lockfile = { template: templateNameOf(repository), path: results.lockfile(templateNameOf(repository)) };
+    // the commit the packages are packed from, as they're packed
+    const cloneCommit = commitOf(args.serenityJs);
+    if (cloneCommit === undefined) {
+        throw new Error(`${ args.serenityJs } is no longer at a commit`);
+    }
+    const prepared = prepare({ directory: args.template, commit }, lockfile.path);
+    const templateCommit = commitOf(args.template, commit);
+    if (templateCommit === undefined) {
+        throw new Error(`${ args.template } doesn't have commit ${ commit }, which the projects start from`);
+    }
+    // what the runs evaluate, saved with the plan, before any run starts, so the results of one that stops say it too
+    const evaluated = conditions.of({
+        clone: args.serenityJs, cloneCommit, specs, cases: args.cases ?? names, template: { repository, commit: templateCommit }, lockfile,
+        skillDirectories: shippedSkillDirectories(args.serenityJs), port: config.apiServer.port,
+        agents: Object.fromEntries(args.agents.map(agent => [ agent, { model: config.models[agent], version: versionOf(agent) } ])),
+    });
     const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
     results.savePlan(plan);
+    results.saveConditions(evaluated);
     log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
 
     const projects = new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) });
@@ -224,6 +249,19 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
         ];
     };
+    // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped, or failed;
+    // one that can't be saved, such as for a result.json that doesn't read, is said, rather than hide why runs failed
+    const summarised = (): string | undefined => {
+        try {
+            results.saveSummary(Summary.of(plan.filter(({ id }) => results.hasResult(id)).map(({ id }) => results.result(id))));
+            return undefined;
+        }
+        catch (error) {
+            const why = `couldn't save the summary: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`;
+            log(why);
+            return why;
+        }
+    };
     try {
         await withServer(results.serverLog, async server => {
             for (const planned of plan) {
@@ -288,11 +326,18 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     catch (error) {
         if (error instanceof StopsTheEvaluation) {
             const reports = concluded();
+            summarised();
             throw new StopsTheEvaluation(`${ error.message }${ reports.length > 0 ? `; and of the runs it tried, ${ reports.join('; ') }` : '' }`, { cause: error });
         }
+        summarised();
         throw error;
     }
     const reports = concluded();
+    const unsummarised = summarised();
+    // results without a summary aren't complete, whatever their runs did
+    if (unsummarised !== undefined) {
+        reports.push(unsummarised);
+    }
     if (reports.length > 0) {
         throw new Error(reports.join('; '));
     }
