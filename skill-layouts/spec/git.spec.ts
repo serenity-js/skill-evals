@@ -32,6 +32,20 @@ describe("a directory's commit", () => {
         expect(commit(join(root, 'repository', 'specs'))).toBe(head);
     });
 
+    it('is the commit an abbreviated one stands for, in full, and none for one the repository has no commit of', () => {
+        const head = git(join(root, 'repository'), 'rev-parse', 'HEAD');
+        const commit = commitOf(run, { PATH: process.env.PATH });
+
+        expect(commit(join(root, 'repository'), head.slice(0, 7))).toBe(head);
+        expect(commit(join(root, 'repository'), 'f'.repeat(40))).toBeUndefined();
+    });
+
+    it('is none in a repository without a commit yet', () => {
+        git(join(root, 'elsewhere'), 'init', '--quiet');
+
+        expect(commitOf(run, { PATH: process.env.PATH })(join(root, 'elsewhere'))).toBeUndefined();
+    });
+
     it("is none for a directory that isn't in a repository, whatever GIT_DIR the harness's environment names", () => {
         const commit = commitOf(run, { PATH: process.env.PATH, GIT_DIR: join(root, 'repository', '.git') });
 

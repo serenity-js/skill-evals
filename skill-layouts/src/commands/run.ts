@@ -77,8 +77,8 @@ export interface RunCasesDependencies {
     checksSandboxProblems: () => string[];
     /** The URLs, of the harness's probes of the local API server, that get no answer */
     probe: (urls: string[]) => Promise<string[]>;
-    /** The commit a directory is at, as git.ts' commitOf has it, for conditions.json */
-    commitOf: (directory: string) => string | undefined;
+    /** The commit a revision of a directory's repository stands for, HEAD by default, as git.ts' commitOf has it */
+    commitOf: (directory: string, revision?: string) => string | undefined;
     /** A SHA-256 of a file, or of a directory's files, as tree.ts' hashOf has it, for conditions.json */
     hashOf: (path: string) => string;
     randomness: Randomness;
@@ -129,15 +129,25 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
     await checkPort();
     const lockfile = { template: templateNameOf(repository), path: results.lockfile(templateNameOf(repository)) };
+    // the commit the packages are packed from, as they're packed
+    const cloneCommit = commitOf(args.serenityJs);
+    if (cloneCommit === undefined) {
+        throw new Error(`${ args.serenityJs } is no longer at a commit`);
+    }
     const prepared = prepare({ directory: args.template, commit }, lockfile.path);
-    const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
-    results.savePlan(plan);
-    // what the runs evaluate, before any of them starts, so that the results of an evaluation that stops say it too
-    results.saveConditions(conditions.of({
-        clone: args.serenityJs, specs, cases: args.cases ?? names, template: { repository, commit }, lockfile,
+    const templateCommit = commitOf(args.template, commit);
+    if (templateCommit === undefined) {
+        throw new Error(`${ args.template } doesn't have commit ${ commit }, which the projects start from`);
+    }
+    // what the runs evaluate, saved with the plan, before any run starts, so the results of one that stops say it too
+    const evaluated = conditions.of({
+        clone: args.serenityJs, cloneCommit, specs, cases: args.cases ?? names, template: { repository, commit: templateCommit }, lockfile,
         skillDirectories: shippedSkillDirectories(args.serenityJs), port: config.apiServer.port,
         agents: Object.fromEntries(args.agents.map(agent => [ agent, { model: config.models[agent], version: versionOf(agent) } ])),
-    }));
+    });
+    const plan = new Planner(randomness).plan({ cases: args.cases ?? names, agents: args.agents, repeats: args.repeats });
+    results.savePlan(plan);
+    results.saveConditions(evaluated);
     log(`${ counted(plan.length, 'run') } planned, in ${ args.out }`);
 
     const projects = new CaseProjects({ filesystem, paths: new WorkingCopyPaths(filesystem) });
@@ -240,7 +250,16 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         ];
     };
     // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped
-    const summarised = () => results.saveSummary(Summary.of(plan.filter(({ id }) => results.hasResult(id)).map(({ id }) => results.result(id))));
+    // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped, or failed;
+    // one that can't be saved, such as for a result.json that doesn't read, is said, rather than hide why runs failed
+    const summarised = () => {
+        try {
+            results.saveSummary(Summary.of(plan.filter(({ id }) => results.hasResult(id)).map(({ id }) => results.result(id))));
+        }
+        catch (error) {
+            log(`couldn't save the summary: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`);
+        }
+    };
     try {
         await withServer(results.serverLog, async server => {
             for (const planned of plan) {
@@ -304,14 +323,15 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     }
     catch (error) {
         if (error instanceof StopsTheEvaluation) {
-            summarised();
             const reports = concluded();
+            summarised();
             throw new StopsTheEvaluation(`${ error.message }${ reports.length > 0 ? `; and of the runs it tried, ${ reports.join('; ') }` : '' }`, { cause: error });
         }
+        summarised();
         throw error;
     }
-    summarised();
     const reports = concluded();
+    summarised();
     if (reports.length > 0) {
         throw new Error(reports.join('; '));
     }

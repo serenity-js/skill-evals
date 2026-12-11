@@ -113,7 +113,9 @@ describe('the run command', { timeout: 30_000 }, () => {
         temporaryDirectory: id => join(root, 'tmp', id),
         startAgent: agent,
         versionOf: agent => `${ agent } 1.0.0`,
-        commitOf: directory => directory === args.serenityJs ? '9'.repeat(40) : undefined,
+        // the clone at its HEAD, and the template's commit, as the projects name it, in full
+        commitOf: (directory, revision = 'HEAD') => directory === args.serenityJs && revision === 'HEAD' ? '9'.repeat(40)
+            : directory === args.template && '0123456789abcdef0123456789abcdef01234567'.startsWith(revision) ? '0123456789abcdef0123456789abcdef01234567' : undefined,
         hashOf: path => `sha256:${ createHash('sha256').update(path).digest('hex') }`,
         locate: () => undefined,
         checkPort: async () => {
@@ -324,6 +326,32 @@ describe('the run command', { timeout: 30_000 }, () => {
         const summary = JSON.parse(readFileSync(join(args.out, 'summary.json'), 'utf8'));
         expect([ summary.runs, summary.byAgent.kiro.runs, summary.byAgent.copilot.runs ]).toEqual([ 4, 2, 2 ]);
         expect(readFileSync(join(args.out, 'summary.md'), 'utf8')).toContain('4 runs.');
+    });
+
+    it("names the template's commit in full in conditions.json, though the projects name it abbreviated", async () => {
+        const definition = join(specs, 'projects', 'greeter', 'project.json');
+        writeFileSync(definition, readFileSync(definition, 'utf8').replace('0123456789abcdef0123456789abcdef01234567', '0123456'));
+
+        await runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies());
+
+        expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.templates).toEqual({ 'https://github.com/example/greeter-template': '0123456789abcdef0123456789abcdef01234567' });
+    });
+
+    it("says why it couldn't save the summary, and still says what went wrong with the runs", async () => {
+        const unreadable = nodeFilesystem();
+        const readFile = unreadable.readFile.bind(unreadable);
+        unreadable.readFile = path => path.endsWith(join('aaaa0001', 'result.json')) ? '{ not json' : readFile(path);
+        const logged: string[] = [];
+        const unscorable: StartAgent = async (command, agentArgs, options) => {
+            const finished = await agent(command, agentArgs, options);
+            if (options.cwd.endsWith('aaaa0002')) {
+                writeFileSync(options.stdout, `${ testedStream.split('\n')[0] }\n{"type":\n${ testedStream.split('\n').slice(1).join('\n') }`);
+            }
+            return finished;
+        };
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ] }, dependencies({ filesystem: unreadable, startAgent: unscorable, log: message => logged.push(message) }))).rejects.toThrow("1 of 2 runs couldn't be scored: aaaa0002");
+        expect(logged.find(message => message.startsWith("couldn't save the summary"))).toMatch(/aaaa0001\/result\.json isn't JSON/);
     });
 
     it('saves the summary of the runs it scored when it stops, too', async () => {

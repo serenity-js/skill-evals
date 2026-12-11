@@ -6,14 +6,15 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 
 import type { Agent } from './agents/index.ts';
 import type { Filesystem } from './filesystem.ts';
-import type { Conditions } from './results/schemas.ts';
+import { Conditions } from './results/schemas.ts';
+import { validated } from './schemas/problems.ts';
 import type { Specs } from './specs.ts';
 
 export interface RunConditionsDependencies {
     /** The user's home directory, which the clone's path is named relative to, so the results name nobody */
     home: string;
     /** The commit a directory is at, as git's commitOf has it, or undefined when it's in no repository */
-    commitOf: (directory: string) => string | undefined;
+    commitOf: (directory: string, revision?: string) => string | undefined;
     /** A SHA-256 of a file, or of a directory's files, as tree.ts' hashOf has it */
     hashOf: (path: string) => string;
     filesystem: Pick<Filesystem, 'readFile'>;
@@ -23,6 +24,8 @@ export interface RunConditionsDependencies {
 export interface Evaluated {
     /** The serenity-js clone the packages were packed from */
     clone: string;
+    /** The commit the clone was at as they were packed */
+    cloneCommit: string;
     specs: Specs;
     /** The specs' cases the runs ran */
     cases: readonly string[];
@@ -47,7 +50,7 @@ export class RunConditions {
     checkoutProblems(clone: string): string[] {
         const { home, commitOf } = this.dependencies;
         if (this.pathInHome(clone) === undefined) {
-            return [ `--serenity-js is ${ clone }, which isn't in your home directory, ${ home }: conditions.json names the clone by its path in it` ];
+            return [ `--serenity-js is ${ clone }, which isn't in your home directory, ${ home }: conditions.json names the clone by its path in it, and a link to it there will do` ];
         }
         return commitOf(clone) === undefined ? [ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ] : [];
     }
@@ -55,16 +58,17 @@ export class RunConditions {
     /** conditions.json, for runs that evaluated `evaluated`; it throws for a clone checkoutProblems refuses, and a lockfile that isn't there */
     of(evaluated: Evaluated): Conditions {
         const { commitOf, hashOf } = this.dependencies;
-        const problems = this.checkoutProblems(evaluated.clone);
-        if (problems.length > 0) {
-            throw new Error(problems.join('; '));
+        const clone = this.pathInHome(evaluated.clone);
+        if (clone === undefined) {
+            throw new Error(this.checkoutProblems(evaluated.clone).join('; '));
         }
         const rules = hashOf(join(evaluated.specs.directory, 'rules'));
         const requests = evaluated.specs.requestHashes(hashOf);
-        return {
+        // as the harness reads it back, so that it never writes conditions it would refuse to compare
+        return validated(Conditions, {
             packages: {
                 kind: 'checkouts',
-                checkouts: [ { path: this.pathInHome(evaluated.clone)!, commit: commitOf(evaluated.clone)! } ],
+                checkouts: [ { path: clone, commit: evaluated.cloneCommit } ],
                 tarballs: this.tarballsOf(evaluated.lockfile.path),
             },
             skills: { shipped: true, hash: this.skillsHashOf(evaluated.clone, evaluated.skillDirectories) },
@@ -76,7 +80,7 @@ export class RunConditions {
             lockfiles: { [evaluated.lockfile.template]: hashOf(evaluated.lockfile.path) },
             apiServer: { port: evaluated.port },
             agents: evaluated.agents,
-        };
+        }, 'conditions.json');
     }
 
     /** `path`, relative to the home directory, as a path to a directory in it, or undefined when it isn't in it */

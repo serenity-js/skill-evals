@@ -289,17 +289,18 @@ made one of the project's `directories` a link out of the working copy, or whose
 checks, replaced the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link
 leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
 
-The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the
-[results format](#the-results-format): `plan.json`, the saved lockfile, the local API server's log, and each run's
+The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, in the [results
+format](#the-results-format): `plan.json`, the saved lockfile, the local API server's log, and each run's
 `stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`, `result.json`, `reply.md`, `tsc.log` and `test.log`. Before the
 first run starts, it saves `conditions.json`, what the runs evaluate: the clone the packages were packed from, by its
-path in your home directory and its commit, and each package's integrity hash, as the saved lockfile installed it; a
-hash of the skills the packages ship; the specs' commit, if they're in a repository, and a hash of each case's request
-and of the rules; the template's commit; the saved lockfile's hash; the local API server's port; and each agent's
-pinned model and version. Once the runs have all been tried, or the evaluation stopped, it saves `summary.json` and
-`summary.md`, the statistics of the runs it scored, agent by agent: among them, how many sent their tests to another
-host than the local API server, and how many of a case that needs no skill file read one, neither of which counts
-against a run.
+path in your home directory and the commit it was at as they were packed, and each package's integrity hash, as the
+saved lockfile installed it, which tells the build apart even when the clone has changes it hasn't committed; a hash of
+the skills the packages ship; the specs' commit, if they're in a repository, and a hash of each case's request, its
+prompt, `case.json`, reference solution and project, and of the rules; the template's commit, in full; the saved
+lockfile's hash; the local API server's port; and each agent's pinned model and version. Once the runs have all been
+tried, or the evaluation stopped or failed, it saves `summary.json` and `summary.md`, the statistics of the runs it
+scored, agent by agent: among them, how many sent their tests to another host than the local API server, and how many of
+a case that needs no skill file read one, neither of which counts against a run.
 
 ## The local API server
 

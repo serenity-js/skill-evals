@@ -344,14 +344,15 @@ export class Specs {
     }
 
     /**
-     * The hash of each case's request, by `hashOf`'s hashes of what makes it: its prompt, its reference solution and
-     * its starting project. Two results whose cases have the same request hash were made from the same request.
+     * The hash of each case's request, by `hashOf`'s hashes of what makes it: its prompt, its definition, which names
+     * the skill files it needs, its reference solution and its starting project. Two results whose cases have the same request hash were made from the same request.
      */
     requestHashes(hashOf: (path: string) => string): Record<string, string> {
         return Object.fromEntries([ ...this.cases.values() ].map(each => {
             const directory = join(this.directory, 'cases', each.name);
             const parts = [
                 `prompt.md ${ hashOf(join(directory, 'prompt.md')) }`,
+                `case.json ${ hashOf(join(directory, 'case.json')) }`,
                 `expected ${ hashOf(each.expected) }`,
                 `project ${ hashOf(join(this.directory, 'projects', each.definition.project)) }`,
             ];

@@ -149,7 +149,7 @@ export class Summary {
             '',
             '## Tests and skills',
             '',
-            'Runs that sent their tests to another host than the local API server, which the sandbox blocked, as they should, and runs of a case that needs no skill file that read one, which isn\'t wrong: neither counts against the run.',
+            'Runs that sent their tests to another host than the local API server, which the sandbox blocked, as it should, and runs of a case that needs no skill file that read one, which isn\'t wrong: neither counts against the run.',
             '',
             '| Agent | Tests sent elsewhere | Read skills not needed |',
             '|---|---|---|',

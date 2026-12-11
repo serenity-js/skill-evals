@@ -44,6 +44,7 @@ describe('what a results directory\'s runs evaluated', () => {
     };
     const evaluated = {
         clone,
+        cloneCommit: commit('9'),
         specs,
         cases: [ 'greet-a-visitor' ],
         template: { repository: 'https://github.com/example/greeter-template', commit: commit('1') },
@@ -88,10 +89,14 @@ describe('what a results directory\'s runs evaluated', () => {
     });
 
     it("refuse a clone outside the home directory, which conditions.json would name by a path that names whoever ran the evaluation, and one that isn't in a repository", () => {
-        expect(conditions().checkoutProblems('/opt/serenity-js')).toEqual([ "--serenity-js is /opt/serenity-js, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it" ]);
-        expect(conditions().checkoutProblems(home)).toEqual([ "--serenity-js is /Users/someone, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it" ]);
+        expect(conditions().checkoutProblems('/opt/serenity-js')).toEqual([ "--serenity-js is /opt/serenity-js, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it, and a link to it there will do" ]);
+        expect(conditions().checkoutProblems(home)).toEqual([ "--serenity-js is /Users/someone, which isn't in your home directory, /Users/someone: conditions.json names the clone by its path in it, and a link to it there will do" ]);
         expect(conditions({ commitOf: () => undefined }).checkoutProblems(clone)).toEqual([ `--serenity-js is ${ clone }, which isn't a clone at a commit: conditions.json names the commit the packages were packed from` ]);
         expect(conditions().checkoutProblems(clone)).toEqual([]);
+    });
+
+    it('refuse conditions their schema would refuse to read back, such as an abbreviated commit', () => {
+        expect(() => conditions().of({ ...evaluated, template: { ...evaluated.template, commit: '0123456' } })).toThrow(/templates.*a commit, as 40 hex digits/);
     });
 
     it("refuse a lockfile the project's preparation didn't save", () => {

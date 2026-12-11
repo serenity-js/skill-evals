@@ -34,13 +34,15 @@ export const gitEntryProblem = (path: string): string =>
     `${ path } is a .git, which a specs directory may not have: git would take it for a repository's, and run what its configuration names`;
 
 /**
- * The commit `directory` is at: the HEAD of the repository it's in, at its top or in a directory of it, or undefined
- * when it's in none, or its repository has no commit. git runs with GIT_SETTINGS and gitEnvironment's `env`.
+ * The commit `revision` stands for, in full, in the repository `directory` is in, at its top or in a directory of it:
+ * HEAD, by default, or a commit SHA, abbreviated or not, as a project names its template's. Undefined when the
+ * directory is in no repository, or the repository has no such commit. git runs with GIT_SETTINGS and
+ * gitEnvironment's `env`, and takes the revision as one, never as an option.
  */
 export function commitOf(run: (command: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv }) => string, env: NodeJS.ProcessEnv) {
-    return (directory: string): string | undefined => {
+    return (directory: string, revision = 'HEAD'): string | undefined => {
         try {
-            return run('git', [ ...GIT_SETTINGS, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}' ], { cwd: directory, env: gitEnvironment(env) }).trim() || undefined;
+            return run('git', [ ...GIT_SETTINGS, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ revision }^{commit}` ], { cwd: directory, env: gitEnvironment(env) }).trim() || undefined;
         }
         catch {
             return undefined;
