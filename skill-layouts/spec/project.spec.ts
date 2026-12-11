@@ -324,6 +324,7 @@ describe('the lockfile of the project without skills', () => {
     it("names the lockfile of the project with skills when it isn't one", () => {
         expect(() => lockfileWithout('{ not json', {})).toThrow("the lockfile of the project with skills isn't JSON");
         expect(() => lockfileWithout('{}', {})).toThrow('the lockfile of the project with skills has no packages');
+        expect(() => lockfileWithout('null', {})).toThrow('the lockfile of the project with skills has no packages');
     });
 
     it("refuses a lockfile that doesn't install a package from its packed tarball, which its project without skills would then install from somewhere else", () => {

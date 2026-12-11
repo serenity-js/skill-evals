@@ -471,7 +471,12 @@ export function preparedProjects(
         if (withSkillsLockfile !== undefined && ! existsSync(savedLockfile) && existsSync(withSkillsLockfile)) {
             const swaps = Object.fromEntries(Object.entries(tarballs).map(([ name, repacked ]) => [ name, [ packedTarballs[name], repacked ] as const ]));
             mkdirSync(dirname(savedLockfile), { recursive: true });
-            writeFileSync(savedLockfile, tools.lockfileWithout(readFileSync(withSkillsLockfile, 'utf8'), swaps));
+            try {
+                writeFileSync(savedLockfile, tools.lockfileWithout(readFileSync(withSkillsLockfile, 'utf8'), swaps));
+            }
+            catch (error) {
+                throw new Error(`${ withSkillsLockfile }: ${ (error as Error).message }`, { cause: error });
+            }
         }
         return tools.prepare(template, tarballs, args.work, savedLockfile, { name: condition, skillDirectories: [] });
     };

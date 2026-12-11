@@ -292,14 +292,14 @@ export function checkTemplateCommit(template: string, commit: string): void {
  * very third-party versions the project with skills got, and only the skills differ between the two conditions.
  */
 export function lockfileWithout(lockfile: string, tarballs: Record<string, readonly [ string, string ]>): string {
-    let parsed: { packages?: Record<string, Record<string, unknown>> };
+    let parsed: { packages?: Record<string, Record<string, unknown>> } | null;
     try {
         parsed = JSON.parse(lockfile) as typeof parsed;
     }
     catch (error) {
         throw new Error(`the lockfile of the project with skills isn't JSON: ${ (error as Error).message }`, { cause: error });
     }
-    const packages = parsed.packages;
+    const packages = parsed?.packages;
     if (typeof packages !== 'object' || packages === null) {
         throw new Error('the lockfile of the project with skills has no packages');
     }
