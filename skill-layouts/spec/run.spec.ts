@@ -243,6 +243,24 @@ describe('the run command', { timeout: 30_000 }, () => {
             expect(JSON.parse(readFileSync(join(args.out, 'with-skills', 'summary.json'), 'utf8')).runs).toBe(1);
         });
 
+        it("refuses results with only the local API server's log, rather than start it afresh, emptied", async () => {
+            mkdirSync(args.out, { recursive: true });
+            writeFileSync(join(args.out, 'server.jsonl'), '{"at":"then"}\n');
+
+            await expect(runCases(bothConditions(), dependencies())).rejects.toThrow(`${ args.out } has runs already: give another --out, or none, for a new one in target/`);
+            expect(readFileSync(join(args.out, 'server.jsonl'), 'utf8')).toBe('{"at":"then"}\n');
+        });
+
+        it('names only the runs with skills as scored without skill files the packages ship, since without skills none is, by design', async () => {
+            const logged: string[] = [];
+
+            await runCases(bothConditions(), dependencies({ log: message => logged.push(message) }));
+
+            expect(logged.filter(message => message.includes('scored without skill files'))).toEqual([
+                "1 of 1 run with skills was scored without skill files its case needs, which the packages don't ship: greet-a-visitor (@example/greetings/writing-greetings/SKILL.md): aaaa0001",
+            ]);
+        });
+
         it('refuses results that have runs in either condition already', async () => {
             mkdirSync(join(args.out, 'without-skills'), { recursive: true });
             writeFileSync(join(args.out, 'without-skills', 'plan.json'), '[]\n');
@@ -277,7 +295,7 @@ describe('the run command', { timeout: 30_000 }, () => {
         const before = logged.indexOf("the packages ship none of the skill files greet-a-visitor needs, @example/greetings/writing-greetings/SKILL.md, so its runs' loading is n/a");
         expect(before).toBeGreaterThan(-1);
         expect(before).toBeLessThan(logged.findIndex(message => message.startsWith('1/2 ')));
-        expect(logged).toContain("2 of 2 runs were scored without skill files their cases need, which the packages don't ship: greet-a-visitor (@example/greetings/writing-greetings/SKILL.md): aaaa0001, aaaa0002");
+        expect(logged).toContain("2 of 2 runs with skills were scored without skill files their cases need, which the packages don't ship: greet-a-visitor (@example/greetings/writing-greetings/SKILL.md): aaaa0001, aaaa0002");
     });
 
     it("says nothing before the runs of a case whose packages ship some of the skill files it needs, scores its loading over those, and names the rest once they're done", async () => {
@@ -295,7 +313,7 @@ describe('the run command', { timeout: 30_000 }, () => {
 
         expect(resultsOf().result('aaaa0001').loading).toMatchObject({ verdict: 'fail', needed: [ 'writing-greetings/SKILL.md' ], unshipped: [ '@example/greetings/writing-greetings/tone.md' ] });
         expect(logged.filter(message => message.startsWith('the packages ship none'))).toEqual([]);
-        expect(logged).toContain("1 of 1 run was scored without skill files its case needs, which the packages don't ship: greet-a-visitor (@example/greetings/writing-greetings/tone.md): aaaa0001");
+        expect(logged).toContain("1 of 1 run with skills was scored without skill files its case needs, which the packages don't ship: greet-a-visitor (@example/greetings/writing-greetings/tone.md): aaaa0001");
     });
 
     it("scores a run's loading against the skill files the packages ship, when they ship those its case needs", async () => {

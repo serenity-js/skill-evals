@@ -245,7 +245,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         if (unshipped.length > 0) {
             const byCase = Map.groupBy(unshipped, ({ case: name, files }) => `${ name } (${ files.join(', ') })`);
             const one = unshipped.length === 1;
-            log(`${ unshipped.length } of ${ counted(schedule.length, 'run') } ${ one ? 'was' : 'were' } scored without skill files ${ one ? 'its case needs' : 'their cases need' }, which the packages don't ship: ${
+            const withSkills = schedule.filter(({ condition }) => condition === 'with-skills').length;
+            log(`${ unshipped.length } of ${ counted(withSkills, 'run') } with skills ${ one ? 'was' : 'were' } scored without skill files ${ one ? 'its case needs' : 'their cases need' }, which the packages don't ship: ${
                 [ ...byCase ].map(([ files, runs ]) => `${ files }: ${ runs.map(({ id }) => id).join(', ') }`).join('; ') }`);
         }
         if (notTested.length > 0) {
@@ -289,7 +290,12 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
             }
         }
         if (scored.has('with-skills') && scored.has('without-skills')) {
-            evaluation.saveComparison(Comparison.of(scored.get('with-skills')!, scored.get('without-skills')!));
+            try {
+                evaluation.saveComparison(Comparison.of(scored.get('with-skills')!, scored.get('without-skills')!));
+            }
+            catch (error) {
+                problems.push(`couldn't save the comparison: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`);
+            }
         }
         problems.forEach(problem => log(problem));
         return problems.length > 0 ? problems.join('; ') : undefined;
