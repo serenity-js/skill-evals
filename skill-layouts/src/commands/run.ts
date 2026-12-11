@@ -249,15 +249,17 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 untested.map(({ id, what, problems }) => `${ id } (${ what }: ${ problems.join('; ') })`).join(', ') }` ],
         ];
     };
-    // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped
     // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped, or failed;
     // one that can't be saved, such as for a result.json that doesn't read, is said, rather than hide why runs failed
-    const summarised = () => {
+    const summarised = (): string | undefined => {
         try {
             results.saveSummary(Summary.of(plan.filter(({ id }) => results.hasResult(id)).map(({ id }) => results.result(id))));
+            return undefined;
         }
         catch (error) {
-            log(`couldn't save the summary: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`);
+            const why = `couldn't save the summary: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`;
+            log(why);
+            return why;
         }
     };
     try {
@@ -331,7 +333,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         throw error;
     }
     const reports = concluded();
-    summarised();
+    const unsummarised = summarised();
+    // results without a summary aren't complete, whatever their runs did
+    if (unsummarised !== undefined) {
+        reports.push(unsummarised);
+    }
     if (reports.length > 0) {
         throw new Error(reports.join('; '));
     }

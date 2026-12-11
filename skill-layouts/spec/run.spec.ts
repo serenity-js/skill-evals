@@ -337,6 +337,14 @@ describe('the run command', { timeout: 30_000 }, () => {
         expect(new ResultsDirectory(args.out, nodeFilesystem()).conditions()!.templates).toEqual({ 'https://github.com/example/greeter-template': '0123456789abcdef0123456789abcdef01234567' });
     });
 
+    it("fails when it couldn't save the summary, though every run went well, rather than leave results without one", async () => {
+        const unreadable = nodeFilesystem();
+        const readFile = unreadable.readFile.bind(unreadable);
+        unreadable.readFile = path => path.endsWith(join('aaaa0001', 'result.json')) ? '{ not json' : readFile(path);
+
+        await expect(runCases({ ...args, agents: [ 'kiro' ], repeats: 1 }, dependencies({ filesystem: unreadable }))).rejects.toThrow(/^couldn't save the summary: .*aaaa0001\/result\.json isn't JSON/);
+    });
+
     it("says why it couldn't save the summary, and still says what went wrong with the runs", async () => {
         const unreadable = nodeFilesystem();
         const readFile = unreadable.readFile.bind(unreadable);
