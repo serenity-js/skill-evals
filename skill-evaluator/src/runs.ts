@@ -19,7 +19,7 @@ export function preflightProblems(
 ): string[] {
     const unpinned = agents.filter(agent => ! config.models[agent]);
     return [
-        ...(unpinned.length > 0 ? [ `pin the model of ${ unpinned.join(' and ') } in skill-layouts/config.json before the runs` ] : []),
+        ...(unpinned.length > 0 ? [ `pin the model of ${ unpinned.join(' and ') } in skill-evaluator/config.json before the runs` ] : []),
         ...credentialProblems(agents, env),
         ...otherProblems(agents, home),
         ...sandbox(),

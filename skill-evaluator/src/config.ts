@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { type Agent, AGENTS } from './agents/index.ts';
 import { read } from './schemas/problems.ts';
 
-/** The harness's own directory, skill-layouts/ */
+/** The harness's own directory, skill-evaluator/ */
 export const evalRoot = import.meta.dirname.replace(/[/\\]src$/, '');
 
 export interface Config {

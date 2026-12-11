@@ -6,7 +6,7 @@ agents do with them.
 
 | Evaluation | What it answers |
 |---|---|
-| [`skill-layouts/`](skill-layouts/README.md) | What coding agents do with the skills Serenity/JS packages ship, from a specs directory's cases and rules |
+| [`skill-evaluator/`](skill-evaluator/README.md) | What coding agents do with the skills Serenity/JS packages ship, from a specs directory's cases and rules |
 
 ## Getting started
 

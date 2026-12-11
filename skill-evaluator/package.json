@@ -1,0 +1,24 @@
+{
+  "name": "@integration/skill-evaluator",
+  "private": true,
+  "description": "What coding agents do with the skills Serenity/JS packages ship, from a specs directory's cases and rules",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "scripts": {
+    "eval": "node src/cli.ts"
+  },
+  "dependencies": {
+    "@ast-grep/napi": "0.51.3",
+    "fast-glob": "3.3.3",
+    "mathjs": "15.3.0",
+    "yaml": "2.9.1",
+    "yargs": "18.2.0",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/yargs": "17.0.35"
+  }
+}

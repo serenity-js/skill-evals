@@ -95,7 +95,7 @@ export default defineConfig(
 
     // Guidance and documentation: every relative link resolves, including links to headings
     {
-        files: [ '*.md', 'skill-layouts/*.md' ],
+        files: [ '*.md', 'skill-evaluator/*.md' ],
         plugins: {
             markdown,
             'markdown-links': eslintPluginMarkdownLinks,

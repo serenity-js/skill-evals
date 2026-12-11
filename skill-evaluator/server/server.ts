@@ -8,7 +8,7 @@
 //   "Error: " and math.js's message, whatever the error's type. It evaluates them with the pinned mathjs package
 // - the Frankfurter API v1: GET /v1/latest?base=&symbols= answers with fixed rates, in Frankfurter's format
 //
-// Usage: node skill-layouts/server/server.ts --port <port> --log <file>
+// Usage: node skill-evaluator/server/server.ts --port <port> --log <file>
 // It listens on 127.0.0.1, prints "listening on <port>" once it does, and appends each request to the log, as JSONL.
 import { appendFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';

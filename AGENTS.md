@@ -22,7 +22,7 @@ another sandbox, such as a coding agent's, so a change to the checks' sandbox al
 ## Changes
 
 - A failing spec first, then the change that makes it pass
-- Conventional Commits, scoped by the directory the change is in, such as `fix(skill-layouts): …`
+- Conventional Commits, scoped by the directory the change is in, such as `fix(skill-evaluator): …`
 - The code follows serenity-js/serenity-js's ESLint conventions, in `eslint.config.mjs`: four-space indents, sorted
   imports, and strings in single quotes, with double quotes only for a string that has a single quote in it, such as
   `"the agent's reply"`, and template literals for strings with values in them. `pnpm run lint` checks them, with
@@ -76,7 +76,7 @@ is, such as the checks' sandbox, how each agent runs and what its stream says it
 small as it can be, since every line of it is ours to maintain.
 
 New code is written as a domain model: the concepts of the evaluation, such as a verdict, a results directory or a
-summary, as types that hold their data and the behaviour that uses it. `skill-layouts/src/results/` is written this way.
+summary, as types that hold their data and the behaviour that uses it. `skill-evaluator/src/results/` is written this way.
 
 - **Values are small, immutable classes with static factories**, as `@serenity-js/core`'s `Duration` and `Timestamp`
   are: `Verdict.of('pass')`, `PatternVerdict.of(verdict, evidence)`, `Summary.of(records)`. Their fields are

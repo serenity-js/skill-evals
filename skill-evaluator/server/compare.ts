@@ -1,7 +1,7 @@
 // Compares the local API server with the public APIs it stands in for: status, content type and body, for the
 // requests the template's scenarios and the evaluation's requests make, and for errors.
 //
-// Usage: node skill-layouts/server/compare.ts
+// Usage: node skill-evaluator/server/compare.ts
 // Run it from your own terminal, where api.mathjs.org and api.frankfurter.dev are reachable.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

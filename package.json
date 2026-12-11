@@ -14,26 +14,19 @@
     "test": "pnpm run test:types && pnpm run test:unit",
     "test:types": "tsc --noEmit",
     "test:unit": "vitest run",
-    "eval:skill-layouts": "node skill-layouts/src/cli.ts"
+    "eval:skill-layouts": "node skill-evaluator/src/cli.ts"
   },
   "devDependencies": {
-    "@ast-grep/napi": "0.51.3",
     "@eslint/markdown": "8.0.3",
     "@stylistic/eslint-plugin": "6.0.1",
     "@types/node": "24.19.2",
-    "@types/yargs": "17.0.35",
     "eslint": "10.15.0",
     "eslint-plugin-markdown-links": "0.9.1",
     "eslint-plugin-simple-import-sort": "14.0.0",
     "eslint-plugin-unicorn": "80.0.0",
     "eslint-plugin-unused-imports": "4.4.1",
-    "fast-glob": "3.3.3",
-    "mathjs": "15.3.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
-    "vitest": "5.1.2",
-    "yaml": "2.9.1",
-    "yargs": "18.2.0",
-    "zod": "4.6.6"
+    "vitest": "5.1.2"
   }
 }

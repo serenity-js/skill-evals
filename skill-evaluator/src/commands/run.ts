@@ -499,7 +499,7 @@ const listOf = (value: string) => value.split(',').map(item => item.trim()).filt
 
 /**
  * The run command, which resolves the directories it's given against `cwd`, and gives them to `handler`. Without
- * --out, the results go in skill-layouts/target/<when>/, named by `now`.
+ * --out, the results go in skill-evaluator/target/<when>/, named by `now`.
  */
 export function runCommand(cwd: string, now: () => Date, handler: (args: RunArguments) => Promise<void>): CommandModule<object, Options> {
     return {
@@ -512,7 +512,7 @@ export function runCommand(cwd: string, now: () => Date, handler: (args: RunArgu
             .option('repeats', { type: 'number', default: 1, requiresArg: true, describe: 'How many times each agent runs each case' })
             .option('cases', { type: 'string', requiresArg: true, describe: 'The cases to run, by name, as a,b; by default, every case' })
             .option('conditions', { type: 'string', default: CONDITIONS.join(','), requiresArg: true, describe: `The conditions to run them in, of ${ CONDITIONS.join(', ') }, each case, agent and repeat in each, in turn` })
-            .option('out', { type: 'string', requiresArg: true, describe: 'Where the results go; by default, skill-layouts/target/<date and time>' })
+            .option('out', { type: 'string', requiresArg: true, describe: 'Where the results go; by default, skill-evaluator/target/<date and time>' })
             .option('template', { type: 'string', requiresArg: true, describe: 'A clone of the template the projects start from; by default, serenity-js-mocha-template next to the serenity-js clone' })
             .option('work', { type: 'string', requiresArg: true, describe: "Where the project and the runs' working copies and homes go; by default, a directory of its own in the system's temporary directory" })
             .check(notEmpty('specs', 'serenity-js', 'out', 'template', 'work'))

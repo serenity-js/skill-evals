@@ -353,14 +353,14 @@ describe('preflightProblems', () => {
     it("lets a Kiro-only pilot start without Copilot's pin, token or CLI, and checks only Kiro's", () => {
         expect(preflightProblems([ 'kiro' ], config, { KIRO_API_KEY: 'key' }, { home: '/nowhere', sandboxProblems: () => [] })).toEqual([]);
         expect(preflightProblems([ 'kiro' ], { ...config, models: { kiro: '', copilot: '' } }, {}, { home: '/nowhere', sandboxProblems: () => [] })).toEqual([
-            'pin the model of kiro in skill-layouts/config.json before the runs',
+            'pin the model of kiro in skill-evaluator/config.json before the runs',
             'Kiro needs KIRO_API_KEY: each run has its own KIRO_HOME, without your login',
         ]);
     });
 
     it("checks Copilot's pin and token when it runs", () => {
         expect(preflightProblems([ 'copilot' ], config, { KIRO_API_KEY: 'key' }, { home: '/nowhere', sandboxProblems: () => [] })).toEqual([
-            'pin the model of copilot in skill-layouts/config.json before the runs',
+            'pin the model of copilot in skill-evaluator/config.json before the runs',
             'Copilot needs COPILOT_GITHUB_TOKEN, with a token that can use Copilot: each run has its own COPILOT_HOME and HOME, without your login, and gets no GH_TOKEN',
         ]);
     });
@@ -371,7 +371,7 @@ describe('preflightProblems', () => {
             mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
 
             expect(preflightProblems([ 'copilot', 'kiro' ], { ...config, models: { kiro: '', copilot: '' } }, {}, { home, sandboxProblems: () => [ "sandbox-exec can't start here" ] })).toEqual([
-                'pin the model of copilot and kiro in skill-layouts/config.json before the runs',
+                'pin the model of copilot and kiro in skill-evaluator/config.json before the runs',
                 'Kiro needs KIRO_API_KEY: each run has its own KIRO_HOME, without your login',
                 'Copilot needs COPILOT_GITHUB_TOKEN, with a token that can use Copilot: each run has its own COPILOT_HOME and HOME, without your login, and gets no GH_TOKEN',
                 `Copilot reads personal skills from ${ join(home, '.agents', 'skills') }, which COPILOT_HOME doesn't cover: move it aside for the evaluation`,

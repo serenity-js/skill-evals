@@ -296,7 +296,7 @@ made one of the project's `directories` a link out of the working copy, or whose
 checks, replaced the working copy with a link, couldn't be scored: the harness neither empties nor checks what the link
 leads to. `run` refuses to start where the harness can't sandbox its checks, as on Linux, or inside another sandbox.
 
-The results go in `--out`, by default in `skill-layouts/target/<date and time>/`, which git ignores, a [results
+The results go in `--out`, by default in `skill-evaluator/target/<date and time>/`, which git ignores, a [results
 directory](#the-results-format) for each condition, `with-skills/` and `without-skills/`, with the local API server's
 log of every run next to them, in `server.jsonl`. Each holds `plan.json`, its condition's runs, with their places in the
 schedule of both, the saved lockfile, and each run's `stream.jsonl`, `agent.log`, `diff.patch`, `shell.json`,
@@ -347,7 +347,7 @@ is. A project points its test script at the server with a replacement in its `pr
 To check the server's answers against the public APIs, run this from your own terminal, where they're reachable:
 
 ```bash
-node skill-layouts/server/compare.ts
+node skill-evaluator/server/compare.ts
 ```
 
 It compares the status, content type and body of the requests the template's scenarios make, and of their errors.
