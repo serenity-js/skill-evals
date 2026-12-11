@@ -3,7 +3,7 @@
 // knows their layout.
 import { join } from 'node:path';
 
-import { type Filesystem, writeJsonTo } from '../filesystem.ts';
+import { writeJsonTo } from '../filesystem.ts';
 import type { ProjectName } from '../work.ts';
 import type { Comparison } from './comparison.ts';
 import { ResultsDirectory, type ResultsFilesystem } from './results-directory.ts';
@@ -11,7 +11,7 @@ import { ResultsDirectory, type ResultsFilesystem } from './results-directory.ts
 export class EvaluationDirectory {
 
     readonly directory: string;
-    private readonly filesystem: ResultsFilesystem & Pick<Filesystem, 'writeFile'>;
+    private readonly filesystem: ResultsFilesystem;
 
     constructor(directory: string, filesystem: ResultsFilesystem) {
         this.directory = directory;

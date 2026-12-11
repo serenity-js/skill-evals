@@ -45,11 +45,19 @@ describe('the comparison of the conditions, with skills and without', () => {
         expect(drifted.toMarkdown()).toContain("- **kiro**: models: claude-sonnet-5.5 with skills, claude-sonnet-5.6 without; versions: 3.5.0 with skills, 3.6.0 without. Its difference may be the model's, not the skills'.");
     });
 
+    it('gives no difference where a condition has no run to count, rather than take its 0/0 for 0%', () => {
+        const comparison = Comparison.of(runs('kiro', { correct: 0, networkFailures: 4, of: 4 }), runs('kiro', { correct: 3, of: 4, skills: false }));
+
+        expect(comparison.byAgent.get('kiro')!.correct).toEqual({ withSkills: { count: 0, of: 0 }, withoutSkills: { count: 3, of: 4 }, points: null });
+        expect(comparison.toMarkdown()).toContain('| kiro | 0/0 (0%) | 3/4 (75%) | n/a |');
+    });
+
     it('compares only the agents that ran in both conditions, and names those that ran in one', () => {
         const comparison = Comparison.of(runs('kiro', { correct: 18 }), [ ...runs('kiro', { correct: 12, skills: false }), ...runs('copilot', { correct: 12, skills: false }) ]);
 
         expect([ ...comparison.byAgent.keys() ]).toEqual([ 'kiro' ]);
         expect(comparison.toMarkdown()).toContain('copilot ran in one condition only, so it has no comparison.');
+        expect(Comparison.of(runs('kiro', { correct: 1, of: 1 }), []).toMarkdown()).not.toContain('Every agent answered');
     });
 
     it('is JSON too, by agent', () => {

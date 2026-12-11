@@ -3,7 +3,7 @@ import type { RunRecord } from '../src/results/schemas.ts';
 
 export type Agent = RunRecord['agent'];
 
-export interface Profile {
+interface Profile {
     /** correct runs, out of `of` */
     correct: number;
     /** the patterns' rules passed, out of 10 per run */

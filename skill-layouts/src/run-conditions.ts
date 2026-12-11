@@ -32,7 +32,7 @@ export interface Evaluated {
     template: { repository: string, commit: string };
     /** The lockfile saved for the template's projects, by the template's name */
     lockfile: { template: string, path: string };
-    /** The packages' skills/ directories, in the clone, which the project installed, if they were shipped */
+    /** The skills/ directories the packages ship, in the clone, whether or not this condition's project installed them */
     skillDirectories: readonly string[];
     /** Whether the packages shipped their skills, or were repacked without them, for the condition without skills */
     skillsShipped: boolean;

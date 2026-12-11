@@ -157,13 +157,13 @@ pnpm run eval:skill-layouts run ~/Projects/my-specs --serenity-js ~/Projects/ser
 `run` runs each case by each agent, `--repeats` times, once by default, in each of two conditions: with the skills the
 packages ship, and without them, with the packages that ship skills repacked without their `skills/`. The cases, agents
 and repeats come in a random order, and each one runs in both conditions, one straight after the other, the conditions
-taking turns to go first, so that whatever changes over the evaluation, such as the models' load, falls on every agent,
-case and condition alike. `--conditions` takes `with-skills`, `without-skills` or both, the default. `--agents` takes
-`kiro`, `copilot` or both, and `--cases` the cases to run, by name; by default, every case. It refuses specs that don't
-pass `validate`, or whose projects start from more than one template, a case they don't have, an agent that can't start,
-a port of the local API server that's in use, an `--out` that has runs already, in either condition, and a
-`--serenity-js` that isn't at a commit, since `conditions.json` names the commit the packages were packed from, before
-it prepares anything.
+taking turns to go first, starting with the first `--conditions` names, so that whatever changes over the evaluation,
+such as the models' load, falls on every agent, case and condition alike. `--conditions` takes `with-skills`,
+`without-skills` or both, the default. `--agents` takes `kiro`, `copilot` or both, and `--cases` the cases to run, by
+name; by default, every case. It refuses specs that don't pass `validate`, or whose projects start from more than one
+template, a case they don't have, an agent that can't start, a port of the local API server that's in use, an `--out`
+that has runs already, in either condition, whichever it's asked to run, and a `--serenity-js` that isn't at a commit,
+since `conditions.json` names the commit the packages were packed from, before it prepares anything.
 
 It packs the packages once, and prepares a project for each condition: it installs them into a copy of the template at
 the projects' commit, and links their skills with `npx skills`, as a user would, or, without skills, installs them as
@@ -310,9 +310,10 @@ model and version. Once the runs have all been tried, or the evaluation stopped 
 `summary.json` and `summary.md`, the statistics of the runs it scored, agent by agent: among them, how many sent their
 tests to another host than the local API server, and how many of a case that needs no skill file read one, neither of
 which counts against a run. With both conditions, it saves their comparison too, in `comparison.json` and
-`comparison.md`: each agent's correct runs and conventions with skills and without, the difference in points, and
-whether it loaded the right skills. The comparison flags an agent whose models or version differ between the conditions,
-as its runs' streams report them, since the difference would then be the model's as much as the skills'.
+`comparison.md`: each agent's correct runs and conventions with skills and without, the difference in points, n/a where
+a condition has no run to count, and whether it loaded the right skills. The comparison flags an agent whose models or
+version differ between the conditions, as its runs' records have them, since the difference would then be the model's as
+much as the skills'.
 
 ## The local API server
 

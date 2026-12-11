@@ -5,25 +5,31 @@ import { type Agent, AGENTS } from '../agents/index.ts';
 import type { RunRecord } from './schemas.ts';
 import { points, type Share, shown, Summary } from './summary.ts';
 
-/** A share in both conditions, and the difference, with skills less without, in points */
+/**
+ * A share in both conditions, and the difference, with skills less without, in points, or null where either has no
+ * run to count, whose 0/0 isn't 0%
+ */
 export interface Compared {
-    withSkills: Share;
-    withoutSkills: Share;
-    points: number;
+    readonly withSkills: Share;
+    readonly withoutSkills: Share;
+    readonly points: number | null;
 }
 
 export interface AgentComparison {
-    correct: Compared;
-    conventions: Compared;
+    readonly correct: Compared;
+    readonly conventions: Compared;
     /** Whether the runs with skills loaded the skill files their cases need; without skills there's nothing to load */
-    loading: Share | undefined;
+    readonly loading: Share | undefined;
     /** What of the agent differs between the conditions, such as its models or its version, each in a line; none when nothing does */
-    drift: string[];
+    readonly drift: readonly string[];
 }
 
-const compared = (withSkills: Share, withoutSkills: Share): Compared => ({ withSkills, withoutSkills, points: Math.round(points(withSkills) - points(withoutSkills)) });
+const compared = (withSkills: Share, withoutSkills: Share): Compared => ({
+    withSkills, withoutSkills,
+    points: withSkills.of === 0 || withoutSkills.of === 0 ? null : Math.round(points(withSkills) - points(withoutSkills)),
+});
 
-const signed = (value: number) => value > 0 ? `+${ value }` : `${ value }`;
+const signed = (value: number | null) => value === null ? 'n/a' : value > 0 ? `+${ value }` : `${ value }`;
 
 /** What `of` gives each run, once each, sorted, joined: its models, or its agent's version */
 const allOf = (records: readonly RunRecord[], of: (record: RunRecord) => readonly string[]) => [ ...new Set(records.flatMap(of)) ].sort().join(', ') || '(not reported)';
@@ -79,12 +85,12 @@ export class Comparison {
             ...agents.map(([ agent, { correct, conventions, loading } ]) =>
                 `| ${ agent } | ${ shown(correct.withSkills) } | ${ shown(correct.withoutSkills) } | ${ signed(correct.points) } | ${ shown(conventions.withSkills) } | ${ shown(conventions.withoutSkills) } | ${ signed(conventions.points) } | ${ shown(loading) } |`),
             '',
-            'The differences are in points, with skills less without.',
+            'The differences are in points, with skills less without, and n/a where a condition has no run to count.',
             '',
             '## Drift',
             '',
             ...drifted.length === 0
-                ? [ 'Every agent answered with the same models, at the same versions, in both conditions.' ]
+                ? agents.length === 0 ? [] : [ 'Every agent answered with the same models, at the same versions, in both conditions.' ]
                 : drifted.map(([ agent, { drift } ]) => `- **${ agent }**: ${ drift.join('; ') }. Its difference may be the model's, not the skills'.`),
             ...this.inOneCondition.length === 0 ? [] : [ '', ...this.inOneCondition.map(agent => `${ agent } ran in one condition only, so it has no comparison.`) ],
             '',

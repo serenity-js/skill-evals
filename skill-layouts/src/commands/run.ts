@@ -1,7 +1,8 @@
 // run <specs>: runs the agents on the cases of a specs directory, each case by each agent, as many times as it's
 // repeated, in a random order, each in a working copy of its own, and saves what each run left: the agent's stream and
-// log, and the diff of what it changed. Then it scores each run, as run-scoring.ts does, and saves its result. The
-// project the runs start from has the skills the packages ship.
+// log, and the diff of what it changed. Then it scores each run, as run-scoring.ts does, and saves its result. It runs
+// each case, agent and repeat in each condition, with the skills the packages ship and without them, in turn, and
+// compares the two.
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -22,6 +23,7 @@ import { checkTemplateCommit, type Packed, packPackages, prepareProject, shipped
 import { Comparison } from '../results/comparison.ts';
 import { EvaluationDirectory } from '../results/evaluation-directory.ts';
 import { ResultsDirectory } from '../results/results-directory.ts';
+import type { RunRecord } from '../results/schemas.ts';
 import { Summary } from '../results/summary.ts';
 import { RunConditions } from '../run-conditions.ts';
 import { RunRepository } from '../run-repository.ts';
@@ -126,9 +128,11 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
         throw new Error(`nothing run: ${ problems.join('; ') }`);
     }
     const evaluation = new EvaluationDirectory(args.out, filesystem);
-    const withRuns = args.conditions.filter(condition => filesystem.exists(join(evaluation.condition(condition).directory, ResultsDirectory.planFile)));
-    if (withRuns.length > 0) {
-        throw new Error(`${ args.out } has runs already, in ${ withRuns.join(', ') }: give another --out, or none, for a new one in target/`);
+    // in either condition, whichever this one runs, or from before the conditions had directories of their own, since the
+    // local API server's log, which both share, is started afresh
+    const withRuns = CONDITIONS.filter(condition => filesystem.exists(join(evaluation.condition(condition).directory, ResultsDirectory.planFile)));
+    if (withRuns.length > 0 || filesystem.exists(join(args.out, ResultsDirectory.planFile)) || filesystem.exists(evaluation.serverLog)) {
+        throw new Error(`${ args.out } has runs already${ withRuns.length > 0 ? `, in ${ withRuns.join(', ') }` : '' }: give another --out, or none, for a new one in target/`);
     }
 
     const { repository, commit } = templateOf(specs, 'run runs the cases in one');
@@ -269,23 +273,26 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
     // the statistics of the runs that were scored, once they've all been tried, or the evaluation stopped, or failed;
     // one that can't be saved, such as for a result.json that doesn't read, is said, rather than hide why runs failed
     const summarised = (): string | undefined => {
-        try {
-            const scored = new Map([ ...inCondition ].map(([ condition, { results } ]) => [ condition, schedule
-                .filter(scheduled => scheduled.condition === condition && results.hasResult(scheduled.run.id))
-                .map(({ run: planned }) => results.result(planned.id)) ]));
-            for (const [ condition, records ] of scored) {
-                inCondition.get(condition)!.results.saveSummary(Summary.of(records));
+        const problems: string[] = [];
+        const scored = new Map<ProjectName, RunRecord[]>();
+        // each condition's on its own, so that one whose result.json doesn't read leaves the other's summary saved
+        for (const [ condition, { results } ] of inCondition) {
+            try {
+                const records = schedule
+                    .filter(scheduled => scheduled.condition === condition && results.hasResult(scheduled.run.id))
+                    .map(({ run: planned }) => results.result(planned.id));
+                results.saveSummary(Summary.of(records));
+                scored.set(condition, records);
             }
-            if (scored.has('with-skills') && scored.has('without-skills')) {
-                evaluation.saveComparison(Comparison.of(scored.get('with-skills')!, scored.get('without-skills')!));
+            catch (error) {
+                problems.push(`couldn't save the summary of the runs ${ CONDITIONS_SAID[condition] }: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`);
             }
-            return undefined;
         }
-        catch (error) {
-            const why = `couldn't save the summary: ${ error instanceof Error ? error.message.split('\n')[0] : String(error) }`;
-            log(why);
-            return why;
+        if (scored.has('with-skills') && scored.has('without-skills')) {
+            evaluation.saveComparison(Comparison.of(scored.get('with-skills')!, scored.get('without-skills')!));
         }
+        problems.forEach(problem => log(problem));
+        return problems.length > 0 ? problems.join('; ') : undefined;
     };
     try {
         await withServer(evaluation.serverLog, async server => {
@@ -330,7 +337,8 @@ export async function runCases(args: RunArguments, dependencies: RunCasesDepende
                 try {
                     const record = await scoring.score(planned, found, specs.projects.get(found.definition.project)!, performed, server, requested);
                     const applicable = record.verdicts.filter(({ verdict }) => verdict !== 'n/a');
-                    if (record.loading.unshipped.length > 0) {
+                    // without skills, every file is unshipped, by design
+                    if (condition === 'with-skills' && record.loading.unshipped.length > 0) {
                         unshipped.push({ id: planned.id, case: planned.case, files: record.loading.unshipped });
                     }
                     log(`${ ran }, scored: ${ record.outcome }, its loading ${ record.loading.verdict }, and ${ applicable.filter(({ verdict }) => verdict === 'pass').length } of the ${ applicable.length } rules that apply to its change passed${
@@ -429,7 +437,7 @@ export function preparedProjects(args: Pick<RunArguments, 'serenityJs' | 'work'>
             packed = packPackages(args.serenityJs, args.work);
         }
         const skillDirectories = condition === 'with-skills' ? shippedSkillDirectories(args.serenityJs) : [];
-        log(installingSaid(template, skillDirectories));
+        log(condition === 'with-skills' ? installingSaid(template, skillDirectories) : `installing the packages into a copy of ${ template.directory }, at ${ template.commit }, with those that ship skills repacked without them`);
         const tarballs = condition === 'with-skills' ? packed.tarballs : withoutSkills(packed, args.work);
         return prepareProject(template, tarballs, args.work, savedLockfile, { name: condition, skillDirectories });
     };
