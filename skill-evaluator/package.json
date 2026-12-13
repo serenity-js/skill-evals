@@ -11,7 +11,7 @@
     "eval": "node src/cli.ts"
   },
   "dependencies": {
-    "@ast-grep/napi": "0.51.3",
+    "@ast-grep/napi": "0.51.4",
     "fast-glob": "3.3.3",
     "mathjs": "15.3.0",
     "yaml": "2.9.1",
